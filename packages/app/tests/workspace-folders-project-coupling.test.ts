@@ -143,7 +143,8 @@ describe('① 会话两态：有没有游戏现场，根表都按同一条判据
     // KW-4E 段②（2026-11-03）翻新：这条调用**多交一枚会话作品**（第 4 参 `workspaceSession`），
     // 根表才答得出"作品会话的根 = 这一枚作品的目录"。改前三参的旧形状不得以另一种写法回来
     // （那条三参调用正是段② 之前屏上 `workspaces 可写 0` 的成因：表里只有常驻落点根）。
-    expect(session).toContain('useWorkspaceFolders(kernel, project, extraRoots, workspaceSession);');
+    // 段② 起第 4 参是作品会话；普通文件夹 Lane A 再交第 5 参，根表才知道当前是普通目录。
+    expect(session).toContain('useWorkspaceFolders(kernel, project, extraRoots, workspaceSession, sessionFolder);');
     expect(session).not.toContain('useWorkspaceFolders(kernel, project, extraRoots);');
     expect(session).toContain('if (!kernel || sessionRoot === null) return;');
     expect(session).toContain('void kernel.fileWatch.start(watchRootsOf(workspaceFolders));');
@@ -272,15 +273,13 @@ describe('④ 面板归属与欢迎页回路（同一道闸的屏上形态）', 
     ]);
   });
 
-  it('编辑器区两态会话都渲染（游戏 / 作品），欢迎页只在**不在会话**时出现（KW4C 段③ 翻新正面照）', () => {
-    // 改前照片钉的是 `phase === 'project' && kernel && project`——那道闸让作品会话
-    // 设了 `workspaceSession` 仍落回欢迎页（点一枚作品等于没反应）。段③ 拆闸，
-    // 按本文件头纪律翻成正面照：闸认**会话根**，且旧形状不得以另一种写法回来。
+  it('启动后一律渲染编辑器工作台；无会话且无标签时正文区才呈现 Start Page', () => {
     const app = read('ui/App.tsx');
-    expect(app).toContain('kernel && editorSurfaceOpen(phase, sessionRoot)');
+    expect(app).toContain("const workbenchMode = phase !== 'boot';");
+    expect(app).toContain('kernel && workbenchMode ? (');
+    expect(app).toContain('const showStartPage = sessionRoot === null && !hasOpenDocuments;');
+    expect(app).toContain('startPage={showStartPage ? welcomeView : undefined}');
     expect(app).not.toContain("phase === 'project' && kernel && project");
-    // 闸本体（phase 查表一族，与 `visibleProjectError` 同住）：判据 = 会话根
-    expect(read('ui/project-error-notice.tsx')).toContain("phase === 'project' && sessionRoot !== null");
   });
 
   it('欢迎页一键重开**直接进作品会话**，不再依赖记录里的 gameRoot（KW4C 段③）', () => {

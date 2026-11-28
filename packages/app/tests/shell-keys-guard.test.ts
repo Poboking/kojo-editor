@@ -15,6 +15,7 @@ import {
  * ① 树内改名 / 过滤输入框出现时按 Ctrl+W / Ctrl+B：标签被关、侧栏被折，输入框 blur
  *    触发 onCancel，**一次改名静默作废**；
  * ② 无项目时 Ctrl+N 仍弹新建向导，而命令面板里同一条命令是灰的——键盘与面板两套口径。
+ *    ERB 编辑器优先批后：Ctrl+N 唯一归通用 Untitled 新建，口上向导只留显式命令。
  *
  * 测试环境是 node（无 jsdom）：元素替身按仓库既有做法（drag-drop.test.ts 的 fakeEl）
  * 给最小结构面，判定逻辑走 `nodeType` / `tagName` / `closest`，与真实 DOM 同一套判据。
@@ -181,6 +182,40 @@ describe('显式回归钉：Monaco 内 Ctrl+W / Ctrl+B 仍放行', () => {
  * 接线静态守门：纯函数对了还不够，壳层「接没接上」是最后会悄悄丢的一处
  * （node 环境不能渲染 ShellLayout，照 workspace-symbols.test.ts / ps10 的做法读源码钉）。
  */
+describe('通用文件命令接线（静态守门）', () => {
+  const app = readFileSync(new URL('../src/ui/App.tsx', import.meta.url), 'utf8');
+  const plugin = readFileSync(new URL('../../plugins/ui-sugar-editor/src/index.ts', import.meta.url), 'utf8');
+  const welcome = readFileSync(new URL('../src/ui/WelcomeView.tsx', import.meta.url), 'utf8');
+
+  it('Ctrl+N/O 由 App 通用命令注册，无项目也可用；欢迎页有同一对快捷键兜底', () => {
+    expect(app).toContain("id: NEW_FILE_COMMAND, title: '新建文件', category: '文件', keybinding: 'ctrl+n'");
+    expect(app).toContain("id: OPEN_FILE_COMMAND, title: '打开文件…', category: '文件', keybinding: 'ctrl+o'");
+    expect(app).toContain("if (phase !== 'welcome' || kernel !== null || event.isComposing) return;");
+    expect(app).toContain('const showStartPage = sessionRoot === null && !hasOpenDocuments;');
+    expect(app).toContain('startPage={showStartPage ? welcomeView : undefined}');
+    expect(app).toContain('kernel && workbenchMode ? (');
+    expect(welcome).toContain('<span>新建文件</span>');
+    expect(welcome).toContain('打开文件… <span className="hint">Ctrl+O</span>');
+  });
+
+  it('口上新建命令不再占用 Ctrl+N（保留命令面板入口）', () => {
+    const start = plugin.indexOf('id: WellKnownCommands.NewKojoFile');
+    expect(start).toBeGreaterThan(-1);
+    const end = plugin.indexOf('\n      });', start);
+    const command = plugin.slice(start, end);
+    expect(command).toContain("title: '新建口上文件'");
+    expect(command).not.toContain("keybinding: 'ctrl+n'");
+  });
+
+  it('Untitled model 使用 in-memory URI 与 ERB 语言，真实文件仍走 Uri.file', () => {
+    const instance = readFileSync(new URL('../src/ui/editor-model-pool-instance.ts', import.meta.url), 'utf8');
+    expect(instance).toContain('const languageId = languageIdForModel(path, text);');
+    expect(instance).not.toContain('ERB_LANGUAGE_ID');
+    expect(instance).toContain("? monaco.Uri.parse(untitledUriString(path))");
+    expect(instance).toContain(': monaco.Uri.file(path)');
+  });
+});
+
 describe('ShellLayout 接线（静态守门）', () => {
   const src = readFileSync(new URL('../src/ui/ShellLayout.tsx', import.meta.url), 'utf8');
 

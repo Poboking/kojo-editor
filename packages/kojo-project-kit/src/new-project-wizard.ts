@@ -477,11 +477,11 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
     const [error, setError] = useState<string | null>(null);
 
     /**
-     * 「新建什么」（2026-11-02 NPF-1）：没有打开游戏项目时缺省就是空白工作区，
-     * 有项目时缺省仍走历史那条口上作品路径。
+     * 「新建什么」（ERB-FIRST-B2）：始终默认原生 ERB；口上工作区只在作者主动选择时进入。
+     * 作者档案仍记住署名 / 版本 / 起手文件 / 位置，但不替作者决定项目类型。
      */
     const kindChoices = useMemo(() => projectKindChoices(gameProject !== null), [gameProject]);
-    const [kind, setKind] = useState<WizardProjectKind>(gameProject === null ? 'blank' : 'kojo');
+    const [kind, setKind] = useState<WizardProjectKind>('blank');
     const [blankSource, setBlankSource] = useState<BlankSourceKind>('erb');
 
     // 目标角色下拉：读游戏项目角色表（按编号升序）
@@ -553,10 +553,6 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
         if (profile.authorName !== undefined) setAuthorName(profile.authorName);
         if (profile.version !== undefined) setVersion(profile.version);
         if (profile.blankSource !== undefined) setBlankSource(profile.blankSource);
-        // 没有游戏项目时"口上作品"不可选，档案里的 kind 不能把界面掰回一个建不了的类型
-        if (profile.kind !== undefined && (profile.kind === 'blank' || gameProject !== null)) {
-          setKind(profile.kind);
-        }
         // 上次自选的位置：先过 `io.stat`（只读：在不在 / 是不是目录 / 读不读得到），
         // 再过 `workspaces.roots()`（创建时认的那份授权清单，2026-10-27 收窄后自选根根身
         // 本身不再可写，`isWritable(root)` 对合法自选根恒 false，不能拿它当判据）。
@@ -641,7 +637,6 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
       void writeWizardProfile(deps.storage, {
         authorName: authorName.trim(),
         version: version.trim(),
-        kind: kindValue,
         blankSource,
         ...(location !== null ? { location } : {}),
       });
@@ -786,10 +781,9 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
       blankSourceChoices().find((c) => c.value === blankSource) ?? blankSourceChoices()[0]!;
 
     return h('div', { className: 'wizard' },
-      h('h3', null, kindValue === 'blank' ? '新建空白工作区' : '新建口上项目'),
+      h('h3', null, kindValue === 'blank' ? '新建原生 ERB 项目' : '新建口上工作区（可选）'),
 
-      // 新建什么（NPF-1）：先在"口上作品 / 空白工作区"之间分流。
-      // 没有游戏项目时不是整窗关闭，而是把不可选的一档标出来并说明下一步。
+      // 新建什么（ERB-FIRST-B2）：原生 ERB 在前，口上工作区明确可选。
       h('div', { className: 'wizard-field' },
         h('span', { className: 'wizard-label' }, '新建什么'),
         h('select', {
@@ -801,7 +795,7 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
         h('div', { className: 'wizard-hint dim' }, kindChoice.disabledReason ?? kindChoice.hint),
         gameProject === null
           ? h('div', { className: 'wizard-hint dim' },
-              '当前没有打开游戏项目：可以先建空白工作区，之后打开游戏再建口上作品。')
+              '原生 ERB 项目不需要游戏项目；口上工作区仅在你主动选择且已打开游戏时可用。')
           : null),
 
       // 作品名
@@ -809,7 +803,7 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
         h('span', { className: 'wizard-label' }, '作品名'),
         h('input', {
           value: workName,
-          placeholder: '如：东方口上合集',
+          placeholder: '如：我的脚本集',
           onChange: (e: { target: { value: string } }) => setWorkName(e.target.value),
         })),
 

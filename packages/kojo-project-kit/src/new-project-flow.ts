@@ -58,26 +58,26 @@ export interface ProjectKindChoice {
 export function projectKindChoices(hasGameProject: boolean): readonly ProjectKindChoice[] {
   return [
     {
-      value: 'kojo',
-      label: '口上作品（绑定当前游戏）',
-      hint: '从当前游戏的角色表选一个目标角色，生成中文 README + 核心面空壳。',
-      disabledReason: hasGameProject ? null : '需要先打开游戏项目：目标角色表来自它。',
+      value: 'blank',
+      label: '原生 ERB 项目',
+      hint: '创建一个干净、可写的文件夹，只放 README 与空白 ERB 正文；不绑定游戏，也不生成示例口上。',
+      disabledReason: null,
     },
     {
-      value: 'blank',
-      label: '空白工作区（不绑定游戏）',
-      hint: '先建一个干净、可写的作品文件夹；写什么写法、以后接哪个游戏，都由你决定。',
-      disabledReason: null,
+      value: 'kojo',
+      label: '口上工作区（可选）',
+      hint: '只有需要口上作品管理与部署时才选；从当前游戏的角色表生成核心面空壳。',
+      disabledReason: hasGameProject ? null : '需要先打开游戏项目：目标角色表来自它。',
     },
   ];
 }
 
-/** 取某项类型（认不出的一律回落空白工作区——它不需要任何前置条件） */
+/** 取某项类型（认不出的一律回落原生 ERB——它不需要任何前置条件） */
 export function projectKindChoiceOf(
   choices: readonly ProjectKindChoice[],
   kind: WizardProjectKind,
 ): ProjectKindChoice {
-  return choices.find((c) => c.value === kind) ?? choices[1]!;
+  return choices.find((c) => c.value === kind) ?? choices[0]!;
 }
 
 /* ---------------- 空白工作区的起手文件 ---------------- */
@@ -103,8 +103,8 @@ export function blankSourceChoices(): readonly BlankSourceChoice[] {
   return [
     {
       value: 'erb',
-      label: `口上正文（${erbExt}）`,
-      hint: `起手文件直接是 ${erbExt}：不经转译，之后想整理成包时原样带走。`,
+      label: `ERB 正文（${erbExt}）`,
+      hint: `创建一枚空白 ${erbExt} 文件；内容完全由你决定。`,
     },
     {
       value: 'md',
@@ -147,10 +147,9 @@ export function buildBlankProject(draft: BlankProjectDraft): ScaffoldFileSet {
       `# ${workName}\n\n` +
       authorLine +
       `版本：${version}\n\n` +
-      '这是一个**空白工作区**：它没有绑定任何游戏，也不替你假定某种写法。\n' +
-      '你可以直接在这里放任何文件（正文、笔记、数据表），之后再把想发布的部分整理成一个包。\n\n' +
-      '- 这个文件夹是**可写**的：编辑器里的修改会直接保存到这里。\n' +
-      '- 要接某个游戏时，先打开游戏项目，再在「我的口上项目」里导出 / 部署。\n',
+      '这是一个**原生 ERB 项目**：它不绑定游戏，也不替你生成示例内容。\n' +
+      '你可以直接在这里放正文、笔记与数据文件。\n\n' +
+      '- 这个文件夹是**可写**的：编辑器里的修改会直接保存到这里。\n',
     [sourceName]: '',
   };
   return { dirName, files };
@@ -195,7 +194,6 @@ export const WIZARD_PROFILE_KEY = 'new-project-profile-v1';
 export interface WizardProfile {
   authorName?: string;
   version?: string;
-  kind?: WizardProjectKind;
   blankSource?: BlankSourceKind;
   /**
    * 上次自选的项目位置绝对路径（P0-6b，additive）。
@@ -228,7 +226,6 @@ export async function readWizardProfile(store: WizardProfileStore | undefined): 
     if (authorName !== null) out.authorName = authorName;
     if (version !== null) out.version = version;
     if (location !== null) out.location = location;
-    if (rec.kind === 'kojo' || rec.kind === 'blank') out.kind = rec.kind;
     if (rec.blankSource === 'erb' || rec.blankSource === 'md') out.blankSource = rec.blankSource;
     return out;
   } catch {

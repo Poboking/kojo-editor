@@ -12,6 +12,7 @@ import {
   closeTabsInGroup,
   groupsLayoutSignature,
   initialEditorGroups,
+  migrateGroupPathsAfterSaveAs,
   moveTabBetweenGroups,
   openInActiveGroup,
   activeGroupOrdinal,
@@ -374,6 +375,43 @@ describe('编辑器组态 · 持久化往返（MM-9）', () => {
     })!;
     expect(back.groups[0]!.tabs).toEqual(['a.erb', 'b.erb']);
     expect(back.groups[0]!.active).toBe('b.erb');
+  });
+});
+
+describe('编辑器组态 · Untitled 一等公民', () => {
+  it('虚拟路径可按普通标签打开；首次保存后组内全部标签与激活态迁到真实路径', () => {
+    const virtual = '__untitled__/1.erb';
+    const real = 'C:/作者区/a.erb';
+    let s = openInActiveGroup(initialEditorGroups(), virtual);
+    s = splitActiveRight(s);
+    expect(s.groups.map((g) => g.tabs)).toEqual([[virtual], [virtual]]);
+    s = migrateGroupPathsAfterSaveAs(s, virtual, real);
+    expect(s.groups.map((g) => g.tabs)).toEqual([[real], [real]]);
+    expect(s.groups.map((g) => g.active)).toEqual([real, real]);
+  });
+
+  it('序列化过滤 Untitled；全虚拟组不落会话，active 回落到真实标签', () => {
+    const virtual = '__untitled__/1.erb';
+    let s = openInActiveGroup(initialEditorGroups(), 'a.erb');
+    const beforeVirtual = groupsLayoutSignature(s);
+    s = openInActiveGroup(s, virtual);
+    expect(groupsLayoutSignature(s)).toBe(beforeVirtual);
+    s = splitActiveDown(s);
+    const snap = serializeGroups(s);
+    expect(snap.groups.map((g) => g.tabs)).toEqual([['a.erb']]);
+    expect(snap.groups[0]!.active).toBe('a.erb');
+    expect(JSON.stringify(snap)).not.toContain('__untitled__');
+    const onlyVirtual = openInActiveGroup(initialEditorGroups(), virtual);
+    expect(serializeGroups(onlyVirtual).groups).toEqual([]);
+  });
+
+  it('恢复旧会话时也过滤虚拟路径，不把内存文档伪装成可重开磁盘文件', () => {
+    const back = restoreGroups({
+      orientation: 'row', activeGroupId: 'eg-1',
+      groups: [{ id: 'eg-1', tabs: ['__untitled__/1.erb', 'a.erb'], active: '__untitled__/1.erb' }],
+    })!;
+    expect(back.groups[0]!.tabs).toEqual(['a.erb']);
+    expect(back.groups[0]!.active).toBe('a.erb');
   });
 });
 

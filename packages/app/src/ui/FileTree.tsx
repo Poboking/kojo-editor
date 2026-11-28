@@ -932,6 +932,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
       const hit = folders.find((f) => pkey(f.path) === pkey(root));
       if (hit === undefined) return '';
       if (hit.role === 'author') return '你的作品目录（可写）';
+      if (hit.role === 'folder') return hit.writable ? '普通文件夹（可写）' : '普通文件夹（只读）';
       if (hit.role === 'extra') return '本次会话添加的文件夹（只读）';
       return hit.isProjectRoot ? '项目根' : hit.label;
     },

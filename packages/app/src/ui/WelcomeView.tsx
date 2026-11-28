@@ -93,6 +93,10 @@ interface Props {
   tauri: boolean;
   kernelReady: boolean;
   onOpenDirectory: () => void;
+  /** 通用新建 Untitled ERB（无项目也可用） */
+  onNewFile?: () => void;
+  /** 系统文件选择（打开不等于授权写入） */
+  onOpenFile?: () => void;
   onOpenRecent: (dir: string) => void;
   /**
    * 最近列表的写操作走回调而非把 kernel 传进来：`recent` 状态的单源在 App
@@ -267,6 +271,8 @@ export function WelcomeView({
   tauri,
   kernelReady,
   onOpenDirectory,
+  onNewFile,
+  onOpenFile,
   onOpenRecent,
   onRemoveRecent,
   onClearRecent,
@@ -462,10 +468,22 @@ export function WelcomeView({
               ) : null}
 
               {/* ── 首屏第 2 件：唯一的主 CTA（不再挂"启动"这类小灰标签；次级动作是"继续上次会话"） ── */}
-              <section className="welcome-section welcome-start" aria-label="打开项目">
+              <section className="welcome-section welcome-start" aria-label="打开文件夹">
                 <div className="welcome-actions">
+                  {onNewFile ? (
+                    <button className="primary big welcome-new-file u-sheen u-ripple" onClick={onNewFile} disabled={!canOpen}>
+                      <Icon name="edit" size="md" />
+                      <span>新建文件</span>
+                      <span className="hint">Ctrl+N</span>
+                    </button>
+                  ) : null}
+                  {onOpenFile ? (
+                    <button className="ghost" onClick={onOpenFile} disabled={!canOpen}>
+                      打开文件… <span className="hint">Ctrl+O</span>
+                    </button>
+                  ) : null}
                   <button
-                    className="primary big welcome-open u-sheen u-ripple"
+                    className="ghost welcome-open welcome-open-folder"
                     onClick={onOpenDirectory}
                     disabled={!canOpen}
                   >
@@ -487,10 +505,10 @@ export function WelcomeView({
                 </div>
                 <p className="welcome-start-hint">
                   {!kernelReady
-                    ? '内核装配完成后即可打开文件夹；打开过的项目会出现在下方。'
+                    ? '内核装配完成后即可打开任意文件夹；打开过的会话会出现在下方。'
                     : recent.length > 0
-                      ? '也可以直接点下方最近项目，或把项目文件夹拖进窗口。'
-                      : '选一个放口上文件的文件夹——打开过的会出现在这里，下次一键回来。'}
+                      ? '任意文件夹都能直接编辑；也可以拖入文件夹或单个支持的文件。'
+                      : '选任意文件夹即可进入编辑器；也可以把文件夹或单个支持的文件拖进窗口。'}
                 </p>
               </section>
 
@@ -707,7 +725,7 @@ export function WelcomeView({
               {/* 一句话讲清"打开即识别 / 默认只读 / 首次保存才申请权限"——黑话（CHARA 映射、
                   口上域索引）全删：这些是打开后自动发生的事，不需要作者在选目录前理解。 */}
               <p className="welcome-hint">
-                打开目录即自动识别游戏；游戏目录默认<strong>只读</strong>，第一次保存才申请写入权限。
+                任意文件夹先按普通文件夹打开，再尝试识别游戏；打开文件夹<strong>不会自动授予写权限</strong>，能否保存仍以现有写允许域为准。
               </p>
             </main>
 

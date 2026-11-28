@@ -288,7 +288,7 @@ export function createUiSugarEditorPlugin(): Plugin {
         id: WellKnownCommands.NewKojoFile,
         title: '新建口上文件',
         category: '文件',
-        keybinding: 'ctrl+n',
+        // Ctrl+N 永久归通用新建文件；口上向导只保留显式命令 / 工具栏入口。
         when: (c) => c.project !== null,
         run: () => {
           ctx.bus.emit('ui.overlay.open', { id: NEW_KOJO_OVERLAY_ID, source: 'ui-sugar-editor' });

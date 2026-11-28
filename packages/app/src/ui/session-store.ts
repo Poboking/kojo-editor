@@ -69,12 +69,12 @@ export interface SessionRecord {
   projects: Record<string, SessionProjectRecord>;
 }
 
-/** 会话现场的类型（零游戏名词：只有"有没有游戏现场"这一件事，不认识任何具体游戏） */
-export type SessionRootKind = 'game' | 'workspace';
+/** 会话现场的类型：游戏项目 / 作者作品 / 普通文件夹（都不认识具体游戏） */
+export type SessionRootKind = 'game' | 'workspace' | 'folder';
 
 /** 读一份记录的现场类型；老记录没有这一格 ⇒ `'game'`（与放宽前逐字同形） */
 export function sessionLastKindOf(rec: SessionRecord): SessionRootKind {
-  return rec.lastKind === 'workspace' ? 'workspace' : 'game';
+  return rec.lastKind === 'workspace' || rec.lastKind === 'folder' ? rec.lastKind : 'game';
 }
 
 /** 最小存取面（ScopedStorage 的 get/set 子集） */
@@ -152,9 +152,9 @@ export function sanitizeSessionRecord(raw: unknown): SessionRecord {
   return {
     v: 1,
     lastRoot: typeof r.lastRoot === 'string' && r.lastRoot !== '' ? r.lastRoot : null,
-    // lastKind（KW4C additive）：只有明确写着 'workspace' 才认作品会话，其余（含缺省、
-    // 含乱值）一律按 'game' 读，且不补键——老记录的逐字形状不许被我无谓地改动
-    ...(r.lastKind === 'workspace' ? { lastKind: 'workspace' as const } : {}),
+    // lastKind（additive）：只认显式的作品 / 普通文件夹类型，其余（含缺省、乱值）
+    // 一律按 'game' 读，且不补键——老记录的逐字形状不许被无谓改动。
+    ...(r.lastKind === 'workspace' || r.lastKind === 'folder' ? { lastKind: r.lastKind } : {}),
     projects,
   };
 }
@@ -206,7 +206,7 @@ export function upsertSessionProject(
   const next: SessionRecord = {
     v: 1,
     lastRoot: rootDir,
-    ...(data.kind === 'workspace' ? { lastKind: 'workspace' as const } : {}),
+    ...(data.kind === 'workspace' || data.kind === 'folder' ? { lastKind: data.kind } : {}),
     projects: { ...rec.projects },
   };
   if (tabs.length === 0 && (extraRoots === undefined || extraRoots.length === 0)) {

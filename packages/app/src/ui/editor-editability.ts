@@ -52,6 +52,7 @@ import { isDirectMode } from './direct-mode';
 import { fileWritableAreaOf, WRITABLE_HINTS } from './file-area';
 import { livePanes } from './editor-pane-registry';
 import { workspaceProjectDirsOf } from './workspace-roots';
+import { isUntitledPath } from './untitled-document';
 
 /** 本模块接线所认的内核切片（`io` 管写允许域、`workspaces` 管常驻可写根） */
 type EditabilityKernel = Pick<Kernel, 'io' | 'workspaces'>;
@@ -92,6 +93,9 @@ export interface Editability {
  * 短路顺序与改前一致（先问解锁集合、再问直连），`writable` 的调用次数因此与改前逐字相同。
  */
 export function editabilityOf(axes: EditabilityAxes): Editability {
+  if (isUntitledPath(axes.path)) {
+    return { canEdit: true, inWorkspace: false, grade: 'author' };
+  }
   const inWorkspace = fileWritableAreaOf(axes.path, axes.workspaceRoots) === 'workspace';
   const canEdit = axes.unlockedPaths.has(axes.path) || (axes.directMode && axes.writable(axes.path));
   const grade: EditorEditabilityGrade =

@@ -4,6 +4,7 @@ import {
   fileOpGuardMessage,
   mapRenamedPath,
   pathGoneByDelete,
+  reconcileDirtyPathsAfterSaveAs,
   reconcilePathsAfterDiskChange,
 } from '../src/ui/disk-reconcile';
 
@@ -94,6 +95,23 @@ describe('reconcilePathsAfterDiskChange · 脏态 / 固定态跟随改名', () =
     // 同一条既被删又落在改名目录下 ⇒ 退出，不留新路径
     const both = reconcilePathsAfterDiskChange(new Set(['C:\\p\\kojo\\001\\a.erb']), ['C:\\p\\kojo\\001'], RENAMED);
     expect(both.size).toBe(0);
+  });
+});
+
+describe('reconcileDirtyPathsAfterSaveAs · 转档脏态', () => {
+  it('干净转档移除旧路径，也不把旧脏态重新写到新路径', () => {
+    const prev = new Set(['C:\\p\\old.erb', 'C:\\p\\keep.erb']);
+    expect([...reconcileDirtyPathsAfterSaveAs(prev, 'C:\\p\\old.erb', 'C:\\p\\new.erb', true)]).toEqual([
+      'C:\\p\\keep.erb',
+    ]);
+  });
+
+  it('写窗口内又有输入：脏态随迁到新路径，旧路径消失', () => {
+    const prev = new Set(['C:\\p\\old.erb', 'C:\\p\\keep.erb']);
+    expect([...reconcileDirtyPathsAfterSaveAs(prev, 'C:\\p\\old.erb', 'C:\\p\\new.erb', false)].sort()).toEqual([
+      'C:\\p\\new.erb',
+      'C:\\p\\keep.erb',
+    ].sort());
   });
 });
 

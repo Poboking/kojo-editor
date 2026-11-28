@@ -13,6 +13,7 @@
  * `editor-groups.test.ts` 的闭环口径一一对应。
  */
 import { clampIndexToPinZone, planPreviewOpen } from './tabs-ops';
+import { isUntitledPath } from './untitled-document';
 
 /** 一个编辑器组：自己的标签栈 + 组内激活标签 */
 export interface EditorGroupState {
@@ -379,7 +380,10 @@ export function serializeGroups(state: EditorGroupsState): GroupsSnapshot {
   return {
     orientation: state.orientation,
     activeGroupId: state.activeGroupId,
-    groups: state.groups.map((g) => ({ id: g.id, tabs: [...g.tabs], active: g.active })),
+    groups: state.groups.map((g) => {
+      const tabs = g.tabs.filter((path) => !isUntitledPath(path));
+      return { id: g.id, tabs, active: g.active !== null && tabs.includes(g.active) ? g.active : tabs[0] ?? null };
+    }).filter((g) => g.tabs.length > 0),
   };
 }
 
@@ -397,7 +401,11 @@ export function groupsLayoutSignature(state: EditorGroupsState): string {
     state.orientation,
     state.activeGroupId,
     state.groups
-      .map((g) => `${g.id}\u0001${g.active ?? ''}\u0001${g.tabs.join('\u0002')}`)
+      .map((g) => {
+        const tabs = g.tabs.filter((path) => !isUntitledPath(path));
+        const active = g.active !== null && tabs.includes(g.active) ? g.active : tabs[0] ?? '';
+        return `${g.id}\u0001${active}\u0001${tabs.join('\u0002')}`;
+      })
       .join('\u0003'),
   ].join('\u0004');
 }
@@ -429,7 +437,7 @@ export function restoreGroups(raw: unknown): EditorGroupsState | null {
     if (!Array.isArray(g.tabs)) continue;
     const tabs: string[] = [];
     for (const t of g.tabs) {
-      if (typeof t !== 'string' || t === '') continue;
+      if (typeof t !== 'string' || t === '' || isUntitledPath(t)) continue;
       if (tabs.includes(t)) continue;
       tabs.push(t);
     }

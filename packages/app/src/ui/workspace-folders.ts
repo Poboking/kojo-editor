@@ -27,8 +27,8 @@ import { isPathUnder, pathKey } from '@kojo/plugin-api';
 import type { Kernel } from '@kojo/kernel';
 import { workspaceProjectDirsOf } from './workspace-roots';
 
-/** 根的角色：游戏根 / 作者作品目录 / 会话附加根 */
-export type WorkspaceFolderRole = 'game' | 'author' | 'extra';
+/** 根的角色：游戏根 / 作者作品目录 / 普通文件夹 / 会话附加根 */
+export type WorkspaceFolderRole = 'game' | 'author' | 'folder' | 'extra';
 
 /**
  * 一个工作区根及其**能力**（谁能看见它）。
@@ -84,6 +84,13 @@ export interface SessionWorkspaceRoot {
   readonly name?: string | undefined;
 }
 
+/** 普通文件夹会话的根；可写性由内核 io 的既有事实决定，这里只转交读数。 */
+export interface SessionFolderRoot {
+  readonly dir: string;
+  readonly name?: string | undefined;
+  readonly writable: boolean;
+}
+
 /** `buildWorkspaceFolders` 的输入：五类根各自的原样来源（缺省 = 这一类没有根） */
 export interface WorkspaceFolderInput {
   /**
@@ -115,10 +122,12 @@ export interface WorkspaceFolderInput {
    * 顺手挑别的作品"的合法形态）。
    */
   readonly sessionWorkspace?: SessionWorkspaceRoot | null;
+  /** 普通文件夹会话（与作品会话互斥）：只交这一枚目录，不混入作者作品根。 */
+  readonly sessionFolder?: SessionFolderRoot | null;
 }
 
 /** 角色优先级（同路径多角色时的裁决顺序：越具体越优先） */
-const ROLE_RANK: Record<WorkspaceFolderRole, number> = { author: 3, game: 2, extra: 1 };
+const ROLE_RANK: Record<WorkspaceFolderRole, number> = { author: 3, game: 2, folder: 2, extra: 1 };
 
 /** 游戏根：可浏览、可搜、可监视；**整盘不进 Ctrl+P**（扩展名族与体量都不该被卷进来） */
 const GAME_ROOT_CAPS = { writable: false, browsable: true, quickOpen: false, search: true, watch: true } as const;
@@ -207,7 +216,16 @@ export function buildWorkspaceFolders(input: WorkspaceFolderInput): WorkspaceFol
    *   是合法形态）。
    */
   const sessionDir = input.sessionWorkspace?.dir?.trim() ?? '';
-  if (sessionDir !== '') {
+  const folderDir = input.sessionFolder?.dir?.trim() ?? '';
+  if (folderDir !== '') {
+    const folderName = input.sessionFolder?.name?.trim() ?? '';
+    push(
+      folderDir,
+      'folder',
+      folderName !== '' ? folderName : lastSegment(folderDir) || '普通文件夹',
+      { writable: input.sessionFolder?.writable === true, browsable: true, quickOpen: true, search: true, watch: true },
+    );
+  } else if (sessionDir !== '') {
     const sessionName = input.sessionWorkspace?.name?.trim() ?? '';
     push(sessionDir, 'author', sessionName !== '' ? sessionName : lastSegment(sessionDir) || '作品目录', AUTHOR_CAPS, false, true);
   } else {
@@ -285,7 +303,7 @@ export function sessionWorkspaceRootOf(folders: readonly WorkspaceFolder[]): Wor
 export function sessionDisplayRootOf(folders: readonly WorkspaceFolder[]): string | null {
   // 作品会话那一格现读表里的会话作品根（KW-4E 段②：作品名/目录都在这张表上，
   // 消费方不比对路径）；没有它才退回"第一枚可浏览根"那条老回落
-  return gameRootOf(folders) ?? sessionWorkspaceRootOf(folders)?.path ?? folders.find((f) => f.browsable)?.path ?? null;
+  return gameRootOf(folders) ?? sessionWorkspaceRootOf(folders)?.path ?? folders.find((f) => f.role === 'folder')?.path ?? folders.find((f) => f.browsable)?.path ?? null;
 }
 
 /**
@@ -355,6 +373,9 @@ export function topLevelRootFolders(folders: readonly WorkspaceFolder[]): Worksp
  * 没有就照实说没有。
  */
 export function kojoDomainGapNotice(folders: readonly WorkspaceFolder[]): string {
+  if (folders.some((f) => f.role === 'folder')) {
+    return '当前是普通文件夹会话，没有游戏角色表与口上域分组；下面的文件夹可以正常浏览、搜索和打开文件。';
+  }
   return KOJO_DOMAIN_GAP_LEAD + (topLevelRootFolders(folders).length > 0 ? KOJO_DOMAIN_GAP_HAS_GROUPS : KOJO_DOMAIN_GAP_NO_GROUPS);
 }
 
@@ -419,6 +440,7 @@ export function workspaceFoldersOf(
    * 这里只是把它喂进表，不在此拼路径。
    */
   sessionWorkspace?: SessionWorkspaceRoot | null,
+  sessionFolder?: SessionFolderRoot | null,
 ): WorkspaceFolder[] {
   return buildWorkspaceFolders({
     projectRoot: project?.rootDir,
@@ -427,5 +449,6 @@ export function workspaceFoldersOf(
     authorDirs: workspaceProjectDirsOf(kernel),
     extraRoots,
     sessionWorkspace: sessionWorkspace ?? null,
+    sessionFolder: sessionFolder ?? null,
   });
 }

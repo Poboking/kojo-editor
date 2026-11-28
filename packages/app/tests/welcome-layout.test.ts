@@ -32,6 +32,8 @@ const base = {
   tauri: true,
   kernelReady: true,
   onOpenDirectory: () => {},
+  onNewFile: () => {},
+  onOpenFile: () => {},
   onOpenRecent: () => {},
   onRemoveRecent: () => {},
   onClearRecent: () => {},
@@ -66,9 +68,30 @@ describe('欢迎页 · 去标签栏（用户反馈第 2 条）', () => {
 });
 
 describe('欢迎页 · 卡片', () => {
+  it('主 CTA 是任意文件夹入口，安全提示不承诺自动授权', () => {
+    const html = render();
+    expect(html).toContain('aria-label="打开文件夹"');
+    expect(html).toContain('任意文件夹先按普通文件夹打开，再尝试识别游戏');
+    expect(html).toContain('不会自动授予写权限');
+    expect(html).not.toContain('打开目录即自动识别游戏');
+  });
+
   it('卡片有 aria-label="欢迎"（region 语义，替代旧 tabpanel）', () => {
     const html = render();
     expect(html).toContain('class="welcome-card" role="region" aria-label="欢迎"');
+  });
+});
+
+describe('欢迎页 · ERB 编辑器优先入口', () => {
+  it('主入口是新建文件与打开文件；打开文件夹保留为次级入口', () => {
+    const html = render();
+    const text = html.replace(/<[^>]+>/g, '');
+    const newFile = text.indexOf('新建文件Ctrl+N');
+    const openFile = text.indexOf('打开文件… Ctrl+O');
+    const openFolder = text.indexOf('打开文件夹…');
+    expect(newFile).toBeGreaterThan(-1);
+    expect(openFile).toBeGreaterThan(newFile);
+    expect(openFolder).toBeGreaterThan(openFile);
   });
 });
 

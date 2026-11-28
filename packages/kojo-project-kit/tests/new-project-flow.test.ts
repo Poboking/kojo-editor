@@ -27,13 +27,15 @@ import {
  */
 
 describe('projectKindChoices（新建什么）', () => {
-  it('有游戏项目：两档都可选', () => {
+  it('有游戏项目：原生 ERB 在前，两档都可选', () => {
     const choices = projectKindChoices(true);
-    expect(choices.map((c) => c.value)).toEqual(['kojo', 'blank']);
+    expect(choices.map((c) => c.value)).toEqual(['blank', 'kojo']);
+    expect(choices[0]?.label).toBe('原生 ERB 项目');
+    expect(choices[1]?.label).toBe('口上工作区（可选）');
     expect(choices.every((c) => c.disabledReason === null)).toBe(true);
   });
 
-  it('没有游戏项目：口上作品不可选且说明"先打开游戏项目"，空白工作区仍可选', () => {
+  it('没有游戏项目：口上工作区不可选且说明"先打开游戏项目"，原生 ERB 仍可选', () => {
     const choices = projectKindChoices(false);
     const kojo = choices.find((c) => c.value === 'kojo')!;
     const blank = choices.find((c) => c.value === 'blank')!;
@@ -66,7 +68,8 @@ describe('空白工作区（buildBlankProject）', () => {
     expect(out.files['正文.ERB']).toBe('');
     expect(out.files['README.md']).toContain('# 东方合集');
     expect(out.files['README.md']).toContain('作者：张三');
-    expect(out.files['README.md']).toContain('空白工作区');
+    expect(out.files['README.md']).toContain('原生 ERB 项目');
+    expect(out.files['README.md']).not.toContain('先打开游戏项目');
   });
 
   it('笔记起手：文件名是 .md，作者留空时 README 明说未署名', () => {
@@ -154,13 +157,11 @@ describe('作者档案（readWizardProfile / writeWizardProfile）', () => {
     await writeWizardProfile(store, {
       authorName: '  张三 ',
       version: '1.2',
-      kind: 'blank',
       blankSource: 'md',
     });
     expect(await readWizardProfile(store)).toEqual({
       authorName: '张三',
       version: '1.2',
-      kind: 'blank',
       blankSource: 'md',
     });
   });
@@ -198,7 +199,8 @@ describe('项目位置记忆（P0-6b）', () => {
       blankSource: 'erb',
     });
     const profile = await readWizardProfile(store);
-    expect(profile).toEqual({ authorName: '张三', version: '1.0', kind: 'kojo', blankSource: 'erb' });
+    expect(profile).toEqual({ authorName: '张三', version: '1.0', blankSource: 'erb' });
+    expect(profile).not.toHaveProperty('kind');
     expect(profile).not.toHaveProperty('location');
   });
 

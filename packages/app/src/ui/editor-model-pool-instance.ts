@@ -30,6 +30,7 @@ import {
 } from './kojo2-model-language';
 import { createEditorModelPool } from './editor-model-pool';
 import { resolveModelLanguage, subscribeLanguageOverride } from './language-mode-pref';
+import { isUntitledPath, untitledUriString } from './untitled-document';
 
 /**
  * 建 model / 重挂共用的语言判据（LANG-OVERRIDE-MODEL）：作者手工选过的语言覆盖 >
@@ -82,7 +83,7 @@ export const editorModelPool = createEditorModelPool({
     const model = monaco.editor.createModel(
       text,
       languageId,
-      monaco.Uri.file(path),
+      isUntitledPath(path) ? monaco.Uri.parse(untitledUriString(path)) : monaco.Uri.file(path),
     );
     kojo2ModelLanguage.attach(model, path, { languageId });
     return model;

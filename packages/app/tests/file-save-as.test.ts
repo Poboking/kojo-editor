@@ -775,7 +775,7 @@ describe('另存为 · 接线形状', () => {
     expect(body).toContain('retargetSavedAsPath(from, to)');
     expect(body).toContain('a.transferBuffer(from, to, clean)');
     expect(body).toContain('migrateGroupPathsAfterSaveAs(prev, from, to)');
-    expect(body).toContain('setDirtyPaths((prev) => reconcilePathsAfterDiskChange(prev, [], [{ from, to }]))');
+    expect(body).toContain('setDirtyPaths((prev) => reconcileDirtyPathsAfterSaveAs(prev, from, to, clean))');
     expect(body).toContain('setPinnedPaths((prev) => reconcilePathsAfterDiskChange(prev, [], [{ from, to }]))');
     expect(body).toContain('a.snapshots()'); // journal 真相源 = pane 换键后的快照
   });
@@ -786,7 +786,7 @@ describe('另存为 · 接线形状', () => {
     expect(pv).toContain('effectiveKeybindingOf(\'workbench.saveAs\')');
     expect(pv).toMatch(/run: \(\) => \{\s*void onSaveAs\(\);/);
     const app = readSource('packages/app/src/ui/App.tsx');
-    expect(app).toContain('onSaveAs={saveAs}');
+    expect(app).toContain('onSaveAs={async () => { await saveAs(); }}');
     // 键位表：懒半登记（ps10 文件闸顶格，命令登记不许进开机图）
     const lazy = readSource('packages/app/src/ui/keybinding-specs-commands.ts');
     expect(lazy).toContain("id: 'workbench.saveAs'");

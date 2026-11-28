@@ -14,6 +14,8 @@
  * 完整路径恒在 `title` 里（悬停即得，不用为了看路径把窗口拉宽）。
  */
 
+import { isUntitledPath, untitledDisplayName } from './untitled-document';
+
 /** 目录与文件名的拆分（两种分隔符都认；平台原样字符串，不做归一化——显示用的） */
 export function splitPath(p: string): { dir: string; base: string } {
   const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
@@ -37,6 +39,7 @@ export interface PathLabelParts {
  * 完整路径恒在 `title`。入参是 BMP 文本（口上路径与中文目录名），不处理代理对拆分。
  */
 export function pathLabelParts(p: string, headMaxChars = 26): PathLabelParts {
+  if (isUntitledPath(p)) return { head: '', tail: '', base: untitledDisplayName(p) };
   const { dir, base } = splitPath(p);
   const { head, tail } = dirLabelParts(dir, headMaxChars);
   return { head, tail, base };

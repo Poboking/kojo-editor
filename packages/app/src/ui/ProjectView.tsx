@@ -38,6 +38,7 @@ import {
   scanRootsOf,
   searchRootsOf,
   sessionDisplayRootOf,
+  type SessionFolderRoot,
   type SessionWorkspaceRoot,
   type WorkspaceFolder,
 } from './workspace-folders';
@@ -51,6 +52,7 @@ import { requestTabCycle } from './tab-cycle';
 // `editor-editability.ts`（与 `EditorPane` 同一把尺子），这里只做接线：订阅变更 + 现算档位表。
 import { tabRailsOf, useEditabilityRevision } from './editor-editability';
 import { useDirectMode } from './direct-mode';
+import { NEW_FILE_COMMAND, OPEN_FILE_COMMAND } from './untitled-document';
 import { setKojoXmlSchemaSource } from '../monaco/kojo-xml-providers';
 import { setKojoXmlDialectSource } from '../monaco/kojo-xml-diagnostics';
 import { resolveDocumentDialect } from './dialect-binding';
@@ -90,6 +92,8 @@ interface Props {
    * 作品的常驻落点根（那一格画出来就是段③ 屏上的 `workspaces 可写 0`）。
    */
   sessionWorkspace: SessionWorkspaceRoot | null;
+  /** 普通文件夹会话（与作品会话互斥）；可写性由宿主按 io 事实交给根模型。 */
+  sessionFolder: SessionFolderRoot | null;
   index: ErbIndex | null;
   indexing: boolean;
   /** 索引构建失败原因（P0 实机反馈：两个树同时空必须能自解释，不能静默） */
@@ -170,6 +174,8 @@ interface Props {
   onSaveAll: () => Promise<boolean>;
   /** 真另存为（1028 批；命令面板 `workbench.saveAs` 的同一条落地处，宿主 App.saveAs） */
   onSaveAs: () => Promise<void>;
+  /** Untitled 首次保存（宿主系统另存为 / exportFile 编排） */
+  onSaveUntitled?: (path: string) => Promise<boolean>;
   /** 编辑器脏状态上抛（按路径；宿主维护 dirtyPaths） */
   onDirtyChange?: (path: string, dirty: boolean) => void;
   /** 编辑器动作句柄注册（按组；宿主"保存并关闭 / 全部保存"流程跨组归集） */
@@ -222,6 +228,8 @@ interface Props {
   onOpenProject?: (dir: string) => void;
   /** 「打开项目文件夹…」入口（系统目录对话框；与欢迎页同一个 chooseAndOpen） */
   onOpenProjectFolder?: () => void;
+  /** 无会话、无标签时在工作台正文区呈现的 Start Page。 */
+  startPage?: ReactElement;
   /**
    * 宿主追加的壳层命令（K2-MIGRATE-MOUNT）：命令表在这里合并，**注册源仍在宿主**
    * （`App.tsx` 按开关注入 `kojo2-migrate-entry.ts` 的 `commands()`；开关关 ⇒ 空数组
@@ -305,6 +313,7 @@ export function ProjectView({
   kernel,
   project,
   sessionWorkspace,
+  sessionFolder,
   index,
   indexing,
   indexError,
@@ -338,6 +347,7 @@ export function ProjectView({
   onRequestCloseTab,
   onSaveAll,
   onSaveAs,
+  onSaveUntitled,
   onDirtyChange,
   registerActions,
   onClose,
@@ -355,6 +365,7 @@ export function ProjectView({
   recentProjects,
   onOpenProject,
   onOpenProjectFolder,
+  startPage,
   extraShellCommands,
 }: Props): ReactElement {
   /**
@@ -474,7 +485,7 @@ export function ProjectView({
    * 变化信号与监视那条同源（`use-workspace-folders.ts`），所以"作品建好了但
    * 树里看不见"这类裂缝不会再出现。
    */
-  const workspaceFolders = useWorkspaceFolders(kernel, project, extraRoots, sessionWorkspace);
+  const workspaceFolders = useWorkspaceFolders(kernel, project, extraRoots, sessionWorkspace, sessionFolder);
   /**
    * 这一会话的**显示根**（KW4C 段③）：相对路径标签、diff 标题、跨标签右键这些
    * "以谁为原点看路径"的地方一律问这张表（游戏会话 = 游戏根，逐字不变；作品会话 =
@@ -1571,6 +1582,7 @@ export function ProjectView({
             revealFocus={focused ? reveal?.focus : undefined}
             onDirtyChange={stableDirtyChange}
             registerActions={registerActions ? cb.register : undefined}
+            onSaveUntitled={onSaveUntitled}
             onReauth={stableReauth}
             onStatusInfo={cb.onStatusInfo}
             onFocused={focused ? undefined : cb.onFocused}
@@ -1581,15 +1593,20 @@ export function ProjectView({
         <div className="empty-state">
           <p>没有打开的文件</p>
           <div className="empty-actions">
-            <button className="primary small" onClick={() => workbench?.openQuickOpen()}>
-              打开文件… <span className="hint">Ctrl+P</span>
+            <button className="primary small" onClick={() => workbench?.runCommand(NEW_FILE_COMMAND)}>
+              新建文件 <span className="hint">Ctrl+N</span>
             </button>
+            {workbench?.hasCommand(OPEN_FILE_COMMAND) ? (
+              <button className="ghost small" onClick={() => workbench.runCommand(OPEN_FILE_COMMAND)}>
+                打开文件… <span className="hint">Ctrl+O</span>
+              </button>
+            ) : null}
             {workbench?.hasCommand(WellKnownCommands.NewKojoFile) ? (
               <button
                 className="ghost small"
                 onClick={() => workbench.runCommand(WellKnownCommands.NewKojoFile)}
               >
-                新建口上文件 <span className="hint">Ctrl+N</span>
+                新建口上文件
               </button>
             ) : null}
             <button className="ghost small" onClick={() => workbench?.openPalette()}>
@@ -1602,7 +1619,7 @@ export function ProjectView({
         </div>
       );
     },
-    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, callbacksFor, workbench, fileCount, fnCount],
+    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, onSaveUntitled, callbacksFor, workbench, fileCount, fnCount],
   );
 
   return (
@@ -1636,7 +1653,10 @@ export function ProjectView({
           带「去授权」按钮说明原因（EditorPane 的 WriteNotAllowedError 分支）。 */}
       {/* 编辑器组（SPLIT-1 / MM-9）：每组 = 标签条 + 编辑器/空态；组间分隔条可拖
           （row 调宽、column 调高——由组态 orientation 决定） */}
-      <div className="editor-groups" data-orientation={orientation}>
+      {startPage !== undefined ? (
+        <div className="start-page-host">{startPage}</div>
+      ) : (
+        <div className="editor-groups" data-orientation={orientation}>
         {groups.map((g, i) => {
           const focused = g.id === activeGroupId;
           // PS-16：五条回调走 callbacksFor 恒定身份（TabBar memo 的父侧前提）
@@ -1720,7 +1740,8 @@ export function ProjectView({
             </Fragment>
           );
         })}
-      </div>
+        </div>
+      )}
     </ShellLayout>
   );
 }

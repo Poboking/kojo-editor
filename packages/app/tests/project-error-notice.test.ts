@@ -11,12 +11,23 @@ import { act, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   ProjectErrorNotice,
+  editorSurfaceOpen,
   raiseProjectErrorBar,
   visibleProjectError,
   type ProjectErrorAction,
 } from '../src/ui/project-error-notice';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('editorSurfaceOpen：无项目但有已打开文档时仍显示编辑器', () => {
+  it('旧两参口径不变；第三参只放行 welcome 的已打开文档', () => {
+    expect(editorSurfaceOpen('welcome', null)).toBe(false);
+    expect(editorSurfaceOpen('welcome', null, false)).toBe(false);
+    expect(editorSurfaceOpen('welcome', null, true)).toBe(true);
+    expect(editorSurfaceOpen('project', null, true)).toBe(false);
+    expect(editorSurfaceOpen('project', 'C:/p', false)).toBe(true);
+  });
+});
 
 describe('visibleProjectError：只在项目态上屏', () => {
   it('project + 有错误 → 原样返回', () => {

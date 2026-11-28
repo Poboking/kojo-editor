@@ -5,6 +5,7 @@ import {
   browsableRootsOf,
   buildWorkspaceFolders,
   folderOfPath,
+  kojoDomainGapNotice,
   quickOpenRootsOf,
   scanRootsOf,
   searchRootsOf,
@@ -70,6 +71,28 @@ describe('buildWorkspaceFolders · 角色与能力', () => {
     // 存档在游戏根里（上面那条用例已证明会被折掉）⇒ 这里用一个根外的存档目录看它的能力
     const outside = buildWorkspaceFolders({ projectRoot: GAME_ROOT, savDir: 'D:/存档' });
     expect(byPath(outside, 'D:/存档')).toMatchObject({ role: 'game', search: false, quickOpen: false, watch: true });
+  });
+
+  it('普通文件夹会话：只交这一枚目录，不混入作者作品根；浏览/检索/监视同源', () => {
+    const folders = buildWorkspaceFolders({
+      authorDirs: [WORK_ROOT],
+      sessionFolder: { dir: 'D:/notes', name: '笔记', writable: false },
+    });
+    expect(folders).toEqual([
+      expect.objectContaining({
+        path: 'D:/notes',
+        label: '笔记',
+        role: 'folder',
+        writable: false,
+        browsable: true,
+        quickOpen: true,
+        search: true,
+        watch: true,
+      }),
+    ]);
+    expect(watchRootsOf(folders)).toEqual(['D:/notes']);
+    expect(quickOpenRootsOf(folders)).toEqual(['D:/notes']);
+    expect(kojoDomainGapNotice(folders)).toContain('普通文件夹会话');
   });
 
   it('监视覆盖五类根（存档也要看——游戏自己会写）', () => {

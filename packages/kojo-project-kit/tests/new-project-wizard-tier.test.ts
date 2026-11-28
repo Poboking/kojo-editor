@@ -32,7 +32,7 @@ vi.mock('react', async (importOriginal) => {
     ...actual,
     useState: (init: unknown): [unknown, (v: unknown) => void] => {
       const i = cursor++;
-      if (i >= cells.length) {
+      if (i >= cells.length || cells[i] === undefined) {
         cells[i] = typeof init === 'function' ? (init as () => unknown)() : init;
       }
       return [
@@ -117,9 +117,14 @@ function wizardDeps(langDocs: readonly KojoLangDocChoice[]): NewKojoProjectWizar
 }
 
 /** 挂上向导（`cells` 清零 = 一张全新的表单），`draw` 只把游标归零、状态位留着 */
-function mount(langDocs: readonly KojoLangDocChoice[]): { draw: () => FakeNode[] } {
+function mount(
+  langDocs: readonly KojoLangDocChoice[],
+  kind: 'blank' | 'kojo' = 'kojo',
+): { draw: () => FakeNode[] } {
   cells = [];
   cursor = 0;
+  // kind 是第 12 个 useState；预置它，让语言档用例继续显式走口上工作区。
+  cells[11] = kind;
   const component = createNewKojoProjectWizard(wizardDeps(langDocs));
   return {
     draw: (): FakeNode[] => {
@@ -132,6 +137,16 @@ function mount(langDocs: readonly KojoLangDocChoice[]): { draw: () => FakeNode[]
 const warnNodes = (nodes: FakeNode[]): FakeNode[] => nodes.filter((n) => has(n, 'wizard-warn'));
 const switchButtons = (nodes: FakeNode[]): FakeNode[] =>
   nodes.filter((n) => n.type === 'button' && n.text.startsWith('改用'));
+
+describe('ERB-first 默认新建', () => {
+  it('即使已打开游戏项目，缺省仍是原生 ERB，不显示口上语言档与角色字段', () => {
+    const nodes = mount(KOJO_LANG_DOC_CHOICES, 'blank').draw();
+    expect(nodes.some((n) => n.text === '新建原生 ERB 项目')).toBe(true);
+    expect(nodes.some((n) => n.text === '起手写法')).toBe(false);
+    expect(nodes.some((n) => n.text === '目标角色')).toBe(false);
+    expect(warnNodes(nodes)).toHaveLength(0);
+  });
+});
 
 describe('选 2.0 档 ⇒ 拦路警示上屏', () => {
   it('缺省档（清单第一项 = Kojo 2.0）渲染出一条 `.wizard-warn`，说的就是"发出去也不生效"', () => {

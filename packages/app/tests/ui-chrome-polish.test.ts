@@ -115,7 +115,7 @@ describe('视觉批十三 · 壳层打磨的防回退判据', () => {
     expect(app).toContain("from './window-title'");
     // KW-4E 段④ 翻新：标题改问会话族（游戏会话取项目根、作品会话取**作品名**，
     // 不再把内核生成的作品 id 当标题上屏）。旧形状不得以另一种写法回来。
-    expect(app).toContain('windowTitleForSession(project?.rootDir, workspaceSession?.name)');
+    expect(app).toContain('windowTitleForSession(project?.rootDir, workspaceSession?.name ?? folderSession?.name)');
     expect(app).not.toContain('windowTitleFor(project?.rootDir');
     expect(app).toContain('document.title = windowTitle');
     expect(app).toContain('getCurrentWindow().setTitle(windowTitle)');

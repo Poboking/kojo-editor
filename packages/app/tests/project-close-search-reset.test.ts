@@ -30,6 +30,7 @@ import { setQuery, snapshot, subscribe } from '../src/ui/search-store';
 import { emptySessionRecord } from '../src/ui/session-store';
 import {
   useProjectSession,
+  type FolderSession,
   type ProjectSession,
   type ProjectSessionHost,
   type RefLike,
@@ -100,6 +101,9 @@ function makeHost(hs: Harness): ProjectSessionHost {
       savDir: null,
     } as unknown as GameProject,
     workspaceSession: null,
+    folderSession: null,
+    folderSessionRef: useRefLike<FolderSession | null>(null),
+    setFolderSession: () => {},
     sessionRoot: DIR,
     dirtyRef: useRefLike<ReadonlySet<string>>(new Set()),
     extraRoots: [],

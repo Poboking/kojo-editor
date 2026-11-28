@@ -68,6 +68,8 @@ const BOOKMARK_SPECS: readonly KeybindingSpec[] = [
  * 选 ctrlCmd 同一条理由），只做命令面板 + 状态栏入口，作者可在键位页自绑。
  */
 const STATUS_BAR_SPECS: readonly KeybindingSpec[] = [
+  { id: 'workbench.newFile', title: '新建文件', category: '文件', keys: 'ctrl+n', rebindable: true, note: '新建 Untitled ERB；无项目也可用' },
+  { id: 'workbench.openFile', title: '打开文件…', category: '文件', keys: 'ctrl+o', rebindable: true, note: '系统文件选择；打开不等于授予写权限' },
   { id: 'workbench.toggleWordWrap', title: '切换自动换行', category: '编辑器', keys: 'alt+z', rebindable: true },
   { id: 'workbench.toggleRenderWhitespace', title: '切换空白符显示', category: '编辑器', rebindable: true },
 ];

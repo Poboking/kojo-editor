@@ -40,6 +40,7 @@ import type {
 } from '@kojo/plugin-api';
 import { activeGameAdapter, join, KOJO_LEGACY_SOURCE_EXTENSION } from '@kojo/plugin-api';
 import {
+  kojoArtifacts,
   latestArtifact,
   type KojoFileDraft,
   type NewFileFlow,
@@ -204,6 +205,7 @@ export function createNewKojoWizard(deps: WizardDeps): UIPanelComponent {
       format === 'kojo2' && kojo2Surface ? kojo2Surface.extension : KOJO_V1_EXTENSION;
 
     const ws = deps.flow.state();
+    const projects = ws.projects.filter((candidate) => kojoArtifacts(candidate).length > 0);
 
     /* ---------- 无项目 / 适配器知识缺省：显式降级（不静默） ---------- */
     if (!gameProject) {
@@ -235,9 +237,9 @@ export function createNewKojoWizard(deps: WizardDeps): UIPanelComponent {
     /* ---------- 落点（工作区）：项目 → 包 → 目录 ---------- */
 
     const project: WorkspaceProject | null =
-      ws.projects.find((p) => p.id === projectId) ?? ws.projects[0] ?? null;
+      projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
     const artifact: WorkspaceArtifact | null =
-      project?.artifacts.find((a) => a.id === artifactId) ?? latestArtifact(project);
+      kojoArtifacts(project).find((a) => a.id === artifactId) ?? latestArtifact(project);
     const absDir = project ? deps.flow.landingDir(project.id, artifact) : null;
     const targetPath = absDir !== null && fileName.length > 0 ? join(absDir, fileName) : null;
 
@@ -368,17 +370,17 @@ export function createNewKojoWizard(deps: WizardDeps): UIPanelComponent {
       actions = h('div', { className: 'wizard-actions' },
         h('button', { className: 'ghost small', onClick: deps.close, disabled: busy }, '取消'),
         h('button', { className: 'small primary', onClick: () => deps.flow.reload(), disabled: busy }, '重试'));
-    } else if (ws.loading && ws.projects.length === 0) {
+    } else if (ws.loading && projects.length === 0) {
       landing = h('div', { className: 'wizard-preview' },
         h('div', { className: 'dim' }, '正在读取口上项目…'));
       actions = h('div', { className: 'wizard-actions' },
         h('button', { className: 'ghost small', onClick: deps.close, disabled: busy }, '取消'));
-    } else if (ws.projects.length === 0) {
-      /* 反馈 3 的岔口：还没有口上项目 */
+    } else if (projects.length === 0) {
+      /* 反馈 3 的岔口：还没有可写口上文件的项目 */
       landing = h('div', { className: 'wizard-warn' },
-        '还没有口上项目。口上文件写进口上项目里最合适——工作区恒可写，游戏目录只作部署目标。',
+        '还没有可写口上文件的项目。原生 ERB 项目只用于普通正文，不会作为口上文件落点。',
         h('div', { className: 'wizard-hint dim' },
-          '新建项目会一并生成中文 README 与 8 个核心面空壳；也可以把这份文件另存到你自己挑的文件夹（那样它不参与导出与部署）。'));
+          '可以新建口上工作区，或把这份文件另存到你自己挑的文件夹。'));
       actions = h('div', { className: 'wizard-actions' },
         h('button', { className: 'ghost small', onClick: deps.close, disabled: busy }, '取消'),
         h('button', {
@@ -390,15 +392,15 @@ export function createNewKojoWizard(deps: WizardDeps): UIPanelComponent {
           className: 'small primary',
           onClick: handoffToNewProject,
           disabled: !ready,
-        }, '新建口上项目并创建'));
+        }, '新建口上工作区并创建'));
     } else {
       // 落点区不给新 class：子项（wizard-field / wizard-preview）自带间距，
       // 再包一层只是给 React 一个 key 位——多一个无样式的 class 名是负资产。
       landing = h('div', {},
         // 只有一项时不出下拉——落点预览那行已经把"写到哪儿"写明白了
-        ws.projects.length > 1
+        projects.length > 1
           ? h('label', { className: 'wizard-field' },
-              h('span', { className: 'wizard-label' }, '口上项目'),
+              h('span', { className: 'wizard-label' }, '口上工作区'),
               h('select', {
                 value: project?.id ?? '',
                 disabled: busy,
@@ -407,10 +409,10 @@ export function createNewKojoWizard(deps: WizardDeps): UIPanelComponent {
                   setArtifactId(null);
                 },
               },
-                ws.projects.map((p) =>
-                  h('option', { key: p.id, value: p.id }, `${p.name}（${p.artifacts.length} 包）`))))
+                projects.map((p) =>
+                  h('option', { key: p.id, value: p.id }, `${p.name}（${kojoArtifacts(p).length} 包）`))))
           : null,
-        (project?.artifacts.length ?? 0) > 1
+        kojoArtifacts(project).length > 1
           ? h('label', { className: 'wizard-field' },
               h('span', { className: 'wizard-label' }, '作者包'),
               h('select', {
@@ -418,7 +420,7 @@ export function createNewKojoWizard(deps: WizardDeps): UIPanelComponent {
                 disabled: busy,
                 onChange: (e: { target: { value: string } }) => setArtifactId(e.target.value),
               },
-                (project?.artifacts ?? []).map((a) =>
+                kojoArtifacts(project).map((a) =>
                   h('option', { key: a.id, value: a.id }, a.name))))
           : null,
         h('div', { className: 'wizard-preview' },

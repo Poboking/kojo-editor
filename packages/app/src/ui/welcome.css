@@ -34,6 +34,11 @@
 
 /* ------------------------------ 页面骨架 ------------------------------ */
 
+.start-page-host {
+  height: 100%;
+  min-height: 0;
+}
+
 .welcome.welcome-screen {
   height: 100%;
   display: flex;
@@ -434,7 +439,7 @@
 
 /* 主 CTA：铺满主栏、图标 + 文案一行（VSCode 的大按钮），悬停抬 1px 并带 accent 投影。
    层级第 2 档——fs-4 / 600 / accent 实底，是全页唯一一枚实心按钮。 */
-.welcome-screen .welcome-open {
+.welcome-screen .welcome-new-file {
   width: 100%;
   min-height: 52px;
   display: flex;
@@ -449,14 +454,14 @@
     0 8px 24px rgb(var(--accent-rgb) / 0.2);
 }
 
-.welcome-screen .welcome-open:hover:not(:disabled) {
+.welcome-screen .welcome-new-file:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 var(--hover-strong),
     0 10px 28px rgb(var(--accent-rgb) / 0.28);
 }
 
-.welcome-screen .welcome-open:active:not(:disabled) {
+.welcome-screen .welcome-new-file:active:not(:disabled) {
   transform: translateY(0);
 }
 
@@ -1621,7 +1626,7 @@
    三态都显式写：`button.primary:hover` 那类规则带元素权重 (0,2,1)，只覆盖基态会在 hover
    时输回去。`background-color` 单列一条是有意的——`.u-ripple` 在减弱动效下的按压回落会
    用 `background-image` 换掉渐变，有底色兜着才不至于按下去变成一块透明。 */
-:root[data-theme='synthwave84'] .welcome-screen .welcome-open {
+:root[data-theme='synthwave84'] .welcome-screen .welcome-new-file {
   background-color: var(--neon-cta-from);
   background-image: linear-gradient(96deg, var(--neon-cta-from), var(--neon-cta-to));
   box-shadow:
@@ -1629,7 +1634,7 @@
     0 8px 24px var(--neon-cta-glow);
 }
 
-:root[data-theme='synthwave84'] .welcome-screen .welcome-open:hover:not(:disabled) {
+:root[data-theme='synthwave84'] .welcome-screen .welcome-new-file:hover:not(:disabled) {
   background-color: var(--neon-cta-from-hover);
   background-image: linear-gradient(96deg, var(--neon-cta-from-hover), var(--neon-cta-to-hover));
   box-shadow:
@@ -1637,7 +1642,7 @@
     0 10px 28px var(--neon-cta-glow);
 }
 
-:root[data-theme='synthwave84'] .welcome-screen .welcome-open:active:not(:disabled) {
+:root[data-theme='synthwave84'] .welcome-screen .welcome-new-file:active:not(:disabled) {
   background-color: var(--neon-cta-from);
   background-image: linear-gradient(96deg, var(--neon-cta-from), var(--neon-cta-to));
 }

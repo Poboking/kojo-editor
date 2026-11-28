@@ -116,6 +116,7 @@ import { isInWorkspaceFile } from './file-area';
 // KW16 标签色轨批（2026-11-02）：「这份文件此刻能不能动手」那句判据从本文件的八处内联
 // 表达式收进 `editor-editability.ts`（同一把尺子，两处消费：这里 + 标签栏色轨）。
 // 搬家不改语义——解锁集合的真源仍是本组件那一只 ref，模块只是经它读、经它判。
+import { isUntitledPath } from './untitled-document';
 import { canEditNow, notifyEditabilityChange } from './editor-editability';
 // C1 反向下行批：光标位点广播的载荷构造 + 连续相同载荷去重（纯逻辑，单测在 app/tests）
 import { createCursorBroadcaster, cursorMovedPayload } from './cursor-broadcast';
@@ -333,6 +334,8 @@ interface Props {
   onDirtyChange?: (path: string, dirty: boolean) => void;
   /** 注册编辑器动作句柄（宿主"保存并关闭 / 全部保存"流程用；卸载时以 null 注销） */
   registerActions?: (actions: EditorPaneActions | null) => void;
+  /** Untitled 首次保存：交给宿主选真实落点；绝不直接写虚拟路径 */
+  onSaveUntitled?: (path: string) => Promise<boolean>;
   /** 重授权入口（通知 action「去授权」落地处） */
   onReauth: () => void;
   /** 编辑器状态上抛（状态栏右区显示编码/EOL/行数 + A9 选区/光标读数；卸载或无文件时 null；autosavedAt 走同一条链路，A6 状态栏轻指示） */
@@ -402,6 +405,7 @@ export function EditorPane({
   revealFocus,
   onDirtyChange,
   registerActions,
+  onSaveUntitled,
   onReauth,
   onStatusInfo,
   onFocused,
@@ -429,6 +433,8 @@ export function EditorPane({
   const openPathsRef = useRef<readonly string[]>(openPaths);
   /** 重授权入口 ref（同上：Monaco 回调与保存句柄只注册一次，须读最新值） */
   const onReauthRef = useRef<() => void>(onReauth);
+  const onSaveUntitledRef = useRef(onSaveUntitled);
+  onSaveUntitledRef.current = onSaveUntitled;
   /** 焦点上抛 ref（SPLIT-1：编辑器聚焦 ⇒ 宿主把焦点组切到本组） */
   const onFocusedRef = useRef<(() => void) | undefined>(onFocused);
   /**
@@ -726,6 +732,7 @@ export function EditorPane({
   const eolSwitchAllowed = useCallback(
     (path: string): boolean => {
       if (sugarModelRef.current !== null) return false;
+      if (isUntitledPath(path)) return true;
       if (!kernel.io.isWritable(path)) return false;
       const canEdit = canEditAt(path);
       return !sourceReadOnlyGate(path, { inWorkspace: inWorkspace(path), canEdit });
@@ -796,7 +803,7 @@ export function EditorPane({
   const snapshots = useCallback((): EditorSnapshotRecord[] => {
     const out: EditorSnapshotRecord[] = [];
     for (const [path, entry] of [...entriesRef.current]) {
-      if (entry.model.isDisposed()) continue;
+      if (entry.model.isDisposed() || isUntitledPath(path)) continue;
       if (!computeDirty(path)) continue;
       out.push({
         path,
@@ -1145,7 +1152,8 @@ export function EditorPane({
     onReauthRef.current = onReauth;
     onDirtyChangeRef.current = onDirtyChange;
     onStatusInfoRef.current = onStatusInfo;
-  }, [onReauth, onDirtyChange, onStatusInfo]);
+    onSaveUntitledRef.current = onSaveUntitled;
+  }, [onReauth, onDirtyChange, onStatusInfo, onSaveUntitled]);
   // 保存告警镜像（A6 护栏读它：定时器闭包拿不到 state 最新值）
   useEffect(() => {
     pendingChoiceRef.current = pendingChoice;
@@ -1678,6 +1686,14 @@ export function EditorPane({
     async (path: string, choices?: EditorSaveChoices, quiet = false): Promise<SaveFileOutcome> => {
       const entry = entriesRef.current.get(path);
       if (!entry) return { path, status: 'failed', message: '标签已不在编辑器中' };
+      if (isUntitledPath(path)) {
+        return withPathLock(sharedSaveLock, path, async (): Promise<SaveFileOutcome> => {
+          const saveUntitled = onSaveUntitledRef.current;
+          if (!saveUntitled) return { path, status: 'failed', message: '当前宿主不支持 Untitled 首次保存' };
+          const saved = await saveUntitled(path);
+          return saved ? { path, status: 'saved' } : { path, status: 'failed', message: '尚未保存到真实路径' };
+        }, (): SaveFileOutcome => ({ path, status: 'skipped-busy' }));
+      }
       saveRacedRef.current = false; // 每次保存尝试重记竞态（A6 失败守卫读这一位）
       // EOL 覆盖位在**保存时点**复核（不早缓存）：切了又撤销（Ctrl+Z 回基线）时
       // model 行尾已回原档，覆盖位就地作废——保存退回缺省，不把旧意图强行落盘
@@ -1856,6 +1872,15 @@ export function EditorPane({
   const saveAll = useCallback(async (): Promise<boolean> => {
     const targets = openPathsRef.current.filter((p) => computeDirty(p));
     if (targets.length === 0) return true;
+    // Untitled 首次保存会连续弹系统对话框：串行处理，避免多个原生对话框互相遮挡。
+    if (targets.some(isUntitledPath)) {
+      let ok = true;
+      for (const path of targets) {
+        if (!(await savePathDetailed(path, undefined, true))) ok = false;
+      }
+      if (!ok) notify({ kind: 'error', message: '有未保存文档尚未落盘——内容仍在编辑器中。' });
+      return ok;
+    }
     const { ok, receipt } = await runSaveBatch(targets, (p) => savePathDetailed(p, undefined, true));
     if (receipt) {
       notify({
@@ -1930,6 +1955,7 @@ export function EditorPane({
   const forceReloadPathsRef = useRef(new Set<string>());
   const reloadFromDisk = useCallback(
     async (path: string): Promise<void> => {
+      if (isUntitledPath(path)) return; // 虚拟文档没有盘面，绝不 readText
       const entry = entriesRef.current.get(path);
       if (!entry) return; // 该文件未打开 → 与编辑器无关
       const forced = forceReloadPathsRef.current.delete(path);
@@ -2170,7 +2196,7 @@ export function EditorPane({
         sugarView: sugarModelRef.current !== null,
         // SAVE-BUTTON-IO-SEAM（出路②）：宿主拒过的目录里自动保存同样必然失败——按与保存
         // 按钮同一个判定跳过（不是放宽写域，是不再对着必然被拒的路径白敲 IPC）。
-        writable: kernel.io.isWritable(path) && !saveBlockedByHostWriteDomain(path),
+        writable: !isUntitledPath(path) && kernel.io.isWritable(path) && !saveBlockedByHostWriteDomain(path),
       });
       if (decision !== 'run') return;
       if (await saveRef.current()) {
@@ -2416,7 +2442,7 @@ export function EditorPane({
           // 被洗成"干净"：autosave 不存、退出无提示丢弃、外部 file.changed 直接覆盖。
           // 基线钉 0 由**池在建 model 的那一刻**落在记录上（fromRecovery），不依赖闭包里的
           // `recovered` 撑过 await。
-          const recovered = peekRecoveredContent(filePath);
+          const recovered = isUntitledPath(filePath) ? null : peekRecoveredContent(filePath);
           const pooled = await editorModelPool.acquire(
             kernel,
             filePath,
@@ -3236,7 +3262,7 @@ export function EditorPane({
               SAVE-BUTTON-IO-SEAM（出路②）在此口径上**追加**宿主那一半：TS 批准记录在册但
               宿主准入门拒过的目录里，按钮渲染但置灰、悬停指回常驻错误条的那颗出路按钮
               （`save-button.tsx`；按下去必然失败的动作不再按得动）。 */}
-          {kernel.io.isWritable(filePath) ? (
+          {isUntitledPath(filePath) || kernel.io.isWritable(filePath) ? (
             <SaveButton
               dirty={dirty}
               hostBlocked={saveBlockedByHostWriteDomain(filePath)}
