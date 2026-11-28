@@ -194,8 +194,9 @@ describe('通用文件命令接线（静态守门）', () => {
     expect(app).toContain('const showStartPage = sessionRoot === null && !hasOpenDocuments;');
     expect(app).toContain('startPage={showStartPage ? welcomeView : undefined}');
     expect(app).toContain('kernel && workbenchMode ? (');
-    expect(welcome).toContain('<span>新建文件</span>');
-    expect(welcome).toContain('打开文件… <span className="hint">Ctrl+O</span>');
+    expect(welcome).toContain('<span className="welcome-action-title">新建文件</span>');
+    expect(welcome).toContain('<span className="welcome-action-title">打开文件…</span>');
+    expect(welcome).toContain('<kbd className="hint">Ctrl+O</kbd>');
   });
 
   it('口上新建命令不再占用 Ctrl+N（保留命令面板入口）', () => {
