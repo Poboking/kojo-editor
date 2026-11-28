@@ -34,6 +34,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TSV = path.join(ROOT, 'tools', 'data', 'builtin-signatures.tsv');
+const UPSTREAM_TSV = path.join(ROOT, 'tools', 'data', 'upstream-builtin-signatures.tsv');
 const TARGET = path.join(ROOT, 'packages', 'plugins', 'erb-parser', 'src', 'builtins.ts');
 const BEGIN = '/* @builtin-signatures:begin';
 const END = '/* @builtin-signatures:end */';
@@ -60,6 +61,27 @@ for (const line of lines) {
     vg: vf ? { fixed: Number(vf), size: Number(vs), exact: Number(ve), minGroup: Number(vm) } : null,
   });
 }
+entries.sort((a, b) => a.name.localeCompare(b.name));
+
+// —— P1-6 锁档钉死的 45 名上游欠账填账（snake 4.981 有、eratw registry 没有）——
+// 快照由上游 C# Creator.Method.cs 提取（列：name/ret/params/anchor，params 已是 kojo 形参串），
+// 生成器只做合并：registry dump 没有的名字由上游快照补齐（同名以 dump 为准，理论不相交）。
+const upstreamSha256 = createHash('sha256').update(normalizeEol(readFileSync(UPSTREAM_TSV, 'utf8')).replace(/^\uFEFF/, ''), 'utf8').digest('hex');
+const upstreamLines = normalizeEol(readFileSync(UPSTREAM_TSV, 'utf8')).split('\n').filter((l) => l.trim().length > 0 && !l.startsWith('#'));
+const upstream = [];
+const upstreamRows = [];
+for (const line of upstreamLines) {
+  const f = line.split('\t');
+  if (f.length < 4) continue;
+  const [name, ret, spec, anchor] = f;
+  upstream.push({ name, ret, spec, anchor });
+}
+const dumpNames = new Set(entries.map((e) => e.name));
+const upstreamFill = upstream.filter((u) => !dumpNames.has(u.name));
+const upstreamCollide = upstream.filter((u) => dumpNames.has(u.name));
+if (upstreamCollide.length > 0) throw new Error(`上游快照与 registry dump 同名：${upstreamCollide.map((u) => u.name).join(', ')}——快照该行该出列`);
+if (upstreamFill.length !== 45) throw new Error(`上游填账应为 45 名，实得 ${upstreamFill.length}——快照或锁档判据漂了`);
+for (const u of upstreamFill) entries.push({ name: u.name, ret: u.ret, upstream: u });
 entries.sort((a, b) => a.name.localeCompare(b.name));
 
 // 旧表类型位（人工核过 Wiki）：name → 类型符序列
@@ -105,11 +127,11 @@ function specOf(e) {
 
 /** 按前缀分组出块注释（只影响可读性，不影响语义） */
 const GROUP_ORDER = [
-  ['角色 CSV / 角色查询', ['GETCHARA', 'GETSPCHARA', 'CSV', 'FINDCHARA', 'FINDLASTCHARA', 'EXISTCSV', 'CHARA_TO_ENTITY', 'ROSTER_GENERATION']],
-  ['数式 / 位运算', ['ABS', 'POWER', 'SQRT', 'CBRT', 'LOG', 'LOG10', 'EXPONENT', 'SIGN', 'LIMIT', 'GETBIT', 'MAX', 'MIN', 'ROUND', 'RAND', 'GROUPMATCH', 'NOSAMES', 'ALLSAMES', 'MATCH', 'CMATCH', 'INRANGE', 'FINDELEMENT', 'FINDLASTELEMENT', 'SUMARRAY', 'SUMCARRAY', 'MAXARRAY', 'MINARRAY', 'ARRAYMSORT', 'UNCHECKED']],
-  ['字符串', ['STRLEN', 'SUBSTRING', 'STRFIND', 'STRCOUNT', 'STRJOIN', 'REPLACE', 'TOSTR', 'TOINT', 'TOUPPER', 'TOLOWER', 'TOHALF', 'TOFULL', 'UNICODE', 'UNICODEBYTE', 'ESCAPE', 'ISNUMERIC', 'STRFORM', 'BARSTR']],
-  ['变量与符号查询', ['GETNUM', 'GETNUMB', 'GETVAR', 'GETVARS', 'SETVAR', 'VARSIZE', 'VARSETEX', 'ENUMVAR', 'ENUMFUNC', 'ENUMMACRO', 'EXISTVAR', 'EXISTFUNCTION', 'EXISTMETH', 'GETMETH', 'ISDEFINED', 'GETPALAMLV', 'GETEXPLV', 'ERDNAME']],
-  ['表示 / 视图', ['PRINT', 'CURRENT', 'COLOR', 'GETCOLOR', 'GETBGCOLOR', 'GETFONT', 'GETSTYLE', 'GETTIME', 'GETTIMES', 'GETMILLISECOND', 'GETSECOND', 'GETDISPLAYLINE', 'GETTEXTBOX', 'SETTEXTBOX', 'MOVETEXTBOX', 'RESUMETEXTBOX', 'LINECOUNT', 'LINESTR', 'LINEISEMPTY', 'BARSTR', 'MONEYSTR', 'HTML', 'SPRITE', 'GCREATE', 'GDISPOSE', 'GCLEAR', 'GFILL', 'GSET', 'GDRAW', 'GDASH', 'GGET', 'CBG', 'BITMAP', 'SETANIMETIMER', 'GETANIMETIMER', 'OUTPUTLOG', 'ISACTIVE', 'MOUSE', 'FLOW', 'HOTKEY']],
+  ['角色 CSV / 角色查询', ['GETCHARA', 'GETSPCHARA', 'CSV', 'FINDCHARA', 'FINDLASTCHARA', 'EXISTCSV', 'CHARA_TO_ENTITY', 'ROSTER_GENERATION', 'GETCSVNOBY', 'EXIST_IN_']],
+  ['数式 / 位运算', ['ABS', 'POWER', 'SQRT', 'CBRT', 'LOG', 'LOG10', 'EXPONENT', 'SIGN', 'LIMIT', 'GETBIT', 'MAX', 'MIN', 'ROUND', 'RAND', 'GROUPMATCH', 'NOSAMES', 'ALLSAMES', 'MATCH', 'CMATCH', 'INRANGE', 'FINDELEMENT', 'FINDLASTELEMENT', 'SUMARRAY', 'SUMCARRAY', 'MAXARRAY', 'MINARRAY', 'ARRAYMSORT', 'UNCHECKED', 'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'CEIL', 'FLOOR', 'BITGET', 'BITSET', 'BITTOGGLE', 'BITINDEXOFFIRST', 'MATCHALL', 'ARGLEN']],
+  ['字符串', ['STRLEN', 'SUBSTRING', 'STRFIND', 'STRCOUNT', 'STRJOIN', 'REPLACE', 'TOSTR', 'TOINT', 'TOUPPER', 'TOLOWER', 'TOHALF', 'TOFULL', 'UNICODE', 'UNICODEBYTE', 'ESCAPE', 'ISNUMERIC', 'STRFORM', 'BARSTR', 'TOSTRF', 'STRFORMCHECK']],
+  ['变量与符号查询', ['GETNUM', 'GETNUMB', 'GETVAR', 'GETVARS', 'SETVAR', 'VARSIZE', 'VARSETEX', 'ENUMVAR', 'ENUMFUNC', 'ENUMMACRO', 'EXISTVAR', 'EXISTFUNCTION', 'EXISTMETH', 'GETMETH', 'ISDEFINED', 'GETPALAMLV', 'GETEXPLV', 'ERDNAME', 'EVAL', 'GETVARF', 'GETMETHF']],
+  ['表示 / 视图', ['PRINT', 'CURRENT', 'COLOR', 'GETCOLOR', 'GETBGCOLOR', 'GETFONT', 'GETSTYLE', 'GETTIME', 'GETTIMES', 'GETMILLISECOND', 'GETSECOND', 'GETDISPLAYLINE', 'GETTEXTBOX', 'SETTEXTBOX', 'MOVETEXTBOX', 'RESUMETEXTBOX', 'LINECOUNT', 'LINESTR', 'LINEISEMPTY', 'BARSTR', 'MONEYSTR', 'HTML', 'SPRITE', 'GCREATE', 'GDISPOSE', 'GCLEAR', 'GFILL', 'GSET', 'GDRAW', 'GDASH', 'GGET', 'CBG', 'BITMAP', 'SETANIMETIMER', 'GETANIMETIMER', 'OUTPUTLOG', 'ISACTIVE', 'MOUSE', 'FLOW', 'HOTKEY', 'G_POLYGON', 'SPRITECREATE', 'EXISTSIMAGELAYER', 'GET_SKIA', 'GET_TEXT_DRAWING', 'DISABLE_INPUT_MACRO', 'ENABLE_INPUT_MACRO', 'SEQUENCEINPUT']],
   ['存档 / 文件 / 调试', ['CHKDATA', 'CHKCHARADATA', 'SAVENOS', 'SAVETEXT', 'GSAVE', 'GLOAD', 'EXISTFILE', 'ENUMFILES', 'GETCONFIG', 'GETMEMORYUSAGE', 'CLEARMEMORY', 'GETDOINGFUNCTION', 'GETPLATFORM', 'DEBUG', 'ISSKIP', 'MESSKIP']],
   ['SQL / MAP / DT / XML / ENTITY（fork 扩展整族）', ['SQL_', 'MAP_', 'DT_', 'XML_', 'ENTITY_', 'MOD_IS_ACTIVE', 'HAS_SUPER']],
 ];
@@ -131,6 +153,9 @@ const rest = entries.filter((e) => !assigned.has(e.name));
 if (rest.length > 0) groups.push(['其他', rest]);
 
 function fmt(e) {
+  if (e.upstream) {
+    return `  ['${e.name}', '${e.ret}', '${e.upstream.spec}'],`;
+  }
   const { spec, vg } = specOf(e);
   const parts = [`'${e.name}'`, `'${e.ret}'`, `'${spec}'`];
   if (vg) parts.push(`'${vg}'`);
@@ -143,11 +168,15 @@ const body = groups
 
 const block = `${BEGIN} — 由 tools/gen-erb-builtin-signatures.mjs 生成，勿手改 ——
  *
- * 真源：eratw core-vm 运行时 \`Builtins.registry\` 的反射 dump
- * （\`tools/data/builtin-signatures.tsv\`，sha256 = \`${sha256}\`）。
- * 共 ${entries.length} 条（含 fork 扩展 SQL_/MAP_/DT_/XML_/ENTITY_ 整族）。
+ * 真源（两份）：
+ * 1. eratw core-vm 运行时 \`Builtins.registry\` 的反射 dump
+ *    （\`tools/data/builtin-signatures.tsv\`，sha256 = \`${sha256}\`）—— ${entries.length - upstreamFill.length} 条
+ *    （含 fork 扩展 SQL_/MAP_/DT_/XML_/ENTITY_ 整族）；
+ * 2. 上游 snake 4.981 C# 签名快照（\`tools/data/upstream-builtin-signatures.tsv\`，
+ *    sha256 = \`${upstreamSha256}\`）—— P1-6 锁档钉死的 45 名欠账填账（ACOS/BITGET 族/
+ *    EVAL 族/G_POLYGON 族/SQL 邻接的 MAP_/GETCSVNOBY 族…，签名逐条回指 Creator.Method.cs 类）。共 ${upstreamFill.length} 条。
  *
- * 每条 = \`[名字, 返回('i'|'s'), 形参串, 成对变参组?]\`；形参串语法见文件头 KDoc。
+ * 每条 = \`[名字, 返回('i'|'s'|'~'), 形参串, 成对变参组?]\`；形参串语法见文件头 KDoc。
  * 第 4 列 \`fixed,size,exact\` = eratw 的 \`VariadicGroup\`（DT_ROW_ADD / DT_ROW_SET）：
  * 合法实参数 = \`fixed + size*n\`，或整组形态 \`exact\`（spec: FunctionMethod.cs:186-193）。
  *
@@ -173,6 +202,6 @@ if (oldBlock) {
 }
 
 writeFileSync(TARGET, out, 'utf8');
-console.log(`生成 ${entries.length} 条内建签名 → ${path.relative(ROOT, TARGET)}`);
+console.log(`生成 ${entries.length} 条内建签名（registry dump ${entries.length - upstreamFill.length} + 上游填账 ${upstreamFill.length}）→ ${path.relative(ROOT, TARGET)}`);
 console.log(`  类型继承：${[...oldTypes.keys()].filter((n) => entries.some((e) => e.name === n)).length} 名有原类型`);
 console.log(`  成对变参组：${entries.filter((e) => e.vg).map((e) => e.name).join(', ')}`);

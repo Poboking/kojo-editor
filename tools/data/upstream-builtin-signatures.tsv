@@ -1,0 +1,52 @@
+# 上游 snake 4.981 内建函数签名快照（P1-6 锁档判据钉死的 45 名欠账填账）。
+# 真源：reference/emuera-skia-4.981/Emuera/Runtime/Script/Statements/Function/{Creator.cs, Creator.Method.cs}
+# ——注册行 `["名"] = new XxxMethod()` + 类体（EraType 返回 / argumentTypeArrayEx 的
+#   ArgTypeList{ArgTypes, OmitStart} / ArgType.VariadicAny 尾参 / 抽象基类继承）。
+# 提取器按标志枚举机械读数 + 4 处手工定案（EXIST_IN_CSV/ERD 继承 PresetNameSourceMethod 的
+# s i；MATCHALL/MATCHALLEX 是自定义 CheckArgumentType 2..5 参，类型位不猜全 a）。
+# 列：name	ret(i|s|~)	params(kojo 形参串)	anchor(类 @ 文件)
+ACOS	i	a	AcosMethod @ Creator.Method.cs
+ARGLEN	i		ArgLengthMethod @ Creator.Method.cs（ArgTypes={} 零参）
+ASIN	i	a	AsinMethod @ Creator.Method.cs
+ATAN	i	a	AtanMethod @ Creator.Method.cs
+BITGET	i	v i?	BitGetMethod @ Creator.Method.cs
+BITINDEXOFFIRST	i	v i?	BitIndexOfFirstMethod @ Creator.Method.cs
+BITSET	i	v i i? i?	BitSetMethod @ Creator.Method.cs（RefInt1D,Int,Int,Int OmitStart=2）
+BITTOGGLE	i	v i?	BitToggleMethod @ Creator.Method.cs
+CEIL	i	a	CeilMethod @ Creator.Method.cs
+COS	i	a	CosMethod @ Creator.Method.cs
+DISABLE_INPUT_MACRO	i		DisableInputMacroMethod @ Creator.Method.cs（零参）
+DT_CELL_GETF	~	s i s i?	DataTableCellGetFloatMethod @ Creator.Method.cs（EraType.Float → ~）
+ENABLE_INPUT_MACRO	i		EnableInputMacroMethod @ Creator.Method.cs（零参）
+EVAL	i	s i?	EvalMethod @ Creator.Method.cs
+EVALF	~	s a?	EvalFMethod @ Creator.Method.cs（EraType.Float → ~）
+EVALS	s	s s?	EvalSMethod @ Creator.Method.cs
+EXISTSIMAGELAYER	i	i	ExistsImageLayerMethod @ Creator.Method.cs
+EXIST_IN_CSV	i	s i	ExistInCsvMethod @ Creator.Method.cs（继承 PresetNameSourceMethod：String,Integer）
+EXIST_IN_ERD	i	s i	ExistInErdMethod @ Creator.Method.cs（同上）
+FLOOR	i	a	FloorMethod @ Creator.Method.cs
+GETCSVNOBYCALLNAME	i	s	GetCsvNoMethod @ Creator.Method.cs
+GETCSVNOBYMASTERNAME	i	s	GetCsvNoMethod @ Creator.Method.cs
+GETCSVNOBYNAME	i	s	GetCsvNoMethod @ Creator.Method.cs
+GETCSVNOBYNICKNAME	i	s	GetCsvNoMethod @ Creator.Method.cs
+GETLINEY	i	i	GetLineYMethod @ Creator.Method.cs
+GETMETHF	~	s a *	GetMethFMethod @ Creator.Method.cs（String,Any,VariadicAny OmitStart=1）
+GETVARF	~	s a?	GetVarFMethod @ Creator.Method.cs（EraType.Float → ~）
+GET_SKIA_QUALITY	i	i	GetSkiaQualityMethod @ Creator.Method.cs（EraType[] {Integer}）
+GET_TEXT_DRAWING_MODE	i		GetTextDrawingModeMethod @ Creator.Method.cs（Array.Empty<EraType>）
+G_POLYGON_DRAW	i	i	GraphicsDrawPolygonMethod @ Creator.Method.cs
+G_POLYGON_FILL	i	i	GraphicsFillPolygonMethod @ Creator.Method.cs
+G_POLYGON_POINT_ADD	i	i i i	GraphicsPolygonPointAddMethod @ Creator.Method.cs
+G_POLYGON_POINT_CLEAR	i	i	GraphicsPolygonPointClearMethod @ Creator.Method.cs
+MAP_FROMSTRING	i	s s s? s?	MapFromStringMethod @ Creator.Method.cs
+MAP_VALUES	s	s a? i?	MapValuesMethod @ Creator.Method.cs（两重载并集：s i? / s v i，位不判处 a）
+MATCHALL	i	a a a? a? a?	MatchAllMethod @ Creator.Method.cs（CheckArgumentType 2..5，类型位不猜）
+MATCHALLEX	i	a a a? a? a?	MatchAllMethod @ Creator.Method.cs（useStringName 变体）
+SEQUENCEINPUT	i	s	SequenceInputMethod @ Creator.Method.cs
+SIN	i	a	SinMethod @ Creator.Method.cs
+SPRITECREATEFROMFILE	i	s s i?	SpriteCreateFromFileMethod @ Creator.Method.cs
+STRFORMCHECK	i	s	StrFormCheckMethod @ Creator.Method.cs
+TAN	i	a	TanMethod @ Creator.Method.cs
+TOSTRF	s	a s?	ToStrfMethod @ Creator.Method.cs
+UNCHECKED_NEG	i	i	UncheckedNegateMethod @ Creator.Method.cs
+UNCHECKED_SUB	i	i i	UncheckedSubtractMethod @ Creator.Method.cs

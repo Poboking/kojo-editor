@@ -19,7 +19,7 @@ import {
   ERB_ENGINE_PROFILES,
   erbEngineStatementFace,
 } from '../../plugin-api/src/erb-engine-profiles';
-import { BUILTIN_FUNCTION_NAMES } from '../../plugins/erb-parser/src/builtins';
+import { BUILTIN_FUNCTION_NAMES, BUILTIN_SIGNATURES } from '../../plugins/erb-parser/src/builtins';
 import { ERB_INSTRUCTION_NAMES } from '../../plugins/erb-parser/src/instructions';
 import { ENGINE_PROFILE_LOCK as ERAAKUMAMAID_LOCK } from '../../plugins/eraakumamaid-adapter/src/constants';
 import { ENGINE_PROFILE_LOCK as ERAFL_LOCK } from '../../plugins/erafl-adapter/src/constants';
@@ -67,14 +67,13 @@ const ERATW_FORK_EXPRESSION_ONLY: readonly string[] = [
 const ERATW_DUAL_FORM: readonly string[] = ['BITMAP_CACHE_ENABLE', 'SETANIMETIMER'];
 
 /**
- * 上游 snake 函数面（349）有、eratw registry（331 的真源）未注册 ⇒ kojo 内建表暂缺。
- * 真机（PC 上游引擎）能用、编辑器不认识的名字——补全缺口的欠账清单。
- * 填账注意按形态分流：DISABLE/ENABLE_INPUT_MACRO 在 core-vm 是语句别名
- * （OpcodeTable.kt StatementAlias），MAP_VALUES 在 EngineProfileData 裁剪名单，
- * SQL 族 / G_POLYGON 族 / BITGET 族才是纯表达式函数。签名真值需上游 C#
- * FunctionMethodCreator 提取，另案；谁被 port 了就从这里摘掉（这里会红提醒）。
+ * 原 P1-6 钉死的 45 名上游欠账，P3-11 已填账：snake 函数面 349 名全部进 kojo 内建表。
+ * 签名真源 = 上游 C# 提取快照 `tools/data/upstream-builtin-signatures.tsv`
+ * （Creator.Method.cs 类体逐条带锚，生成器 `tools/gen-erb-builtin-signatures.mjs` 合并）。
+ * 名单保留作两用：① 填账完整性钉（45 名一个都不能少）；② eratw registry 若日后 port
+ * 了其中某名，dump 与上游快照同名会由生成器的同名检查拦下（快照该行该出列）。
  */
-const UPSTREAM_SNAKE_FUNCTION_GAP: readonly string[] = [
+const UPSTREAM_SNAKE_FUNCTION_FILLED: readonly string[] = [
   'ACOS',
   'ARGLEN',
   'ASIN',
@@ -171,11 +170,25 @@ describe('引擎档位锁（每适配器一档，声明集 = 证据集）', () =
     for (const n of ERATW_DUAL_FORM) expect(snakeCmd.has(n), n).toBe(true);
   });
 
-  it('(c) 上游欠账 45 名钉死（snake.functions − 内建表）；谁被 port 谁出列', () => {
+  it('(c) 上游欠账 45 名已填账（snake.functions ⊆ 内建表）；签名抽查逐名钉', () => {
     const builtins = new Set(BUILTIN_FUNCTION_NAMES);
     const gap = [...byId.get('snake')!.functions].filter((n) => !builtins.has(n)).sort();
-    expect(gap).toEqual([...UPSTREAM_SNAKE_FUNCTION_GAP].sort());
-    expect(gap).toHaveLength(45);
+    expect(gap, '上游 snake 函数面必须全数进内建表（谁再缺席谁进这个红）').toEqual([]);
+    expect(UPSTREAM_SNAKE_FUNCTION_FILLED).toHaveLength(45);
+    for (const n of UPSTREAM_SNAKE_FUNCTION_FILLED) expect(builtins.has(n), `${n} 应在内建表`).toBe(true);
+    // 签名抽查（快照真源 = tools/data/upstream-builtin-signatures.tsv，锚在快照行）
+    const sigOf = (n: string) => BUILTIN_SIGNATURES.get(n)!;
+    expect(sigOf('SIN')!.params!.map((p) => p.type)).toEqual(['any']);
+    expect(sigOf('BITSET')!.params!.map((p) => `${p.type}${p.optional ? '?' : ''}`).join(' ')).toBe('var int int? int?');
+    expect(sigOf('EVAL')).toMatchObject({ ret: 'int' });
+    expect(sigOf('EVALS')).toMatchObject({ ret: 'str' });
+    expect(sigOf('MATCHALL')!.params).toHaveLength(5);
+    expect(sigOf('UNCHECKED_SUB')!.params).toHaveLength(2);
+    expect(sigOf('EXIST_IN_CSV')).toMatchObject({ ret: 'int' });
+    expect(sigOf('G_POLYGON_POINT_ADD')!.params).toHaveLength(3);
+    expect(sigOf('TOSTRF')).toMatchObject({ ret: 'str' });
+    expect(sigOf('GET_TEXT_DRAWING_MODE')!.params).toEqual([]);
+    expect(sigOf('GETMETHF')!.variadic).toBe(true);
   });
 
   it('(d-1) erafl 129 词差集全数 ∈ em_ee 面 ∪ 条件注册（VARI/VARS 开关开着）', () => {

@@ -1,7 +1,7 @@
 # ADR-0008: 启动器进程特权面与服务键边界 —— 宿主只认 `instanceId`，三张写授权表互不继承
 
 - **日期**：2026-10-26
-- **状态**：**已接受（设计口径定稿；实现未开工）**——本文只定边界与前置条件，不声称任何守卫已落地
+- **状态**：**已接受并已实现（2026-11-29 核账）**——决策段核心机制已落地：特权面单入口（`launcher_trust_executable` / `launcher_pick_write_root`，对话框即授权）、三张写授权表互不继承（Rust `src-tauri/src/launcher/store.rs` 的 approvals 表）、exe 信任链九步校验；判据 = `packages/plugins/launcher-core/tests/process-state-machine.test.ts` / `instance-lock.test.ts`、Rust `launcher/tests.rs`（信任只出自原生对话框）、`packages/plugins/kojo-market/tests/single-source.test.ts`（§13.2 信任链）。条款级逐条对账未做，本文正文语义不变
 - **相关**：[`LAUNCHER-ARCHITECTURE.md`](../LAUNCHER-ARCHITECTURE.md) v0.4 §2（原则 4/5/6/9）、§5.1、
   §7.2 命令表、§9.1 三档隔离、§13 安全模型、§16 风险 22、§17；ADR-0003（宿主只做 IO 原语）、
   ADR-0005（ERB 写权限口径）、ADR-0007（代码插件轨）

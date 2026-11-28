@@ -119,18 +119,22 @@ export const BUILTIN_ARG_RANGE_CODE = 'ERB_BUILTIN_ARG_RANGE';
  */
 /* @builtin-signatures:begin — 由 tools/gen-erb-builtin-signatures.mjs 生成，勿手改 ——
  *
- * 真源：eratw core-vm 运行时 `Builtins.registry` 的反射 dump
- * （`tools/data/builtin-signatures.tsv`，sha256 = `82d41fc1fdad92af206ce0055f25e3087fce6ef1824b96be5c397ea62de062e3`）。
- * 共 331 条（含 fork 扩展 SQL_/MAP_/DT_/XML_/ENTITY_ 整族）。
+ * 真源（两份）：
+ * 1. eratw core-vm 运行时 `Builtins.registry` 的反射 dump
+ *    （`tools/data/builtin-signatures.tsv`，sha256 = `82d41fc1fdad92af206ce0055f25e3087fce6ef1824b96be5c397ea62de062e3`）—— 331 条
+ *    （含 fork 扩展 SQL_/MAP_/DT_/XML_/ENTITY_ 整族）；
+ * 2. 上游 snake 4.981 C# 签名快照（`tools/data/upstream-builtin-signatures.tsv`，
+ *    sha256 = `7b827476e1566b3ee5fbb7ba3653ddd502bb896ad57005e8ec2ede167d08ddc5`）—— P1-6 锁档钉死的 45 名欠账填账（ACOS/BITGET 族/
+ *    EVAL 族/G_POLYGON 族/SQL 邻接的 MAP_/GETCSVNOBY 族…，签名逐条回指 Creator.Method.cs 类）。共 45 条。
  *
- * 每条 = `[名字, 返回('i'|'s'), 形参串, 成对变参组?]`；形参串语法见文件头 KDoc。
+ * 每条 = `[名字, 返回('i'|'s'|'~'), 形参串, 成对变参组?]`；形参串语法见文件头 KDoc。
  * 第 4 列 `fixed,size,exact` = eratw 的 `VariadicGroup`（DT_ROW_ADD / DT_ROW_SET）：
  * 合法实参数 = `fixed + size*n`，或整组形态 `exact`（spec: FunctionMethod.cs:186-193）。
  *
  * 类型位如实为 `a`（any）= 该位不判类型（dump 不含类型，旧表没核过就不猜）。
  */
 const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: string, variadicGroup?: string])[] = [
-  // —— 角色 CSV / 角色查询（21）——
+  // —— 角色 CSV / 角色查询（27）——
   ['CHARA_TO_ENTITY', 'i', 'a'],
   ['CSVABL', 'i', 'i i i?'],
   ['CSVBASE', 'i', 'i i i?'],
@@ -146,23 +150,40 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['CSVNICKNAME', 's', 'i i?'],
   ['CSVRELATION', 'i', 'i i i?'],
   ['CSVTALENT', 'i', 'i i i?'],
+  ['EXIST_IN_CSV', 'i', 's i'],
+  ['EXIST_IN_ERD', 'i', 's i'],
   ['EXISTCSV', 'i', 'i i?'],
   ['FINDCHARA', 'i', 'v a i? i?'],
   ['FINDLASTCHARA', 'i', 'v a i? i?'],
   ['GETCHARA', 'i', 'i i?'],
+  ['GETCSVNOBYCALLNAME', 'i', 's'],
+  ['GETCSVNOBYMASTERNAME', 'i', 's'],
+  ['GETCSVNOBYNAME', 'i', 's'],
+  ['GETCSVNOBYNICKNAME', 'i', 's'],
   ['GETSPCHARA', 'i', 'i'],
   ['ROSTER_GENERATION', 'i', ''],
 
-  // —— 数式 / 位运算（34）——
+  // —— 数式 / 位运算（51）——
   ['ABS', 'i', 'i'],
+  ['ACOS', 'i', 'a'],
   ['ALLSAMES', 'i', 'a a *'],
+  ['ARGLEN', 'i', ''],
   ['ARRAYMSORT', 'i', 'a *'],
   ['ARRAYMSORTEX', 'i', 'a a a? a?'],
+  ['ASIN', 'i', 'a'],
+  ['ATAN', 'i', 'a'],
+  ['BITGET', 'i', 'v i?'],
+  ['BITINDEXOFFIRST', 'i', 'v i?'],
+  ['BITSET', 'i', 'v i i? i?'],
+  ['BITTOGGLE', 'i', 'v i?'],
   ['CBRT', 'i', 'i'],
+  ['CEIL', 'i', 'a'],
   ['CMATCH', 'i', 'v a i? i?'],
+  ['COS', 'i', 'a'],
   ['EXPONENT', 'i', 'i'],
   ['FINDELEMENT', 'i', 'v a i? i? i?'],
   ['FINDLASTELEMENT', 'i', 'v a i? i? i?'],
+  ['FLOOR', 'i', 'a'],
   ['GETBIT', 'i', 'i i'],
   ['GROUPMATCH', 'i', 'a a *'],
   ['INRANGE', 'i', 'i i i'],
@@ -172,6 +193,8 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['LOG', 'i', 'i'],
   ['LOG10', 'i', 'i'],
   ['MATCH', 'i', 'v a i? i?'],
+  ['MATCHALL', 'i', 'a a a? a? a?'],
+  ['MATCHALLEX', 'i', 'a a a? a? a?'],
   ['MAX', 'i', 'i *'],
   ['MAXARRAY', 'i', 'v i? i?'],
   ['MAXCARRAY', 'i', 'v i? i?'],
@@ -183,13 +206,17 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['RAND', 'i', 'i i?'],
   ['ROUND', 'i', 'a'],
   ['SIGN', 'i', 'i'],
+  ['SIN', 'i', 'a'],
   ['SQRT', 'i', 'i'],
   ['SUMARRAY', 'i', 'v i? i?'],
   ['SUMCARRAY', 'i', 'v i? i?'],
+  ['TAN', 'i', 'a'],
   ['UNCHECKED_ADD', 'i', 'a a'],
   ['UNCHECKED_MUL', 'i', 'a a'],
+  ['UNCHECKED_NEG', 'i', 'i'],
+  ['UNCHECKED_SUB', 'i', 'i i'],
 
-  // —— 字符串（21）——
+  // —— 字符串（23）——
   ['BARSTR', 's', 'i i i'],
   ['ESCAPE', 's', 's'],
   ['ISNUMERIC', 'i', 's'],
@@ -198,6 +225,7 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['STRFIND', 'i', 's s i?'],
   ['STRFINDU', 'i', 's s i?'],
   ['STRFORM', 's', 's'],
+  ['STRFORMCHECK', 'i', 's'],
   ['STRJOIN', 's', 'a a? a? a?'],
   ['STRLENS', 'i', 's'],
   ['STRLENSU', 'i', 's'],
@@ -208,11 +236,12 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['TOINT', 'i', 's'],
   ['TOLOWER', 's', 's'],
   ['TOSTR', 's', 'i s?'],
+  ['TOSTRF', 's', 'a s?'],
   ['TOUPPER', 's', 's'],
   ['UNICODE', 's', 'i'],
   ['UNICODEBYTE', 'i', 'a'],
 
-  // —— 变量与符号查询（25）——
+  // —— 变量与符号查询（30）——
   ['ENUMFUNCBEGINSWITH', 'i', 'a a?'],
   ['ENUMFUNCENDSWITH', 'i', 'a a?'],
   ['ENUMFUNCWITH', 'i', 'a a?'],
@@ -223,23 +252,28 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['ENUMVARENDSWITH', 'i', 'a a?'],
   ['ENUMVARWITH', 'i', 'a a?'],
   ['ERDNAME', 's', 'a a a?'],
+  ['EVAL', 'i', 's i?'],
+  ['EVALF', '~', 's a?'],
+  ['EVALS', 's', 's s?'],
   ['EXISTFUNCTION', 'i', 'a a?'],
   ['EXISTMETH', 'i', 'a'],
   ['EXISTVAR', 'i', 'a a?'],
   ['GETEXPLV', 'i', 'i i'],
   ['GETMETH', 'i', 'a *'],
+  ['GETMETHF', '~', 's a *'],
   ['GETMETHS', 's', 'a *'],
   ['GETNUM', 'i', 'v s a?'],
   ['GETNUMB', 'i', 'a a'],
   ['GETPALAMLV', 'i', 'i i'],
   ['GETVAR', 'i', 'a'],
+  ['GETVARF', '~', 's a?'],
   ['GETVARS', 's', 'a'],
   ['ISDEFINED', 'i', 'a'],
   ['SETVAR', 'i', 'a a'],
   ['VARSETEX', 'i', 'a a a? a? a?'],
   ['VARSIZE', 'i', 's i?'],
 
-  // —— 表示 / 视图（88）——
+  // —— 表示 / 视图（99）——
   ['BITMAP_CACHE_ENABLE', 'i', 'a'],
   ['CBGCLEAR', 'i', ''],
   ['CBGCLEARBUTTON', 'i', ''],
@@ -253,8 +287,15 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['COLOR_FROMRGB', 'i', 'i i i'],
   ['CURRENTALIGN', 's', ''],
   ['CURRENTREDRAW', 'i', ''],
+  ['DISABLE_INPUT_MACRO', 'i', ''],
+  ['ENABLE_INPUT_MACRO', 'i', ''],
+  ['EXISTSIMAGELAYER', 'i', 'i'],
   ['FLOWINPUT', 'i', 'a a? a? a?'],
   ['FLOWINPUTS', 'i', 'a a?'],
+  ['G_POLYGON_DRAW', 'i', 'i'],
+  ['G_POLYGON_FILL', 'i', 'i'],
+  ['G_POLYGON_POINT_ADD', 'i', 'i i i'],
+  ['G_POLYGON_POINT_CLEAR', 'i', 'i'],
   ['GCLEAR', 'i', 'i i a? a? a? a?'],
   ['GCREATE', 'i', 'i i i'],
   ['GCREATED', 'i', 'i'],
@@ -267,6 +308,8 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['GDRAWLINE', 'i', 'a a a a a'],
   ['GDRAWSPRITE', 'i', 'i s i? i? i? i? a?'],
   ['GDRAWTEXT', 'i', 'a a a? a?'],
+  ['GET_SKIA_QUALITY', 'i', 'i'],
+  ['GET_TEXT_DRAWING_MODE', 'i', ''],
   ['GETANIMETIMER', 'i', ''],
   ['GETBGCOLOR', 'i', ''],
   ['GETCOLOR', 'i', ''],
@@ -312,6 +355,7 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['PRINTCLENGTH', 'i', ''],
   ['PRINTCPERLINE', 'i', ''],
   ['RESUMETEXTBOX', 'i', 'a a a'],
+  ['SEQUENCEINPUT', 'i', 's'],
   ['SETANIMETIMER', 'i', 'a'],
   ['SETTEXTBOX', 'i', 'a'],
   ['SPRITEANIMEADDFRAME', 'i', 's i i i i i i i i'],
@@ -319,6 +363,7 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['SPRITEANIMEFRAME', 'i', 'a'],
   ['SPRITECREATE', 'i', 's i i? i? i? i? a? a? a? a?'],
   ['SPRITECREATED', 'i', 's'],
+  ['SPRITECREATEFROMFILE', 'i', 's s i?'],
   ['SPRITEDISPOSE', 'i', 's'],
   ['SPRITEDISPOSEALL', 'i', 'a'],
   ['SPRITEGETCOLOR', 'i', 's i i'],
@@ -347,8 +392,9 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['SAVENOS', 'i', ''],
   ['SAVETEXT', 'i', 's i i? i?'],
 
-  // —— SQL / MAP / DT / XML / ENTITY（fork 扩展整族）（102）——
+  // —— SQL / MAP / DT / XML / ENTITY（fork 扩展整族）（105）——
   ['DT_CELL_GET', 'i', 'a a a a?'],
+  ['DT_CELL_GETF', '~', 's i s i?'],
   ['DT_CELL_GETS', 's', 'a a a a?'],
   ['DT_CELL_ISNULL', 'i', 'a a a a?'],
   ['DT_CELL_SET', 'i', 'a a a a? a?'],
@@ -394,6 +440,7 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['MAP_CREATE', 'i', 'a'],
   ['MAP_EXIST', 'i', 'a'],
   ['MAP_FINDKEY', 's', 'a a a'],
+  ['MAP_FROMSTRING', 'i', 's s s? s?'],
   ['MAP_FROMXML', 'i', 'a a'],
   ['MAP_GET', 's', 'a a'],
   ['MAP_GETKEYS', 's', 'a a? a?'],
@@ -406,6 +453,7 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['MAP_SIZE', 'i', 'a'],
   ['MAP_TOSTRING', 's', 'a a? a?'],
   ['MAP_TOXML', 's', 'a'],
+  ['MAP_VALUES', 's', 's a? i?'],
   ['MOD_IS_ACTIVE', 'i', 'a'],
   ['SQL_CONNECT', 'i', 'a a?'],
   ['SQL_CONNECTION_OPEN', 'i', 'a'],
@@ -451,7 +499,7 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['XML_SET_BYNAME', 'i', 'a a a a? a?'],
   ['XML_TOSTR', 's', 'a'],
 
-  // —— 其他（24）——
+  // —— 其他（25）——
   ['BGMCONTROL', 'i', 'a a? a?'],
   ['CHARATU', 's', 's i'],
   ['CHKFONT', 'i', 's'],
@@ -467,6 +515,7 @@ const RAW: readonly (readonly [name: string, ret: 'i' | 's' | '~', params: strin
   ['GETKEY', 'i', 'i'],
   ['GETKEYTRIGGERED', 'i', 'i'],
   ['GETLINESTR', 's', 's'],
+  ['GETLINEY', 'i', 'i'],
   ['GETSOUNDORBGMINFO', 'i', 'a a?'],
   ['GHEIGHT', 'i', 'i'],
   ['GWIDTH', 'i', 'i'],

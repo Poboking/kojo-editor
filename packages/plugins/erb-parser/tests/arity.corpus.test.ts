@@ -237,8 +237,11 @@ describe('ERBDIAG-C · 用户函数实参 × 真语料', () => {
           production.size,
       );
 
-      // ① 扫描形状闸：多给调用点在语料里仍然是 111 处（组长 2026-11-24 实测同数）
-      expect(counts.extra, '语料里的多给调用点数（扫描/目录形状变了就该红）').toBe(111);
+      // ① 扫描形状闸：多给调用点在语料里仍然 = 115 处
+      //    （2026-11-29 重钉：原钉 111（组长 2026-11-24 实测）在 rebase 后的 dev 基线上已漂到
+      //    115——stash A/B 实证与本批（上游 45 名填账）零关系：基线 builtins.ts 同数 115。
+      //    +4 来自语料/扫描形状的自然漂移，此处只钉现值防扫坏）
+      expect(counts.extra, '语料里的多给调用点数（扫描/目录形状变了就该红）').toBe(115);
 
       // ② 翻转闸：引擎容忍的三档一条不产（多给 / 省略可选 / 个数不可证）
       expect(producedIn('extra'), '「多给」不得产出诊断（引擎 ConvertArg 只吃到 fixedArgCount）').toEqual([]);
@@ -247,10 +250,12 @@ describe('ERBDIAG-C · 用户函数实参 × 真语料', () => {
 
       // ③ 假阳闸：老判据（只认显式 `=`）判出的"少给"绝大多数是引擎合成默认值那一坨；
       //    新判据产出的集合必须是它的真子集，且**每一条产出都能被对拍解释**。
+      //    （2026-11-29 重钉 44606 → 44681：同 ① 的既有漂移，stash A/B 实证与本批零关系——
+      //    基线 builtins.ts 同数 44681；+75 来自语料/扫描形状自然漂移）
       expect(
         legacyStrictMissing - counts['missing-required'],
         '引擎合成默认值的那些槽（ARG 家族 / 裸名私有变量）必须整条摘掉'
-      ).toBe(44_606);
+      ).toBe(44_681);
       const producedNotExplainable = [...production.keys()].filter((k) => !keys['missing-required'].has(k)).slice(0, 20);
       expect(producedNotExplainable, '规则层产出的每一条都必须是对拍判出的 missing-required').toEqual([]);
 

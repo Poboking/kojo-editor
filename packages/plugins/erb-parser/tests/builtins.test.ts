@@ -35,10 +35,12 @@ describe('BUILTIN_SIGNATURES · 表完整性', () => {
     expect(BUILTIN_FUNCTION_NAMES).toEqual(sorted);
   });
 
-  it('规模钉在 eratw 运行时注册表口径（331 条，全部真实现）', () => {
+  it('规模钉在 eratw 运行时注册表 + 上游填账口径（331 + 45 = 376 条，全部真实现）', () => {
     // 表体由 tools/gen-erb-builtin-signatures.mjs 从 eratw `Builtins.registry` 的
-    // 反射 dump 生成（tools/data/builtin-signatures.tsv）。331 = dump 行数 - 表头。
-    expect(BUILTIN_FUNCTION_NAMES.length).toBe(331);
+    // 反射 dump 生成（tools/data/builtin-signatures.tsv，331 = dump 行数 - 表头），
+    // 并合并上游 snake 4.981 C# 签名快照（tools/data/upstream-builtin-signatures.tsv，
+    // P1-6 锁档钉死的 45 名欠账填账，签名逐条回指 Creator.Method.cs）。
+    expect(BUILTIN_FUNCTION_NAMES.length).toBe(376);
     // 常用面必须在列（补全与诊断的同一张表）
     for (const name of ['STRLENS', 'SUBSTRING', 'ABS', 'MAX', 'RAND', 'GETBIT', 'TOSTR', 'CSVCFLAG', 'GCREATE']) {
       expect(BUILTIN_FUNCTION_NAMES).toContain(name);
