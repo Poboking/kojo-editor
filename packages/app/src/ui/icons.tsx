@@ -60,6 +60,7 @@ export const ICONS = {
       {stroke('M9 1.8v3.5h2.5')}
     </>
   ),
+  folder: stroke('M2.2 4.2h4.1l1.4-1.7h5.2l1.1 1.7h-.2v9.3H2.2z'),
   home: (
     <>
       {stroke('M2.4 7.6 8 2.6l5.6 5')}

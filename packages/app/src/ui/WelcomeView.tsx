@@ -141,11 +141,9 @@ interface Props {
  * 产品定位文案（品牌位，非功能耦合）：功能性文案一律游戏无关（解耦审计 A 项
  * 覆盖 app UI 层）；此处游戏名属产品自我介绍，行级豁免（audit-allow）。
  *
- * 2026-10-18（AM-1 P4）从「eraTW 口上编辑器」改为「era 口上编辑器」：编辑器已是
- * **多游戏**（eraTW + eraAkumaMaid 两枚 adapter，detect 各异），品牌位不该钉在
- * 其中一个游戏名上——那会让另一个游戏的作者以为下错了软件。
+ * 产品定位先报编辑器身份，再报结构感知与插件能力；不把某一款游戏钉在品牌位。
  */
-const TAGLINE = 'era 口上编辑器 · 结构感知 × 一切皆插件';
+const TAGLINE = 'ERB 编辑器 · 结构感知 × 一切皆插件';
 
 /** 最近行的渲染态：unknown = 尚未探测 / 探测失败（不标记）；missing = stat 为 null（目录不在了） */
 export type RecentRowState = 'ok' | 'missing' | 'unknown';
@@ -244,12 +242,11 @@ function NoticeIcon({ kind }: { kind: 'warn' | 'error' | 'info' }): ReactElement
 }
 
 /**
- * 欢迎页（批次十一 · 视觉 L04「两态重构」）：无项目时的整页视图。
+ * 欢迎页（ERB-FIRST-B2）：工作台内、无会话且无文档时的 Start Page。
  *
- * **首屏态**只有三件事：品牌头 → 一个主 CTA（打开文件夹…）→ 最近项目大卡。
- * **展开态**是次级层：右栏一条「教程 · 4 篇内置」的折叠（内含四张卡 + 默认收起的
- * 编译样例）、左栏一条「最近文件」折叠。折叠一律用原生 `<details>`：收起时内容
- * 仍在 DOM 里（SSR 与真壳探针都数得到），只是不占首屏注意力。
+ * **首屏态**只有三件事：品牌头 → 开始工作 → 最近项目。开始工作以新建文件为主行动，
+ * 打开文件与打开文件夹并列；最近文件与教程沉到原生 `<details>` 次级折叠。
+ * 教程四张卡与编译样例仍完整渲染，收起只改变视觉权重，不卸载内容。
  *
  * 卡面给的是**可决策信息**（项目名 / 适配器 / 上次打开 / 该项目下的最近文件数 /
  * 完整路径 / 目录是否还在），不是只有一行路径。脏文件数与包数不在 `RecentProject`
@@ -428,8 +425,6 @@ export function WelcomeView({
             <div className="welcome-neon" aria-hidden="true" />
             <main className="welcome-main">
               {/* ── 首屏第 1 件：品牌头（字号档 = display，页内唯一） ── */}
-              {/* 弹窗拖动由 App 的整窗 mousedown 接管（除控件/滚动条/模态外任意位置可拖），
-                  这里不再挂 data-tauri-drag-region，免得同一次按下触发两遍原生拖动。 */}
               <header className="welcome-brand">
                 <h1>
                   kojo-editor <span className="ver">v{APP_VERSION}</span>
@@ -467,31 +462,48 @@ export function WelcomeView({
                 </div>
               ) : null}
 
-              {/* ── 首屏第 2 件：唯一的主 CTA（不再挂"启动"这类小灰标签；次级动作是"继续上次会话"） ── */}
-              <section className="welcome-section welcome-start" aria-label="打开文件夹">
+              {/* ── 首屏第 2 件：新建为主行动，打开文件 / 打开文件夹并列 ── */}
+              <section className="welcome-section welcome-start" aria-label="开始工作">
                 <div className="welcome-actions">
                   {onNewFile ? (
-                    <button className="primary big welcome-new-file u-sheen u-ripple" onClick={onNewFile} disabled={!canOpen}>
-                      <Icon name="edit" size="md" />
-                      <span>新建文件</span>
-                      <span className="hint">Ctrl+N</span>
+                    <button
+                      type="button"
+                      className="primary big welcome-new-file welcome-action u-sheen u-ripple"
+                      onClick={onNewFile}
+                      disabled={!canOpen}
+                    >
+                      <Icon name="add" size="lg" />
+                      <span className="welcome-action-copy">
+                        <span className="welcome-action-title">新建文件</span>
+                        <span className="welcome-action-desc">从空白 ERB 开始</span>
+                      </span>
+                      <kbd className="hint">Ctrl+N</kbd>
                     </button>
                   ) : null}
                   {onOpenFile ? (
-                    <button className="ghost" onClick={onOpenFile} disabled={!canOpen}>
-                      打开文件… <span className="hint">Ctrl+O</span>
+                    <button
+                      type="button"
+                      className="ghost welcome-action welcome-action-secondary"
+                      onClick={onOpenFile}
+                      disabled={!canOpen}
+                    >
+                      <Icon name="files" size="md" />
+                      <span className="welcome-action-title">打开文件…</span>
+                      <kbd className="hint">Ctrl+O</kbd>
                     </button>
                   ) : null}
                   <button
-                    className="ghost welcome-open welcome-open-folder"
+                    type="button"
+                    className="ghost welcome-action welcome-action-secondary welcome-open welcome-open-folder"
                     onClick={onOpenDirectory}
                     disabled={!canOpen}
                   >
-                    <Icon name="files" size="md" />
-                    <span>{opening ? '正在打开…' : '打开文件夹…'}</span>
+                    <Icon name="folder" size="md" />
+                    <span className="welcome-action-title">{opening ? '正在打开…' : '打开文件夹…'}</span>
                   </button>
                   {!crashRecovery && resumeRoot ? (
                     <button
+                      type="button"
                       className="ghost welcome-resume"
                       onClick={onResumeSession}
                       disabled={!canOpen}

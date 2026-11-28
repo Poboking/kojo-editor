@@ -1,35 +1,10 @@
 /* ============================================================================
-   欢迎页（批次十一 · 视觉 L04「两态重构」）—— 居中单卡，本仓 token 落地。
+   Start Page —— 工作台内的无会话 / 无文档视图。
 
-   为什么不再有标签（用户反馈 2 + 第九批澄清）：VSCode 的欢迎页是"进入工作区后的
-   一个编辑器标签"，所以上方那条标签栏成立；本项目必须先选目录才能进编辑器，
-   一来就摆标签是错位的。现在欢迎页**完全不渲染标签**，卡片在视口内水平 + 垂直居中；
-   关闭 × 贴卡片右上角。原标签视觉抽成可复用件 `tab-chip.tsx`（当前不参与渲染），
-   以后做真正的标签面时直接复用，不再抄第二份配色。
-
-   为什么单独一个文件：欢迎页是**无项目态**的整页视图，与有项目时的五区壳层
-   （styles.css 的 `.welcome` 旧块）共享的只有 `.welcome` / `.welcome-card` 两个
-   结构性锚点（冒烟工具按它们判"欢迎页已挂载"）。新旧规则的层叠按"更高特异性
-   胜"处理（`.welcome-screen .welcome-card` 之于 `.welcome-card`），因此本文件
-   不依赖加载顺序——Vite 按模块图注入 CSS，组件 CSS 可能先于 styles.css 落盘。
-
-   版式（批次十一改）：`.welcome-scroll`（flex 列 + overflow:auto）里一枚 `.welcome-stage`
-   以 `margin: auto 0` 上下居中（矮窗时 auto 边距归零、滚动区上内边距给装饰标签
-   留净空，顶部永不被裁）；卡片两栏，但两栏**权重不同档**：
-     · 左（主栏）= 首屏三件事：品牌头 → 一个主 CTA → 最近项目大卡；
-       其下只剩两条次级折叠（最近文件）与一行说明。
-     · 右（辅栏）= 一条「教程 · N 篇内置」折叠（展开才见四张卡与编译样例）+ 一行尾注。
-   折叠用原生 `<details>`：收起时内容仍在 DOM（SSR 与真壳探针数得到），只是不占首屏。
-
-   行高数学（本批修掉的实测缺陷）：旧版把最近列表写死 `max-height:168px`，而单行实际
-   高 ≈ 51px ⇒ 最后一行被切掉半截。现在每行的高度 = 由 `--fs-*` / `--space-*` 推出的
-   `--welcome-card-h` / `--welcome-row-h`，限高一律取**整数倍 + 行间距**，且因为公式吃
-   字号 token，界面字号缩放（`uiFontScale` 往根元素写 `--fs-*` 行内值）一改，行高与
-   限高同步缩放，永远不会再冒出半行。
-
-   窄窗（<1000px）折成单栏。动效一律走全局 `data-motion='reduced'` /
-   `prefers-reduced-motion` 压平规则（styles.css），本文件不另设开关；
-   颜色 100% 取 token，主题可翻。
+   主栏只保留品牌、开始工作、最近项目三个首屏信息块；最近文件与教程使用原生
+   details 次级折叠。右栏刻意留白，展开教程前不填与当前任务无关的信息。
+   颜色、间距、圆角、动效全部消费 tokens.css；主题只覆写 token，不在此写字面色。
+   行高与列表限高仍由 --welcome-card-h / --welcome-row-h 单源推出，字号缩放不裁半行。
    ============================================================================ */
 
 /* ------------------------------ 页面骨架 ------------------------------ */
@@ -57,10 +32,8 @@
    两层颜色都从 `--fg` / `--accent` 派生（light / mint 自动翻相），和深色主题的中性面同族
    ——用户反馈「背景过于花哨」，要的是"简约但仍有一点辨识度"，不是"什么都没有"。
 
-   ⚠ 弹窗态的关键事实：本页常态是 `.app-frame-popup`——**欢迎卡铺满整个窗口**
-   （`height:100%`），页面背景连一个像素都露不出来。所以装饰必须画在**卡片自己的
-   `::before`** 上（下面第二组规则），页面层那份只服务"卡片不铺满"的版式
-   （量高态 / 未来窗口中置形态）。两种宿主共用同一组变量，全页只有一处配方。
+   启动回落仍复用 `.app-frame-popup`：内核装配完成前卡片铺满窗口，页面背景不露出来。
+   装饰画在卡片自己的 `::before` 上；工作台态由页面层供给，两种宿主共用同一组变量。
 
    极光档（`aurora`）保留原来那套三团呼吸光斑：振幅 0.9%、周期 = `--anim-aurora` 的 1.6 倍，
    扫一眼是静的、盯住才有位移。减弱动效仍由全局两条规则压成一帧静态光斑。 */
@@ -187,7 +160,7 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  width: min(1120px, 100%);
+  width: min(1080px, 100%);
   max-height: 100%;
   margin: auto 0;
   animation: welcome-rise var(--dur-3) var(--ease-spring);
@@ -210,10 +183,10 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 280px);
   gap: 0;
   border-radius: var(--radius-lg);
-  box-shadow: var(--elev-3);
+  box-shadow: var(--elev-2);
   animation: none;
 }
 
@@ -234,7 +207,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: 36px 44px 32px;
+  padding: 32px 40px 28px;
   /* 卡片被舞台限高后，主栏在卡内自己滚（首屏之外的内容不再是"整页滚"） */
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -246,7 +219,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: 36px 28px 32px;
+  padding: 32px 26px 28px;
   border-left: 1px solid var(--border-subtle);
   border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
   background: linear-gradient(180deg, var(--hover-soft), transparent 42%);
@@ -431,38 +404,139 @@
 }
 
 .welcome-actions {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
-/* 主 CTA：铺满主栏、图标 + 文案一行（VSCode 的大按钮），悬停抬 1px 并带 accent 投影。
-   层级第 2 档——fs-4 / 600 / accent 实底，是全页唯一一枚实心按钮。 */
+/* 主行动独占一行；次级行动成对出现，继续会话退回完整一行。 */
+.welcome-action,
+.welcome-resume {
+  grid-column: 1 / -1;
+}
+
+.welcome-screen .welcome-action-secondary {
+  grid-column: span 1;
+}
+
+.welcome-screen .welcome-action-secondary:only-child {
+  grid-column: 1 / -1;
+}
+
+/* 主 CTA 只保留一枚实心底与一道细边高光；不做彩色泛光，把注意力交给文案与形状。 */
 .welcome-screen .welcome-new-file {
   width: 100%;
-  min-height: 52px;
+  min-height: 58px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  justify-content: flex-start;
+  gap: var(--space-3);
   padding: 10px 18px;
   font-size: var(--fs-4);
   font-weight: 600;
   box-shadow:
     inset 0 1px 0 var(--hover-strong),
-    0 8px 24px rgb(var(--accent-rgb) / 0.2);
+    var(--shadow-1);
+}
+
+.welcome-screen .welcome-new-file > .icon {
+  flex: none;
+  opacity: 0.9;
 }
 
 .welcome-screen .welcome-new-file:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 var(--hover-strong),
-    0 10px 28px rgb(var(--accent-rgb) / 0.28);
+    var(--shadow-2);
 }
 
 .welcome-screen .welcome-new-file:active:not(:disabled) {
   transform: translateY(0);
+  box-shadow: inset 0 1px 0 var(--hover-strong);
+}
+
+.welcome-action-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.welcome-action-title {
+  min-width: 0;
+  font-size: var(--fs-2);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.welcome-new-file .welcome-action-title {
+  font-size: var(--fs-4);
+  line-height: 1.35;
+}
+
+.welcome-action-desc {
+  color: color-mix(in srgb, var(--on-accent) 74%, transparent);
+  font-size: var(--fs-1);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.welcome-screen .welcome-action .hint {
+  flex: none;
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--fg-dim);
+  font-family: var(--font-meta);
+  font-size: var(--fs-0);
+  line-height: 1.8;
+  white-space: nowrap;
+}
+
+.welcome-screen button.primary.welcome-new-file .hint {
+  color: var(--on-fill);
+  border-color: var(--hint-edge);
+  background: var(--hint-well);
+}
+
+/* 打开文件 / 打开文件夹共用同一节拍：图标、文案、快捷键都在一条基线上。 */
+.welcome-screen .welcome-action-secondary {
+  min-height: 44px;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: 8px 12px;
+  background: var(--surface-raised);
+  border-color: var(--border-subtle);
+  box-shadow: var(--edge-raise);
+  color: var(--fg);
+}
+
+.welcome-screen .welcome-action-secondary > .icon {
+  flex: none;
+  color: var(--accent-text);
+}
+
+.welcome-screen .welcome-action-secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--hover);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-1);
+}
+
+.welcome-screen .welcome-action-secondary:active:not(:disabled) {
+  transform: translateY(0);
+  background: var(--hover-soft);
+  box-shadow: var(--edge-raise);
+}
+
+.welcome-screen .welcome-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* 继续上次会话：层级第 3 档（次级动作）——同宽但描边幽灵面、字号降一档，
@@ -1249,6 +1323,23 @@
 
   .welcome-screen .welcome-brand h1 {
     font-size: var(--fs-5);
+  }
+
+  .welcome-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .welcome-screen .welcome-action-secondary {
+    grid-column: 1 / -1;
+  }
+
+  .welcome-screen .welcome-new-file {
+    min-height: 54px;
+    padding-inline: var(--space-3);
+  }
+
+  .welcome-screen .welcome-action .hint {
+    padding-inline: var(--space-1);
   }
 
   /* 窄屏一张卡一行：两列会把项目名与路径都挤成省略号，不如一行一条 */
