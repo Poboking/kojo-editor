@@ -119,6 +119,13 @@ describe('U9 · 假阳性防线：同类 / 不可证形态 → 不报', () => {
     expect(run('@FOO\n#DIM I\n#DIMS S\nIF I == S\nENDIF\nRETURN 0\n')).toEqual([]);
   });
 
+  it('`*` 跨类 = 引擎文字列重复（文字列 × 数值 / 数值 × 文字列）→ 放行', () => {
+    expect(run('@FOO\nK = "装飾/月/爪/" * 3\nRETURN 0\n')).toEqual([]);
+    expect(run('@FOO\nK = 3 * "装飾/月/爪/"\nRETURN 0\n')).toEqual([]);
+    expect(run('@FOO\n#DIMS S\n#DIM I\nK = S * I\nRETURN 0\n')).toEqual([]);
+    expect(run('@FOO\n#DIMS S\n#DIM I\nK = I * S\nRETURN 0\n')).toEqual([]);
+  });
+
   it('非方言路径 / 空文本 ⇒ 空数组', () => {
     expect(run('@FOO\n#DIM I\n#DIMS S\nEQ = I < S\nRETURN 0\n', 'README.md')).toEqual([]);
     expect(run('')).toEqual([]);
