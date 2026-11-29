@@ -1932,10 +1932,23 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //       · +731 B `app/ui/App.tsx`（既有 effect 内动态 import 接线，静态边未增）
     //       · +87 B `erb-parser/src/index.ts`（barrel 补导出抑制解析器 + 两类型）
     //     不进图：`ProblemPanel.tsx` +3,223 / `problem-filter.ts` +3,658（均在懒 chunk）。
+    //   - **ERBDIAG 跨文件标签可见性（2026-11-30，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,602 KB · 3,688,887 B**（+1,188 B；文件数 202 不变）。
+    //     KB 闸 3,601 → **3,602**（余量 0）。逐文件归因（git blob，两项之和 = 总增量，逐字相等）：
+    //       · +840 B `erb-parser/src/label-targets.ts`（标签腿命名空间收窄到 `GOTO/TRYGOTO/TRYCGOTO`）
+    //       · +348 B `erb-parser/src/scanner.ts`（`parseLabelDefinition` 容忍 `$` 后空白）
+    //     ⚠ 这两枚**在开机图里**（车道回执曾误记为懒 chunk——按文件数不变推断，未逐文件量字节；
+    //     判据：进图与否只看逐文件 blob 增量，不看文件数）。
+    //     改动性质：**判据纠偏**——标签表按引擎口径是**函数局部**（`ProcessRuntime.kt:4649` 按当前
+    //     被调函数定义实例查 `CallLabel`），原任务假设的「项目级并集」会把真跨函数/跨文件错跳压掉，
+    //     故未实现并集；真正缺的是两条：① 定义侧漏收 `$ 名`（`$` 后有空格）写法，② `JUMP` 系属
+    //     `@函数` 命名空间却被塞进标签腿判。普查读数 7/6 → **0/0**。
+    //     **余量归零**：下次动 `scanner.ts` / `label-targets.ts` / `type-check.ts` / `dataflow.ts`
+    //     任一进图文件前，必须先出一笔负增长或抬闸需组长批。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,601 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,602 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_601);
+    expect(totalKb).toBeLessThanOrEqual(3_602);
     expect(files.length).toBeLessThanOrEqual(202);
   });
 
