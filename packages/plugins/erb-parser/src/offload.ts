@@ -44,6 +44,7 @@ import { BUILTIN_FUNCTION_NAMES, collectBuiltinArgDiagnostics } from './builtins
 import { projectDeclaredNames } from './dim-index';
 import { collectDataflowDiagnostics } from './dataflow';
 import { collectFormPlaceholderDiagnostics } from './form-placeholders';
+import { collectLabelTargetDiagnostics } from './label-targets';
 import { collectTypeCheckDiagnostics } from './type-check';
 import { parseErbText, scanControlFlow } from './scanner';
 import { collectUndefinedNameDiagnostics, type UndefinedNameDiagnosticsInput } from './undefined-name';
@@ -567,6 +568,7 @@ export interface ErbDiagnosticsRuleFailure {
     | 'undefined-name'
     | 'builtin-args'
     | 'form-placeholders'
+    | 'label-targets'
     | 'dataflow'
     | 'type-check';
   readonly message: string;
@@ -604,6 +606,13 @@ export interface ErbSemanticDiagnosticsOptions {
    * 这里只做**结构化转发**，不再有按消息子串筛的老机制。
    */
   readonly diagnoseMissingRequired?: boolean;
+  /**
+   * 覆盖跳转标签集（additive，U4）：当前函数内的 `$标签` 名快照。
+   *
+   * 索引在手路径缺省由 `index.files.get(path)` 的解析事实按函数行区间现读；worker / 批量
+   * 快照路径暂未携带标签事实 ⇒ 缺席即 fail-open（缺数据 ≠ 目标不存在），不另起文本扫描兜底。
+   */
+  readonly labelNames?: readonly string[];
 }
 
 export interface ErbSemanticDiagnosticsResult {
@@ -747,6 +756,24 @@ export function collectErbSemanticDiagnostics(
     );
   } catch (err) {
     failedRules.push({ rule: 'form-placeholders', message: String(err) });
+  }
+
+  // U4 跳转目标存在性：与占位符腿各自独立 try/catch——一条炸了只记自己的失败账，不拖死另一条。
+  // 标签集两条来源：活索引现读本文件解析结果；快照覆盖位 `options.labelNames`。两者都缺席 ⇒ fail-open。
+  try {
+    const indexedFile = index === null ? null : (index.files.get(file.path) ?? null);
+    decorations.push(
+      ...collectLabelTargetDiagnostics({
+        path: file.path,
+        text: file.text,
+        lines,
+        visible,
+        ...(indexedFile === null ? {} : { file: indexedFile }),
+        ...(options.labelNames === undefined ? {} : { labelNames: options.labelNames }),
+      }),
+    );
+  } catch (err) {
+    failedRules.push({ rule: 'label-targets', message: String(err) });
   }
 
   // 三个车道块各自独立 try/catch：一条腿炸了只跳这一类（失败照旧上屏，铁律四）。

@@ -148,6 +148,7 @@ export const NATIVE_SEMANTIC_CODES = [
   'ERB_FORM_PLACEHOLDER_EXTRA',
   'ERB_FORM_PLACEHOLDER_GAP',
   'ERB_FORM_PLACEHOLDER_INDEX',
+  'ERB_LABEL_TARGET_MISSING',
   /* --- LANE: flow --- */
   'ERB_UNUSED_LOCAL_DIM',
   /* --- LANE: type --- */
@@ -339,6 +340,10 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   'ERB_FORM_PLACEHOLDER_INDEX': {
     name: '占位符序号非法',
     detail: '占位符序号从 1 开始（如 `%1%`）；写 0 或非数字序号引擎读不到对应实参。',
+  },
+  'ERB_LABEL_TARGET_MISSING': {
+    name: '跳转标签未定义',
+    detail: 'JUMP / GOTO / TRYJUMP / TRYGOTO 的目标标签在当前函数内找不到同名 `$标签`；核对标签名拼写，或标签定义在别的函数里。',
   },
 
   /* --- LANE: flow --- */
