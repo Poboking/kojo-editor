@@ -166,7 +166,9 @@ export {
 export {
   callHierarchySymbolOf,
   incomingCalls,
+  incomingUnprovable,
   outgoingCalls,
+  outgoingUnprovable,
   resolveEnclosingFunction,
   type ErbFunctionAtResolver,
 } from './symbols';

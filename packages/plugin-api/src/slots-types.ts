@@ -1856,6 +1856,15 @@ export interface EditorCallHierarchyResult {
   readonly incoming: readonly EditorCallHierarchyGroup[];
   readonly outgoing: readonly EditorCallHierarchyGroup[];
   readonly referencesAvailable: boolean;
+  /**
+   * 不可证 / 未计入的调用边（additive 可选，REFAC 调用层级批）。
+   *
+   * 每项一句给作者看的话（文件:行:列 + 为什么这条边没算进来）。与入 / 出边清单分开：
+   * 这些边**不猜归属、不凑进清单**，只明说"这里有一处没算进来"（铁律 4 不静默）；
+   * 缺省 = 供方本轮没有需要交代的不可证点位。扫描边界（哪些形态反向索引根本不收）
+   * 由供方在模块头注与面板说明里交代，不进本格逐条枚举。
+   */
+  readonly unprovable?: readonly string[];
 }
 
 /**

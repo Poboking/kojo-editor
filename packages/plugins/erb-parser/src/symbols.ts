@@ -23,6 +23,7 @@ import type {
 import {
   CANDIDATE_BUDGETS,
   MODEL_TOKEN_CLASS,
+  basename,
   candidateBudget,
   candidateRank,
   enclosingAt,
@@ -1180,6 +1181,10 @@ export function provideRename(
  *   同一份索引上的同一把尺子 `enclosingAt(..., 'innermost')`；
  * - fail-open：反查不了（顶层代码 / 行号漂移出索引缝）⇒ 跳过那一条，不猜归属；
  *   索引未建 / 名字不在名录 ⇒ 空结果，不猜。
+ * - **不可证点位不静默**（REFAC 调用层级批）：被清单剔除的可枚举点位（入边归属不到
+ *   调用者、出边目标不在项目名录）由 {@link incomingUnprovable} / {@link outgoingUnprovable}
+ *   逐条记一句给作者看的话，经契约 `unprovable` 上交；动态拼接 / 变量名作函数名这类
+ *   形态反向索引根本不收（见 `references.ts` 头注），面板的扫描边界说明统一交代。
  *
  * 陈旧索引：只读不写、与现场文本之间没有锁。刚改过的行可能坐标漂移，反查不了就少一条边
  * ——文本复核那套是 rename 的**写前**判据，只读展示用不上。
@@ -1298,6 +1303,63 @@ export function outgoingCalls(
   // sites 已是 行→列 序 ⇒ 每组首元素就是该组最早调用行
   groups.sort((a, b) => a.sites[0]!.line - b.sites[0]!.line);
   return groups;
+}
+
+/**
+ * 入边里"无法归属调用者"的点位说明（REFAC 调用层级批；不可证 / 未计入）。
+ *
+ * 与 {@link incomingCalls} 同一条反向索引遍历、同一把剔除 `definition` 的尺子；区别只在
+ * 反查不到所属函数的那几条：**不猜归属、不丢进清单**，逐条记一句给作者看的话（位置 +
+ * 原因）。序与入边清单同序（构建序 → 行 → 列）。反向索引缺席 ⇒ 空数组（与入边同源）。
+ */
+export function incomingUnprovable(
+  index: ErbIndex,
+  functionAt: ErbFunctionAtResolver | null,
+  normalizedName: string,
+): readonly string[] {
+  const refs = index.references?.bySymbol.get(normalizedName.toUpperCase());
+  if (!refs || refs.length === 0) return [];
+  const notes: string[] = [];
+  for (const ref of refs) {
+    if (ref.kind === 'definition') continue;
+    const caller = resolveEnclosingFunction(index, functionAt, ref.filePath, ref.line);
+    if (caller) continue;
+    notes.push(
+      `${basename(ref.filePath)}:${ref.line}:${ref.column} — 引用点不在任何函数体内，无法归属调用者，未计入被调用清单。`,
+    );
+  }
+  return notes;
+}
+
+/**
+ * 出边里"目标不是项目内已登记函数"的点位说明（REFAC 调用层级批；不可证 / 未计入）。
+ *
+ * 与 {@link outgoingCalls} 同一区间过滤（本文件 + 本函数体）；常量名调用点但 `byName`
+ * 查不到定义的（引擎内置指令 / 未登记目标 / 外部库符号），**不猜它落到哪枚函数**——逐条记
+ * 一句。动态拼接 / 变量或表达式作函数名这类形态根本不进反向索引（口径见 `references.ts`
+ * 头注），这里无从逐条枚举，由面板的扫描边界说明统一交代。反向索引缺席 ⇒ 空数组。
+ */
+export function outgoingUnprovable(
+  index: ErbIndex,
+  def: { readonly filePath: string; readonly startLine: number; readonly endLine: number },
+): readonly string[] {
+  const bySymbol = index.references?.bySymbol;
+  if (!bySymbol) return [];
+  const sites: { line: number; column: number; note: string }[] = [];
+  for (const [calleeName, refs] of bySymbol) {
+    for (const r of refs) {
+      if (r.kind !== 'call' || r.filePath !== def.filePath) continue;
+      if (r.line < def.startLine || r.line > def.endLine) continue;
+      if (index.byName.firstOf(calleeName)) continue;
+      sites.push({
+        line: r.line,
+        column: r.column,
+        note: `${basename(r.filePath)}:${r.line}:${r.column} — 调用目标「${calleeName}」在项目函数名录里没有定义（内置指令 / 未登记 / 外部库），未计入调用清单。`,
+      });
+    }
+  }
+  // 与出边清单同序：点位 行 → 列
+  return [...sites].sort((a, b) => a.line - b.line || a.column - b.column).map((s) => s.note);
 }
 
 /* ============================== 工作区符号（原 workspace-symbols.ts；守 199 文件闸并入，2026-10-31） ============================== */

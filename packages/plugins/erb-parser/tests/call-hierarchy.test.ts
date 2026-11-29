@@ -6,6 +6,8 @@
  * - `resolveEnclosingFunction`：`functionAt` 三态（命中者权威 / 缺席退化自扫 / 抛错退化）；
  * - `incomingCalls`：`definition` 剔除、按调用者分组、索引缝条目 fail-open 跳过；
  * - `outgoingCalls`：只认 `kind === 'call'`、本文件 + 本函数区间、组间按首调用行排序；
+ * - `incomingUnprovable` / `outgoingUnprovable`：被清单剔除的可枚举点位逐条记一句说明
+ *   （不可证，未计入），不静默漏掉；
  * 外加槽供方 `provideErbCallHierarchy` 的三态（弃权 / `subject: null` / 作答）与续问口径。
  */
 
@@ -14,7 +16,9 @@ import { functionLookupOf } from '@kojo/plugin-api';
 import type { ErbFile, ErbFunction, ErbFunctionRef, ErbIndex, ErbReference } from '@kojo/plugin-api';
 import {
   incomingCalls,
+  incomingUnprovable,
   outgoingCalls,
+  outgoingUnprovable,
   resolveEnclosingFunction,
   type ErbFunctionAtResolver,
 } from '../src/symbols';
@@ -140,6 +144,44 @@ describe('incomingCalls', () => {
   });
 });
 
+/* ============================== 入边：不可证点位 ============================== */
+
+describe('incomingUnprovable', () => {
+  const index = makeIndex({
+    files: [
+      file(FILE_A, [fn('TARGET', FILE_A, 10, 20), fn('CALLER1', FILE_A, 30, 40)]),
+      file(FILE_B, [fn('CALLER2', FILE_B, 5, 15)]),
+    ],
+    byName: [['TARGET', [fnRef('TARGET', FILE_A, 10, 20)]]],
+    bySymbol: [
+      [
+        'TARGET',
+        [
+          ref('definition', FILE_A, 10, 2, 8),
+          ref('call', FILE_A, 31, 3, 9), // CALLER1 体内
+          ref('call', FILE_A, 33, 5, 11), // CALLER1 体内第二处
+          ref('mention', FILE_B, 7, 1, 7), // CALLER2 体内
+          ref('call', FILE_A, 99, 1, 6), // 顶层代码：归属不到调用者 ⇒ 记说明
+        ],
+      ],
+    ],
+  });
+
+  it('归属不到函数体的点位逐条记说明（位置 + 原因），体内点位不重复记', () => {
+    const notes = incomingUnprovable(index, null, 'TARGET');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('A.ERB:99:1');
+    expect(notes[0]).toContain('无法归属调用者');
+    expect(notes[0]).toContain('未计入');
+  });
+
+  it('functionAt 权威答"不在"的点位同样记说明；索引缺席 ⇒ 空数组', () => {
+    const functionAt: ErbFunctionAtResolver = () => undefined;
+    expect(incomingUnprovable(index, functionAt, 'TARGET').length).toBeGreaterThan(0);
+    expect(incomingUnprovable(makeIndex({ files: [], withReferences: false }), null, 'TARGET')).toEqual([]);
+  });
+});
+
 /* ============================== 出边 ============================== */
 
 describe('outgoingCalls', () => {
@@ -187,6 +229,50 @@ describe('outgoingCalls', () => {
   });
 });
 
+/* ============================== 出边：不可证点位 ============================== */
+
+describe('outgoingUnprovable', () => {
+  const index = makeIndex({
+    files: [file(FILE_A, [fn('FOO', FILE_A, 10, 20), fn('BAR', FILE_A, 30, 40)])],
+    byName: [
+      ['FOO', [fnRef('FOO', FILE_A, 10, 20)]],
+      ['BAR', [fnRef('BAR', FILE_A, 30, 40)]],
+      ['BAZ', [fnRef('BAZ', FILE_B, 1, 9)]],
+    ],
+    bySymbol: [
+      [
+        'BAR',
+        [
+          ref('call', FILE_A, 12, 1, 4), // FOO 体内调 BAR（已登记）
+          ref('mention', FILE_A, 14, 1, 4), // mention 不记
+          ref('call', FILE_A, 31, 1, 4), // BAR 体内——不属于 FOO
+          ref('call', FILE_B, 12, 1, 4), // 别的文件
+        ],
+      ],
+      ['BAZ', [ref('call', FILE_A, 18, 2, 6)]], // FOO 体内调 BAZ（已登记）
+      ['QUX', [ref('call', FILE_A, 11, 1, 4)]], // 名录外 ⇒ 记说明
+    ],
+  });
+
+  it('名录外的常量名调用点逐条记说明；已登记目标 / mention / 跨文件跨函数不记', () => {
+    const notes = outgoingUnprovable(index, { filePath: FILE_A, startLine: 10, endLine: 20 });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('A.ERB:11:1');
+    expect(notes[0]).toContain('QUX');
+    expect(notes[0]).toContain('未计入');
+  });
+
+  it('区间按函数切：BAR 区间不收 FOO 体内的未知目标；索引缺席 ⇒ 空数组', () => {
+    expect(outgoingUnprovable(index, { filePath: FILE_A, startLine: 30, endLine: 40 })).toEqual([]);
+    expect(
+      outgoingUnprovable(
+        makeIndex({ files: [file(FILE_A, [fn('FOO', FILE_A, 10, 20)])], withReferences: false }),
+        { filePath: FILE_A, startLine: 10, endLine: 20 },
+      ),
+    ).toEqual([]);
+  });
+});
+
 /* ============================== 槽供方三态 ============================== */
 
 describe('provideErbCallHierarchy（槽 `callHierarchy` 供方）', () => {
@@ -204,9 +290,10 @@ describe('provideErbCallHierarchy（槽 `callHierarchy` 供方）', () => {
       ['LEAF', [fnRef('LEAF', FILE_A, 50, 60)]],
     ],
     bySymbol: [
-      // TARGET 体内两处调用：15 调 CALLER1、16 调 LEAF
+      // TARGET 体内两处调用：15 调 CALLER1、16 调 LEAF；17 调名录外的 QUX（不可证点位）
       ['CALLER1', [ref('call', FILE_A, 15, 3, 10)]],
       ['LEAF', [ref('call', FILE_A, 16, 3, 7)]],
+      ['QUX', [ref('call', FILE_A, 17, 1, 4)]],
       // CALLER1 体内一处：30..40 里的 31 调 TARGET
       ['TARGET', [ref('definition', FILE_A, 10, 2), ref('call', FILE_A, 31, 3)]],
     ],
@@ -232,6 +319,10 @@ describe('provideErbCallHierarchy（槽 `callHierarchy` 供方）', () => {
     // 出边按各组首调用行排序：15（CALLER1）在 16（LEAF）之前
     expect(result!.outgoing.map((g) => g.symbol.name)).toEqual(['CALLER1', 'LEAF']);
     expect(result!.referencesAvailable).toBe(true);
+    // 名录外的 QUX 不进出边组，逐条进 `unprovable`（不可证，未计入）
+    expect(result!.unprovable).toHaveLength(1);
+    expect(result!.unprovable![0]).toContain('QUX');
+    expect(result!.unprovable![0]).toContain('未计入');
   });
 
   it('这一行不在任何函数体内 ⇒ `subject: null`（作答，不夹取、不弃权）', () => {
@@ -246,6 +337,8 @@ describe('provideErbCallHierarchy（槽 `callHierarchy` 供方）', () => {
     expect(result!.incoming).toEqual([]);
     expect(result!.outgoing).toEqual([]);
     expect(result!.referencesAvailable).toBe(false);
+    // 台账缺席 ⇒ 不可证点位同样无从枚举，该格缺省不出现（不拿空清单冒充）
+    expect(result!.unprovable).toBeUndefined();
   });
 
   it('弃权两例：非 ERB 方言 / 索引未建（真没有 ≠ 我还没有名录）', () => {

@@ -82,7 +82,9 @@ import { definitionTargetsAt, erbReferencesAt, functionAt, labelDefinitionLocati
 import {
   callHierarchySymbolOf,
   incomingCalls,
+  incomingUnprovable,
   outgoingCalls,
+  outgoingUnprovable,
   resolveEnclosingFunction,
 } from './symbols';
 import { erbSemanticTokens } from './semantic-tokens';
@@ -312,6 +314,10 @@ function functionLocationsOf(refs: readonly ErbFunctionRef[]): EditorSymbolLocat
  *
  * `referencesAvailable` 必填：增量更新后反向引用保守失效，那一刻"空"不是"没有调用关系"，
  * 宿主据此换一句可见说明（铁律 4 不静默）。
+ *
+ * `unprovable`（REFAC 调用层级批）：被双向清单剔除的可枚举点位逐条上交一句说明（归属不到
+ * 调用者 / 目标不在项目名录），不静默漏掉；动态拼接 / 变量名作函数名等索引不收的形态由
+ * 面板扫描边界说明统一交代。空数组 ⇒ 该格缺省不出现。
  */
 export function provideErbCallHierarchy(
   request: EditorLanguageServiceRequest,
@@ -329,12 +335,19 @@ export function provideErbCallHierarchy(
       return { kind: 'callHierarchy', subject: null, incoming: [], outgoing: [], referencesAvailable };
     }
     const subject = callHierarchySymbolOf(fact);
+    const incoming = incomingCalls(idx, null, subject.normalizedName);
+    const outgoing = outgoingCalls(idx, subject);
+    const unprovable = [
+      ...incomingUnprovable(idx, null, subject.normalizedName),
+      ...outgoingUnprovable(idx, subject),
+    ];
     return {
       kind: 'callHierarchy',
       subject,
-      incoming: incomingCalls(idx, null, subject.normalizedName),
-      outgoing: outgoingCalls(idx, subject),
+      incoming,
+      outgoing,
       referencesAvailable,
+      ...(unprovable.length > 0 ? { unprovable } : {}),
     };
   } catch {
     // 判据抛错 ⇒ 弃权：宿主那侧可见地报"这一轮没有供方应答"，不把异常伪装成"没有调用关系"。

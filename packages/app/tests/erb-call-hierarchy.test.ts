@@ -133,6 +133,8 @@ describe('CallHierarchyOverlay 渲染', () => {
         [ref('definition', FILE_A, 10, 2), ref('call', FILE_A, 31, 3), ref('call', FILE_A, 33, 5)],
       ],
       ['CALLEE', [ref('call', FILE_A, 12, 1)]],
+      // 名录外的常量名调用点：不进出边组，进「未计入（不可证）」一节
+      ['QUX', [ref('call', FILE_A, 13, 1, 4)]],
     ],
   });
 
@@ -189,6 +191,19 @@ describe('CallHierarchyOverlay 渲染', () => {
     expect(html).toContain('A.ERB:12:1');
     // 差值那句话也是抄的台账原文（面板不写第二份文案）
     expect(html).toContain(explainReferenceCounts(tally));
+  });
+
+  it('名录外的调用点进「未计入」一节，已登记边照常列出；扫描边界说明常驻', () => {
+    setCallHierarchyState({ kind: 'request', request: { filePath: FILE_A, line: 15 } });
+    const html = render();
+    expect(html).toContain('未计入的调用点');
+    expect(html).toContain('QUX');
+    expect(html).toContain('A.ERB:13:1');
+    // 常驻边界说明：动态拼接 / 变量名作函数名等不可证形态双向未计入
+    expect(html).toContain('CALLFORM');
+    expect(html).toContain('未计入');
+    // 已登记的 CALLEE 出边仍在清单里
+    expect(html).toContain('CALLEE');
   });
 
   it('处数由台账说了算：读数与清单行数不一致时以读数为准（第二把尺子已经删掉）', () => {
