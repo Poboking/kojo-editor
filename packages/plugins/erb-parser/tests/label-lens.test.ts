@@ -58,6 +58,14 @@ describe('labelLenses · 引用计数', () => {
     expect(out[0]!.label).toBe('1 处引用');
   });
 
+  it('全角 `＿` 标签名：两处跳转整段计入（计数腿不在 `＿` 处截断出前缀）', () => {
+    const text = L('@F', 'GOTO INPUT＿LOOP＿KISS', 'PRINT B', '$INPUT＿LOOP＿KISS', 'TRYJUMP INPUT＿LOOP＿KISS', 'RETURN');
+    const out = labelsOf(text);
+    expect(out).toEqual([
+      { line: 4, label: '2 处引用', target: { filePath: A, line: 2, column: 6 } },
+    ]);
+  });
+
   it('成员访问与不裸的槽位不算：`JUMP FLAG:X` / `JUMP {X}` / `TRYJUMPFORM X` 都不进计数', () => {
     const text = L('@F', 'JUMP FLAG:X', 'JUMP {X}', 'TRYJUMPFORM L1', '$L1');
     const out = labelsOf(text);
