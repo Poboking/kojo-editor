@@ -1894,10 +1894,19 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     改动性质：**误报收窄**——真语料里 `"a/" * 3` 是引擎合法的文字列重复（`OperatorMethod.cs`
     //     的 `MultStrInt`），原判据把它当算术错报；`*` 一侧文字列一侧数值改放行（两侧顺序都收），
     //     `*` 两侧同类文字列仍报。普查读数 2/2 → **0/0**。
+    //   - **ERBDIAG 真语料普查后的 FMT 标签名尺修复（2026-11-30，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,598 KB · 3,684,385 B**（+2,196 B；文件数 202 不变）。
+    //     KB 闸 3,596 → **3,598**（余量 0）。逐文件归因（git blob，两项之和 = 总增量）：
+    //       · +1,647 B `erb-parser/src/label-targets.ts`（目标槽改用标签尺 + 动态边界切名守卫）
+    //       · +549 B `erb-parser/src/completion.ts`（导出标签字符尺 `LABEL_NAME_CHAR_RE` 作单源；
+    //         `MODEL_TOKEN_CLASS` 记号尺**一字未动**，故着色/改名/引用读数零漂移）
+    //     改动性质：**误报收窄**——语料标签大量用全角下划线 `＿`(U+FF3F)，目标侧此前借了不含它的
+    //     记号尺、在 `＿` 处截断成前缀 ⇒ 假红。普查读数 26/11 文件 → **7/6**，改后 7 条**全是跨文件
+    //     引用**（同文件内零误报）；跨文件可见性未证，按未决保留。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,596 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,598 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_596);
+    expect(totalKb).toBeLessThanOrEqual(3_598);
     expect(files.length).toBeLessThanOrEqual(202);
   });
 
