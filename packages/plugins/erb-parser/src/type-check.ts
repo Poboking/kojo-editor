@@ -1,8 +1,9 @@
 /**
- * ERB **类型**诊断（ERBDIAG-TYPE 车道；U8 赋值 + U9 二元运算 + U10 实参↔形参 + U11 实参档解锁）。
+ * ERB **类型**诊断（ERBDIAG-TYPE 车道；U8 赋值 + U9 二元运算 + U10 实参↔形参）。
  *
  * 现状：**U8**（赋值类型不符，BOARD ①）与 **U9**（二元运算两侧，BOARD ②）已落；
- * U10（实参↔形参对位）/ U11（实参档解锁）是后续单。各步在本文件以**独立导出函数**组织，
+ * **U10**（实参↔形参对位）开工前先做事实勘察，结论是 parked：形参类型事实本层不可得，
+ * 收集器恒空、不产诊断码（见下 U10 段）。各步在本文件以**独立导出函数**组织，
  * 入口契约不动，各腿在 `offload.ts` 的 `LANE-SLOT: type` 块里各自独立调用、可独立回退。
  *
  * ## U8 判定口径（赋值）
@@ -37,7 +38,7 @@
  *
  * ### U8 明记不做
  * 跨文件 / 跨函数同名变量的类型合并；数组元素级类型；`REF` / `DYNAMIC` 别名形态；
- * 运行期类型收敛；U10 实参↔形参对位（后续在本文件加独立导出函数）。
+ * 运行期类型收敛；U10 实参↔形参对位（parked，见下 U10 段）。
  *
  * ## U9 判定口径（二元运算两侧）
  *
@@ -62,6 +63,44 @@
  * ### U9 明记不做
  * 运算符优先级 / 结合律建模；嵌套表达式逐腿推导；`? :` 三元；逻辑运算真值类型；
  * 跨文件、跨函数同名类型合并（同 U8）。
+ *
+ * ## U10 判定口径（自定义函数实参↔形参类型对位）—— **本步 parked：无可证错误，不产诊断码**
+ *
+ * ### 事实勘察结论（2026-11-29，开工前先核事实源，不靠推断）
+ *
+ * 1. **形参类型字段在契约里不存在**：`ErbParam` 只有 `name` / `hasDefault`
+ *    （plugin-api `erb-types.ts`）；scanner `parseParams` 只切槽名与默认值有无，
+ *    默认值表达式本身被丢弃。Emuera 用户函数形参写法（`ARG:0` / 裸私有名 / `ref X`）
+ *    声明侧就不带类型标注，引擎动态类型，本层没有可抽的形参类型真源。
+ * 2. **本腿拿不到跨文件定义侧形参表**：`TypeCheckDiagnosticsInput` 只有
+ *    `path` / `text` / `lines` / `visible`，不带 `ErbIndex` / 目录查询；
+ *    arity 腿靠 `catalog(normalizedName)` 经索引回查定义（`arityParamsOf`），
+ *    本腿同一通道今天没接。
+ * 3. **作用域 / 声明位置事实本层拿不到**（沿用 `arity.ts` U11 已记口径）：
+ *    无法把形参槽对到函数体局部 `#DIM` 声明；`ErbDim` 无作用域字段、`ErbFunction`
+ *    不挂局部 dim。
+ *
+ * ### 为什么不扩（fail-open 硬线）
+ *
+ * - 严禁自造「名字 → 类型」推断；严禁从默认值字面量猜类型；
+ * - 两侧都必须可证才判：形参侧恒不可证 ⇒ 整条对位放行，不产诊断码；
+ * - 名 / 位次对位已由 `arity.ts` 的 `ERB_ARITY_MISMATCH` 腿 owning，type 车道不重复判。
+ *
+ * ### U10 放行清单（未来启用时逐条对应分支；当前 parked 收集器恒空）
+ *
+ * 1. **形参类型不可证**（契约无字段 / 默认值表达式未保留）⇒ 整腿不判；
+ * 2. **实参是表达式 / 函数调用 / 拼接 / `%变量%` / 下标 / 宏展开** ⇒ 该位放行；
+ * 3. **目录不认识被调名 / 索引缺席 / 定义体裁剪** ⇒ 不猜；
+ * 4. **多处定义形参表不一致** ⇒ 不猜（沿用 `agreedParamsOf` 一致性口径）；
+ * 5. **可变下标形参** `ARG:X` / `ARGS:(…)` ⇒ 整个函数不判（沿用 arity）；
+ * 6. **`TRYCALLLIST` 族 / `CALLFORM` / `FORM` 动态拼接 / 成员访问占槽** ⇒ 不判；
+ * 7. **控制流块头 / 条件行**不判（沿用 U8 清单 14）。
+ *
+ * ### 启用前置（回本单再做时）
+ *
+ * 契约补出形参类型事实（声明侧类型标注 / 目录可查形参类型），并把项目索引（或目录
+ * 查询）接进本腿输入；届时复用 U8/U9 的 `buildDeclMap` / `provenOperandType`，
+ * 按槽位逐位判，任一侧不可证即该位放行。
  *
  * ## 纪律（写实现前必读，判据在 `docs/BOARD.md` ERBDIAG-TYPE）
  *
@@ -598,15 +637,34 @@ export function collectBinaryOpDiagnostics(input: TypeCheckDiagnosticsInput): Li
   return out;
 }
 
+/* ============================== U10：实参↔形参类型对位（parked） ============================== */
+
+/**
+ * U10 收集器：自定义函数调用点实参↔形参类型对位。
+ *
+ * **parked（2026-11-29）**：开工前事实勘察确认形参侧类型不可得（缺哪格事实、为什么
+ * 不扩，见模块头 U10 段）。两侧可证硬线下形参侧恒不可证 ⇒ 本收集器恒返回空数组，
+ * 不登记诊断码；名 / 位次对位归 `arity.ts` 腿。契约补齐形参类型事实后再填判据支路，
+ * 届时复用 `buildDeclMap` / `provenOperandType`，输入契约不变。
+ */
+export function collectParamTypeDiagnostics(input: TypeCheckDiagnosticsInput): LineDecoration[] {
+  const { path, text } = input;
+  if (text.length === 0) return [];
+  if (path !== undefined && !isErbDialectPath(path)) return [];
+  // parked：形参类型契约事实不可得（模块头 U10 段）⇒ 整条对位放行。
+  return [];
+}
+
 /**
  * 类型诊断总入口（`offload.ts` 的 `LANE-SLOT: type` 块调用它）。
  *
- * 已挂 U8 赋值腿 + U9 二元运算腿；U10（实参↔形参）后续在本文件加独立导出函数，
+ * 已挂 U8 赋值腿 + U9 二元运算腿 + U10 parked 腿；后续新腿在本文件加独立导出函数，
  * 在此追加 `...collectXxxDiagnostics(input)`，不改输入契约。
  */
 export function collectTypeCheckDiagnostics(input: TypeCheckDiagnosticsInput): LineDecoration[] {
   return [
     ...collectAssignmentTypeDiagnostics(input),
     ...collectBinaryOpDiagnostics(input),
+    ...collectParamTypeDiagnostics(input),
   ].sort((a, b) => a.line - b.line || (a.startColumn ?? 0) - (b.startColumn ?? 0));
 }
