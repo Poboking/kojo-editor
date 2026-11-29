@@ -358,7 +358,7 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
     detail: '这个函数内声明的局部 #DIM 变量一直没有被读取；别名、动态数组等间接写入形态本检查不判。',
   },
   'ERB_UNREACHABLE_CODE': {
-    name: 'RETURN 之后的不可达语句',
+    name: 'RETURN 后不可达',
     detail: '这条语句位于同层 RETURN 之后，直线执行到不了这里；跳转、异常、分支等汇合点本检查不判。',
   },
 

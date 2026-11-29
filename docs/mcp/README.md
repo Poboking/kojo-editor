@@ -975,13 +975,13 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
 
 - 能力面：命令 **61** / Rust 命令 **91** / 语义读数 **23** / 槽贡献 **103**（命令类 4）；
   tools **86**（read **41** / edit **15** / privileged **30**）；resources **12**（规格清单 11 + 生产注入的 `fs-freshness`）；prompts **3**；
-- 缺口：`totalGaps=181` / `wiredGaps=68` / **`deferredGaps=113`**，逐条带原因，
-  按七类归因（合计 113，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
+- 缺口：`totalGaps=184` / `wiredGaps=68` / **`deferredGaps=116`**，逐条带原因，
+  按七类归因（合计 116，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
   「刻意不登记」两条例外由 `INTENTIONALLY_UNREGISTERED` 表显式点名，机器读数与本节结论同口径）：
 
 | 原因类 | 条数 |
 | --- | --- |
-| 纯 UI / 注册槽贡献：无独立数据面可暴露；领域知识只经 `mcp.prompt` 槽注入 | 67 |
+| 纯 UI / 注册槽贡献：无独立数据面可暴露；领域知识只经 `mcp.prompt` 槽注入 | 70 |
 | 危险工具（privileged）：默认不进 tools/list，须宿主经第四张表逐会话批准 | 19 |
 | 写 / 授权 / 原生 UI 交互：面向人的操作或需宿主接线，首期不默认暴露 | 14 |
 | MCP 会话控制 / 审计内建命令：由宿主线协议与第四张表管理，不作为模型工具 | 10 |
@@ -1004,6 +1004,9 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
   **B25**（`5a8682b4` 文件族三面）/ **MCP-PERF S 系**（S3 `562ada2f` / S4 `cc76b537` /
   S6 `d4de3132` / S10 `c640e848`）继续推进 ⇒ 2026-11-28 真值 tools **86**
   （read 41 / edit 15 / privileged 30）、`wiredGaps 68` / `deferredGaps 113`；逐笔轨迹以 git 提交信息为准。
+  **2026-11-30 机器对账订正**：`node tools/mcp-health.mjs` 当场报 README 漂移（`totalGaps 181→184`、
+  `deferredGaps 113→116`），差额 3 条全落「纯 UI / 注册槽贡献」桶（67→70）——T5 收敛批落账时只更新了
+  别名/帧读数、没跟着刷缺口账。本节数字已按机器真值订正；`wiredGaps 68` 与写腿 45/45 一字未动。
 - **刻意不登记**（铁律「真源不存在 = 不登记」，留在缺口里）：第四波 11 条 `cheap-read`
   逐条判性只登记 6 条，余 3 条 = `read_file_bytes_raw`（二进制帧 + path 即任意绝对目标路径）、
   `updater_relaunch`（重启动作）、`debug.actions`（注入面不可达）——`debug.type` 已于 B3 批由具名工具

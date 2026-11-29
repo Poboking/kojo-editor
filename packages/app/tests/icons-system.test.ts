@@ -62,8 +62,8 @@ describe('ICON_SIZES · 四档刻度是唯一口径', () => {
 });
 
 describe('家族一致 · 每枚图标都是同一口径的 SVG', () => {
-  it('表体 45 枚（扩表请有意识地抬这个数字；R1 批补入 chevron-left，40→41；收尾批补入 save-all，41→42；视觉批十四补入 more-horizontal，42→43；1027 注册表闭合批补入 copy，43→44；ERB-first 视觉打磨补入 folder，44→45）', () => {
-    expect(names.length).toBe(45);
+  it('表体 46 枚（扩表请有意识地抬这个数字；R1 批补入 chevron-left，40→41；收尾批补入 save-all，41→42；视觉批十四补入 more-horizontal，42→43；1027 注册表闭合批补入 copy，43→44；ERB-first 视觉打磨补入 folder，44→45；ERBDIAG 治理批补入 eye-off，45→46）', () => {
+    expect(names.length).toBe(46);
   });
 
   for (const name of names) {
