@@ -1835,10 +1835,18 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //         右值可证常量对账 + 14 条 fail-open 头注；两码全部 `shadow: true`，宿主上屏 0 条）
     //       · +508 B `plugin-api/diagnostic-copy.ts`（`ERB_ASSIGN_STR_FROM_NUMBER` /
     //         `ERB_ASSIGN_NUM_FROM_STRING` + 中文短名）
+    //   - **ERBDIAG 三路池 · U11 TYPE 实参档解锁（2026-11-29，gov 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,548 KB · 3,633,477 B**（+3,615 B；文件数 201 不变）。
+    //     KB 闸 3,545 → **3,548**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +1,349 B `erb-parser/offload.ts`（arity 腿投影闸：显式选项 > 治理放行 > 编译期缺省）
+    //       · +1,333 B `erb-parser/plugin.ts`（`missingRequiredEnabled` 持有态 / 落盘 / 服务方法）
+    //       · +933 B `erb-parser/arity.ts`（影子档标识 `arity/missing-required` + 收窄判断的头注台账）
+    //     `plugin-api/erb-types.ts`（+542 B，服务契约再扩一个 additive 可选方法）是类型面、不进图。
+    //     本档**默认仍为关**：收窄所需的「基础名作用域」事实不在本层契约里，没有真语料读数就不翻默认值。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,545 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,548 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_545);
+    expect(totalKb).toBeLessThanOrEqual(3_548);
     expect(files.length).toBeLessThanOrEqual(201);
   });
 
