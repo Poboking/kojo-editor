@@ -431,6 +431,8 @@ export function decorationsToMarkers(
   const lineCount = model.getLineCount();
   const markers: Monaco.editor.IMarkerData[] = [];
   for (const d of decorations) {
+    // 影子诊断不上屏（ERBDIAG 三路池）：结果仍随返回值下传，宿主这一层是唯一画线点。
+    if (d.shadow === true) continue;
     const line = Math.min(Math.max(1, Math.trunc(d.line)), lineCount);
     const maxColumn = model.getLineMaxColumn(line);
     const startColumn = Math.min(Math.max(1, Math.trunc(d.startColumn ?? 1)), maxColumn);

@@ -127,7 +127,12 @@ export const NATIVE_CALL_CODES = ['erb.call-undefined', 'erb.call-try-missing'] 
  *
  * 命名形态与前两组不同（`SCREAMING_SNAKE`）是**生产方的既有事实**：那几枚常量早于
  * `erb.*` 拼法约定就进了引擎侧口径，改名即断链（作者报障贴的就是它），故此处照抄不改。
- * 同样与各自导出的常量逐一对账，判据在那道闭集完整性闸里。 */
+ * 同样与各自导出的常量逐一对账，判据在那道闭集完整性闸里。
+ *
+ * **三车道登记区（ERBDIAG 三路池 2026-11-29）**：数组末尾的三段 `LANE: fmt` / `LANE: flow` /
+ * `LANE: type` 是固定接缝——每条新码只加在自己那一段里，**同批**在生产方导出同名常量
+ * （闭集闸当场红），并在下方 `DIAGNOSTIC_LABELS` 的同一段加中文短名。三段互不相邻是为了
+ * 三路并发时 git 自动合并；重排或挪动别人段内的行即视为越界。 */
 export const NATIVE_SEMANTIC_CODES = [
   'ERB_UNDEFINED_NAME',
   'ERB_ARITY_MISMATCH',
@@ -135,6 +140,9 @@ export const NATIVE_SEMANTIC_CODES = [
   'ERB_BUILTIN_ARG_TYPE',
   'ERB_BUILTIN_ARG_RANGE',
   'ERB_DIAGNOSTICS_RULE_FAILED',
+  /* --- LANE: fmt --- */
+  /* --- LANE: flow --- */
+  /* --- LANE: type --- */
 ] as const;
 
 /**
@@ -306,6 +314,12 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
     name: '这一类检查没跑成',
     detail: '检查本身出错，这一类结果本轮被跳过；请带上原码与文件反馈。',
   },
+
+  /* --- LANE: fmt --- */
+
+  /* --- LANE: flow --- */
+
+  /* --- LANE: type --- */
 
   /* --- `.kojo` 结构层（CST 错误恢复）诊断（TSIT2-D；波浪线，不进问题面板） --- */
   'kojo.unclosed-block': { name: '块没有收盘', detail: '这一行开的块一直开到后面，没等到它该有的收束语句。' },

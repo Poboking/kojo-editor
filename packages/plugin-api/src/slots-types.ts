@@ -1921,6 +1921,17 @@ export interface LineDecoration {
    * 说的"，那是一句人读标签，归 `label`——**缺省 = 旧行为**（Monaco 只显示 `code`）。
    */
   readonly source?: string;
+  /**
+   * **影子诊断**（additive，ERBDIAG 三路池 2026-11-29）。
+   *
+   * `true` = 这条结果算出来了、随返回值下传（MCP / 测试可读、可量误报），但宿主**不上屏**
+   * （不画波浪线、不进问题面板）。新检查在治理能力（抑制 / 规则开关 / baseline）落地前
+   * 一律先走影子：不另建通道，翻闸只是停止打这个标记。
+   *
+   * 缺省 = 旧行为（照常上屏）。宿主唯一的过滤点是 `decorationsToMarkers` 与
+   * `EditorPane` 的问题面板映射——两处都只认 `shadow === true`，没有第三条出口。
+   */
+  readonly shadow?: boolean;
 }
 
 /**

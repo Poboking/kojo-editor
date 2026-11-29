@@ -35,6 +35,9 @@ import type { ArityCatalog } from './arity';
 import { agreedParamsOf, arityParamsOf, collectArityDiagnostics } from './arity';
 import { BUILTIN_FUNCTION_NAMES, collectBuiltinArgDiagnostics } from './builtins';
 import { projectDeclaredNames } from './dim-index';
+import { collectDataflowDiagnostics } from './dataflow';
+import { collectFormPlaceholderDiagnostics } from './form-placeholders';
+import { collectTypeCheckDiagnostics } from './type-check';
 import { parseErbText, scanControlFlow } from './scanner';
 import { collectUndefinedNameDiagnostics, type UndefinedNameDiagnosticsInput } from './undefined-name';
 import { checkStructureReport, MAX_STRUCTURE_ISSUES, STRUCTURE_TRUNCATED_CODE } from './structure';
@@ -551,7 +554,14 @@ export const UNDEFINED_NAME_DIAGNOSTICS_ENABLED = true;
 
 /** 逐规则失败的记账形状（与校验器 `report.failedRules` 同一语义：不静默） */
 export interface ErbDiagnosticsRuleFailure {
-  readonly rule: 'arity' | 'undefined-name' | 'builtin-args';
+  /** 三条既有腿 + ERBDIAG 三车道（2026-11-29 铺轨时立的名，逐字进失败账文案） */
+  readonly rule:
+    | 'arity'
+    | 'undefined-name'
+    | 'builtin-args'
+    | 'form-placeholders'
+    | 'dataflow'
+    | 'type-check';
   readonly message: string;
 }
 
@@ -716,6 +726,46 @@ export function collectErbSemanticDiagnostics(
     );
   } catch (err) {
     failedRules.push({ rule: 'builtin-args', message: String(err) });
+  }
+
+  /* ==================== LANE-SLOT: fmt ====================
+     见 `docs/BOARD.md` ERBDIAG-FMT（U3 占位符对账 / U4 跳转目标）。
+     三车道唯一接缝之一：本车道的实现只改**本块**与 `form-placeholders.ts`，
+     不碰下面两个 SLOT、不重排本函数既有腿、不改 ps10（由组长统一归因）。
+     影子约定：本车道产出的每一条都带 `shadow: true`（宿主不画波浪线，MCP / 测试可读），
+     U1/U2 落地后由治理开关统一翻闸——不许为"先上屏"绕过治理。 */
+  try {
+    decorations.push(
+      ...collectFormPlaceholderDiagnostics({ path: file.path, text: file.text, lines, visible }),
+    );
+  } catch (err) {
+    failedRules.push({ rule: 'form-placeholders', message: String(err) });
+  }
+
+  // 三个车道块各自独立 try/catch：一条腿炸了只跳这一类（失败照旧上屏，铁律四）。
+
+  /* ==================== LANE-SLOT: flow ====================
+     见 `docs/BOARD.md` ERBDIAG-FLOW（U5 未使用局部 / U6 未赋值先读 / U7 不可达代码）。
+     只改本块与 `dataflow.ts`；影子与翻闸纪律同 fmt 块。 */
+  try {
+    decorations.push(
+      ...collectDataflowDiagnostics({ path: file.path, text: file.text, lines, visible }),
+    );
+  } catch (err) {
+    failedRules.push({ rule: 'dataflow', message: String(err) });
+  }
+
+  // 车道块的顺序不是优先级：三块互不依赖，产出最终由 sortAndDedupe 统一排序。
+
+  /* ==================== LANE-SLOT: type ====================
+     见 `docs/BOARD.md` ERBDIAG-TYPE（U8 赋值 / U9 二元运算 / U10 实参↔形参 / U11 档位解锁）。
+     只改本块与 `type-check.ts`；影子与翻闸纪律同 fmt 块。 */
+  try {
+    decorations.push(
+      ...collectTypeCheckDiagnostics({ path: file.path, text: file.text, lines, visible }),
+    );
+  } catch (err) {
+    failedRules.push({ rule: 'type-check', message: String(err) });
   }
 
   // 铁律四：失败要上屏，不能只在控制台留一行后当没发生

@@ -970,11 +970,17 @@ export function EditorPane({
         publish: (path, decorations) => {
           const model = entriesRef.current.get(path)?.model;
           if (!model || model.isDisposed()) return; // 发布时标签已关：什么都不做
-          monaco.editor.setModelMarkers(model, MARKER_OWNER, decorationsToMarkers(monaco, model, decorations));
+          // 影子诊断两处都不上屏（ERBDIAG 三路池）：波浪线与问题面板同一份过滤，不留第二口径。
+          const onScreen = decorations.filter((d) => d.shadow !== true);
+          monaco.editor.setModelMarkers(
+            model,
+            MARKER_OWNER,
+            decorationsToMarkers(monaco, model, onScreen),
+          );
           // 同一份 decorations 发布到问题面板：两层波浪线（结构 error / 表达式 warning）在此汇总成可展开列表
           setProblems(
             path,
-            decorations.map((d) => ({
+            onScreen.map((d) => ({
               path,
               line: d.line,
               // W9：波浪线本来就带列区间，面板此前没接住 ⇒ 同一个位置两条腿落两个地方

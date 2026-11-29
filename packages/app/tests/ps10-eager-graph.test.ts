@@ -1756,11 +1756,23 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //   - **ERB-first 补账批（2026-11-29）**：普通文件夹会话 / Untitled / 工作流休眠等
     //     首屏真消费进图，净 +10,713 B（3,503,348 → 3,514,061 B）。文件顶仍 197；
     //     KB 闸 **3,430 → 3,433**（余量 1,331 B），不为批次留白。
+    //   - **ERBDIAG 三路池铺轨批（2026-11-29，组长批）**：现读数 **200 文件 / 3,441 KB ·
+    //     3,523,199 B**（+3 文件 / +9,138 B）。两枚闸按新增 eager 面逐文件归因后上抬
+    //     （文件 197 → **200**、KB 3,433 → **3,441**，机械余量 385 B）：
+    //       · +2,089 B `erb-parser/form-placeholders.ts`（FMT 车道影子桩，**新进图**）
+    //       · +2,111 B `erb-parser/dataflow.ts`（FLOW 车道影子桩，**新进图**）
+    //       · +2,000 B `erb-parser/type-check.ts`（TYPE 车道影子桩，**新进图**）
+    //       · +2,328 B `erb-parser/offload.ts`（三个 LANE-SLOT 接缝 + 失败账三枚 rule 名）
+    //       · +610 B `plugin-api/diagnostic-copy.ts`（三段 LANE 登记区，纯注释零运行时）
+    //       · +407 B 两枚宿主影子过滤点（`decorationsToMarkers` / `EditorPane` 问题面板映射）
+    //     `plugin-api/slots-types.ts` 的 `LineDecoration.shadow`（+653 B）是**类型面**、不进图，
+    //     故不计入上表（类型经 `import type` 擦除）。三枚桩现在恒返回 `[]` ⇒ 行为零变化；
+    //     车道填实现时的字节增量由组长逐批再归因，**不许车道自己改这一格**。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤197 文件 / ≤3,433 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,441 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_433);
-    expect(files.length).toBeLessThanOrEqual(197);
+    expect(totalKb).toBeLessThanOrEqual(3_441);
+    expect(files.length).toBeLessThanOrEqual(200);
   });
 
   /**
