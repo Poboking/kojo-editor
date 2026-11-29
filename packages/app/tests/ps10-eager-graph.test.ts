@@ -1877,10 +1877,20 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     **这一格是负结果落地**：形参类型事实在契约层不可得（`ErbParam` 只有 name/hasDefault、
     //     默认值表达式被 scanner 丢弃、本腿输入不带索引），故收集器恒空、不产码，只留 seam 与
     //     头注里那三格缺失事实——字节几乎全是文档。**开机图余量已耗尽的第二笔，记账用。**
+    //   - **ERBDIAG 三路池 · U13 REFAC 语义快修补齐（2026-11-29，refac 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,595 KB · 3,681,359 B**（+12,383 B；**文件数守住 202 零新进图**）。
+    //     KB 闸 3,583 → **3,595**（余量 0）。逐文件归因（git blob，两项之和 = 总增量，逐字相等）：
+    //       · +10,934 B `erb-parser/src/structure-fix.ts`（追加语义快修节 + 八枚码处置表头注）
+    //       · +1,449 B `erb-parser/plugin.ts`（order 33 `erb-semantic-fix` 注册段）
+    //     不进图（测试）：`semantic-fix.test.ts` 9,498 / `plugin.test.ts` +3,098 /
+    //     `quickfix-surface-matrix.test.ts` +6,642。
+    //     处置口径记账：8 枚码位里 **2 枚给快修**（EXTRA / UNUSED_LOCAL_DIM，各带改完复检归零
+    //     闭环）、**6 枚明确拒修**（补位=发明值、重排序号=改映射、补标签=改控制流、补初值=猜量纲、
+    //     删不可达段=替作者裁意图），拒修理由进头注，没有为凑数造快修。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,583 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,595 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_583);
+    expect(totalKb).toBeLessThanOrEqual(3_595);
     expect(files.length).toBeLessThanOrEqual(202);
   });
 
