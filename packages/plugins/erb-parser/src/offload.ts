@@ -26,11 +26,18 @@ import type {
   EditorDecoratePayload,
   EditorDecoratorBulkPayload,
   EditorDecoratorBulkResult,
+  EditorTextEdit,
   ErbIndex,
   ErbParam,
   LineDecoration,
 } from '@kojo/plugin-api';
-import { ERB_ENGINE_RESERVED_IDENTIFIERS, ERB_ENGINE_STRING_IDENTIFIERS, isErbDialectPath } from '@kojo/plugin-api';
+import {
+  ERB_ENGINE_RESERVED_IDENTIFIERS,
+  ERB_ENGINE_STRING_IDENTIFIERS,
+  NATIVE_SEMANTIC_CODES,
+  isErbDialectPath,
+} from '@kojo/plugin-api';
+import { splitEolLines } from '@kojo/plugin-api/eol';
 import type { ArityCatalog } from './arity';
 import { agreedParamsOf, arityParamsOf, collectArityDiagnostics } from './arity';
 import { BUILTIN_FUNCTION_NAMES, collectBuiltinArgDiagnostics } from './builtins';
@@ -778,6 +785,332 @@ export function collectErbSemanticDiagnostics(
     });
   }
 
+  /* --- GOV-PURGE: 单条抑制（ERBDIAG-GOV U1） ---
+     治理段：在 sortAndDedupe 之前按行指令逐条过滤（按 code 匹配）。
+     三个 LANE-SLOT 块与本函数既有诊断腿一字未动、未重排；`failedRules` 失败账
+     不受抑制影响（治理账码本身也永不被抑制，见本文件末尾「抑制指令」段头注）。 */
+  const suppress = parseSuppressDirectives(lines);
+  decorations.push(...suppress.invalid);
+  const purgedDecorations = applySuppression(decorations, suppress.directives);
+
   // `source` = 本腿在 `plugin.ts` 注册的贡献 id 逐字（三条子腿 + 失败账都在这一格上屏，出处只有一个）
-  return { decorations: sortAndDedupe(decorations).map((d) => ({ ...d, source: 'erb-semantics' })), failedRules };
+  return { decorations: sortAndDedupe(purgedDecorations).map((d) => ({ ...d, source: 'erb-semantics' })), failedRules };
+}
+
+/* ============================================================================
+ * 单条抑制：行尾 `; kojo:ignore` 指令（ERBDIAG-GOV U1，2026-11-29）
+ *
+ * ## 抑制清单随文件走
+ *
+ * 抑制不进任何外部配置 / 项目态：它写在**源文件自身的 ERB 行尾注释**里。文件搬到哪、
+ * 复制给谁，抑制规则跟着走；删掉注释就回到不抑制。本仓没有第二份持久忽略清单。
+ *
+ * ## 指令语法（本文件是唯一真源；作者可见文案见各诊断 message）
+ *
+ * 注释从引号外的第一个 `;` 起头（与 `references.codeViewOf` 同一把引号尺：串内的 `;`
+ * 不当注释起点；未闭合引号按"到行尾都是字符串"处理，安全方向）。
+ *
+ * - `; kojo:ignore` —— **整行全部**可抑制诊断在这一行失效（wildcard 整行抑制）；
+ * - `; kojo:ignore <码>` —— 只点名那一枚码；多枚用逗号或空白分隔：
+ *   `; kojo:ignore ERB_UNDEFINED_NAME, ERB_ARITY_MISMATCH`；
+ * - 码写法 = `ERB_` 开头的 SCREAMING_SNAKE（`ERB_UNDEFINED_NAME` 一族）。可点名的码
+ *   以契约层 `NATIVE_SEMANTIC_CODES` 登记集为准；治理账码除外（见下）。
+ *
+ * ## 写错不许静默吞
+ *
+ * 下列形态一律产出新诊断码 {@link ERB_INVALID_SUPPRESS_DIRECTIVE}，指出行与列：
+ * - 点名了登记集里没有的码名（未知码名）；
+ * - `ignore` 后面跟了不是合法码写法的残片；
+ * - 注释里写了 `kojo:` 开头但本模块不认识的动词（typo 不静默通过）。
+ *
+ * 一条指令里**合法码照常抑制、残片单独报**——残片不把整份指令一起吞掉。
+ *
+ * ## 永不被抑制的治理账
+ *
+ * - `ERB_INVALID_SUPPRESS_DIRECTIVE`（非法指令自身：否则写错可以自我隐藏）；
+ * - `ERB_DIAGNOSTICS_RULE_FAILED`（检查规则本轮失败的账：铁律四，失败必须可见）。
+ *
+ * ## 预留：按规则关闭（U2 本单不做，路不堵死）
+ *
+ * 本批只做「按码 / 整行」抑制。{@link SuppressionDirective} 预留规则位：下一单
+ * （规则开关 + baseline）在同一匹配入口加 `rule` 维即可，过滤腿与动作层不用返工。
+ *
+ * 纯函数：不读盘、不碰工程状态；列口径与其余诊断一致（1 基、UTF-16 码元、终点不含）。
+ * 落在本文件而非新模块：避免给开机静态图再添一枚 eager 文件（ps10 闸余量极小）；
+ * 过滤腿本就在 `collectErbSemanticDiagnostics` 内，动作计划是同一份抑制判据的改写面。
+ * ========================================================================== */
+
+/** 诊断码：写不出 / 认不全的抑制指令本身（问题面板 / 工具提示分组用稳定标识） */
+export const ERB_INVALID_SUPPRESS_DIRECTIVE = 'ERB_INVALID_SUPPRESS_DIRECTIVE' as const;
+
+/** 永不被抑制的治理账码（抑制指令自身 + 规则失败账） */
+const NON_SUPPRESSIBLE_CODES: ReadonlySet<string> = new Set([
+  ERB_INVALID_SUPPRESS_DIRECTIVE,
+  'ERB_DIAGNOSTICS_RULE_FAILED',
+]);
+
+/**
+ * 可点名的码集（大写归一；单一真源 = 契约层登记 roster）。
+ *
+ * 新语义码进 `NATIVE_SEMANTIC_CODES` 后自动可被点名，这里不抄第二份名单。
+ */
+const SUPPRESSIBLE_CODES: ReadonlySet<string> = new Set(
+  NATIVE_SEMANTIC_CODES.filter((code) => !NON_SUPPRESSIBLE_CODES.has(code)).map((code) =>
+    code.toUpperCase(),
+  ),
+);
+
+/** 合法码写法：`ERB_` + 大写字母 / 数字 / 下划线 */
+const CODE_TOKEN_RE = /^ERB_[A-Z0-9_]+$/u;
+
+/** 注释里的 `kojo:<verb>` 起头（`;` 与 `kojo:` 之间容许空白） */
+const VERB_RE = /^\s*kojo:([A-Za-z]+)\b/i;
+
+/** 码名单分隔符：半/全角逗号或空白 */
+const TOKEN_SPLIT_RE = /[,，\s]+/;
+
+/** 一条行内抑制指令的判定结果 */
+export interface SuppressionDirective {
+  /** 1 基行号 */
+  readonly line: number;
+  /** true = 整行全部可抑制码（`; kojo:ignore` 无码名单） */
+  readonly wildcard: boolean;
+  /** 点名的码集合（大写归一）；wildcard 时为空 */
+  readonly codes: ReadonlySet<string>;
+}
+
+/** 解析一轮全文的产物：逐行指令 + 认不出的指令诊断 */
+export interface SuppressionParseResult {
+  readonly directives: ReadonlyMap<number, SuppressionDirective>;
+  readonly invalid: LineDecoration[];
+}
+
+/** 引号感知地找行内注释起点：串外第一个 `;` 的下标；没有则 -1 */
+function commentStartOf(line: string): number {
+  let inStr = false;
+  for (let i = 0; i < line.length; i++) {
+    const code = line.charCodeAt(i);
+    if (inStr) {
+      if (code === 34 /* " */) inStr = false;
+      continue;
+    }
+    if (code === 34) inStr = true;
+    else if (code === 59 /* ; */) return i;
+  }
+  return -1;
+}
+
+/** 拼一条「无法解析的抑制指令」诊断（列 = 1 基 UTF-16 码元，终点不含） */
+function invalidDirective(line: number, startColumn: number, message: string): LineDecoration {
+  return {
+    line,
+    severity: 'warning',
+    message,
+    startColumn,
+    endColumn: startColumn + 1,
+    code: ERB_INVALID_SUPPRESS_DIRECTIVE,
+  };
+}
+
+/**
+ * 解析全文每一行的抑制指令（纯函数、确定性输出）。
+ *
+ * 产出两段：`directives` 供过滤腿按行取指令；`invalid` 是认不出的指令，
+ * 照常进诊断流上屏——写错不许静默吞。
+ */
+export function parseSuppressDirectives(lines: readonly string[]): SuppressionParseResult {
+  const directives = new Map<number, SuppressionDirective>();
+  const invalid: LineDecoration[] = [];
+
+  lines.forEach((raw, idx) => {
+    const line = idx + 1;
+    const semi = commentStartOf(raw);
+    if (semi < 0) return;
+    const comment = raw.slice(semi + 1);
+    const verbMatch = VERB_RE.exec(comment);
+    if (verbMatch === null) return; // 普通备注，不是抑制指令
+
+    const verb = verbMatch[1]!.toLowerCase();
+    if (verb !== 'ignore') {
+      // `kojo:xxx` 起头但动词不认识：typo 也要报，不许静默通过
+      const col = semi + 1 + (verbMatch.index ?? 0) + 1;
+      invalid.push(
+        invalidDirective(
+          line,
+          col,
+          `无法解析的抑制指令：未认识的写法「kojo:${verb}」——目前只支持「kojo:ignore」（行尾注释里的单条抑制）。`,
+        ),
+      );
+      return;
+    }
+
+    const rest = comment.slice(verbMatch[0].length);
+    const tokens = rest.split(TOKEN_SPLIT_RE).filter((token) => token.length > 0);
+    if (tokens.length === 0) {
+      directives.set(line, { line, wildcard: true, codes: new Set() });
+      return;
+    }
+
+    const codes = new Set<string>();
+    for (const token of tokens) {
+      const upper = token.toUpperCase();
+      if (!CODE_TOKEN_RE.test(upper)) {
+        const col = semi + 1 + verbMatch[0].length + rest.indexOf(token) + 1;
+        invalid.push(
+          invalidDirective(
+            line,
+            col,
+            `无法解析的抑制指令：「${token}」不是合法的诊断码写法（应为 ERB_ 开头的大写码，如 ERB_UNDEFINED_NAME）。`,
+          ),
+        );
+        continue;
+      }
+      if (!SUPPRESSIBLE_CODES.has(upper)) {
+        const col = semi + 1 + verbMatch[0].length + rest.indexOf(token) + 1;
+        invalid.push(
+          invalidDirective(
+            line,
+            col,
+            `无法解析的抑制指令：码名「${token}」不在可抑制的诊断码里（只能点名本文件会上屏的语义诊断码）。`,
+          ),
+        );
+        continue;
+      }
+      codes.add(upper);
+    }
+    // 只有残片、没有一条合法码 ⇒ 不登记空指令（它什么都不抑制；空名单与 wildcard 不同）
+    if (codes.size > 0) directives.set(line, { line, wildcard: false, codes });
+  });
+
+  return { directives, invalid };
+}
+
+/**
+ * 一条诊断是否被该行指令抑制。
+ *
+ * 治理账码（非法指令自身 / 规则失败账）永不被抑制；无指令或无码 ⇒ 不抑制。
+ * 预留 U2：按规则关闭时在这一格加 `rule` 维匹配即可，调用方不改。
+ */
+export function isCodeSuppressed(
+  directive: SuppressionDirective | undefined,
+  code: string | undefined,
+): boolean {
+  if (directive === undefined || code === undefined) return false;
+  if (NON_SUPPRESSIBLE_CODES.has(code)) return false;
+  return directive.wildcard || directive.codes.has(code);
+}
+
+/**
+ * 源头过滤：按行指令剔除被点名的诊断。
+ *
+ * 与「宿主画的时候跳过」的差别：这里剔掉之后，结果下传就是干净的——MCP / 测试 /
+ * 问题面板读到的都不再含被抑制项；宿主两处影子闸（`kojo-language.ts` / `EditorPane.tsx`）
+ * 只管 `shadow` 标记，不重复做这件事。`failedRules` 失败账不受本过滤影响。
+ */
+export function applySuppression(
+  decorations: readonly LineDecoration[],
+  directives: ReadonlyMap<number, SuppressionDirective>,
+): LineDecoration[] {
+  return decorations.filter((d) => !isCodeSuppressed(directives.get(d.line), d.code));
+}
+
+/* ------------------------------ 💡 忽略动作（改写计划） ------------------------------ */
+
+/** 一条「忽略此条诊断」动作：把点名码写进行尾指令，幂等合并 */
+export interface SuppressAction {
+  /** 1 基行号 */
+  readonly line: number;
+  /** 被忽略的诊断码 */
+  readonly code: string;
+  /** 动作标题（进 💡 列表，中文、说落点） */
+  readonly title: string;
+  /** 这条动作消解的那条波浪线（与请求诊断同形，供宿主挂 CodeAction.diagnostics） */
+  readonly diagnostic: LineDecoration;
+  /** 整行替换计划（宿主合并成一次可撤销编辑） */
+  readonly edits: readonly EditorTextEdit[];
+}
+
+/**
+ * 把一枚码合并进行尾既有指令；返回改写后的整行。
+ *
+ * - 已有 `kojo:ignore` 指令：新码并入同一条，不堆第二条；既有名单已含该码 ⇒ 返回 `null`
+ *   （幂等：重复执行不产生重复指令，也不给空动作）；
+ * - 没有指令：代码部分去尾空白后另起一条 `; kojo:ignore <码>`；既有普通备注原样保留。
+ */
+function mergeDirective(raw: string, code: string): string | null {
+  const semi = commentStartOf(raw);
+  const codePart = semi >= 0 ? raw.slice(0, semi) : raw;
+  const commentPart = semi >= 0 ? raw.slice(semi) : '';
+
+  const existing = /kojo:ignore\b/i.exec(commentPart);
+  if (existing !== null) {
+    const before = commentPart.slice(0, existing.index ?? 0);
+    const existingRest = commentPart.slice((existing.index ?? 0) + existing[0].length);
+    const tokens = existingRest.split(TOKEN_SPLIT_RE).filter((token) => token.length > 0);
+    const codes = [...new Set(tokens.map((token) => token.toUpperCase()))];
+    if (codes.includes(code)) return null;
+    codes.push(code);
+    const rebuiltDirective = `kojo:ignore ${codes.join(', ')}`;
+    // 既有名单已折进 codes，尾段不再保留（旧码不残留；指令之后若有自由备注，按语法属残片，不回写）
+    return `${codePart}${before}${rebuiltDirective}`;
+  }
+
+  const trimmedCode = codePart.replace(/\s+$/, '');
+  const head = trimmedCode === '' ? '' : `${trimmedCode} `;
+  // 既有普通备注原样保留，抑制指令另起在注释尾
+  const preservedComment = commentPart === '' ? '' : `${commentPart} `;
+  return `${head}${preservedComment}; kojo:ignore ${code}`;
+}
+
+/**
+ * 为本次请求的诊断产出忽略动作（纯函数）。
+ *
+ * 门槛（不确定就不给动作）：
+ * - 治理账码（失败账 / 非法指令自身）不出动作；
+ * - 无码诊断不出动作；
+ * - 给了 `cursorLine` 时只应答那一行（与结构修复同一位置判据）；`scope:'document'`
+ *   的整篇批量请求不传行号，逐条诊断自行认领。
+ * 同一行同一码去重：重复请求只出一条动作。
+ */
+export function buildSuppressActions(
+  text: string,
+  requested: readonly LineDecoration[],
+  cursorLine?: number,
+): SuppressAction[] {
+  const lines = splitEolLines(text);
+  const out: SuppressAction[] = [];
+  const seen = new Set<string>();
+
+  for (const diagnostic of requested) {
+    const code = diagnostic.code;
+    if (code === undefined || code === '') continue;
+    if (NON_SUPPRESSIBLE_CODES.has(code)) continue;
+    if (cursorLine !== undefined && diagnostic.line !== cursorLine) continue;
+
+    const key = `${diagnostic.line}\u0000${code}`;
+    if (seen.has(key)) continue;
+    const raw = lines[diagnostic.line - 1];
+    if (raw === undefined) continue;
+
+    const rebuilt = mergeDirective(raw, code);
+    if (rebuilt === null) continue; // 已点名 ⇒ 幂等，无动作
+
+    seen.add(key);
+    out.push({
+      line: diagnostic.line,
+      code,
+      title: `忽略此条诊断（行尾注释：${code}）`,
+      diagnostic,
+      edits: [{ fromLine: diagnostic.line, toLine: diagnostic.line, newText: rebuilt }],
+    });
+  }
+  return out;
+}
+
+/** 把动作落到文本上（测试与"改完复检"用；宿主走 Monaco，不经过这里） */
+export function applySuppressAction(text: string, action: SuppressAction): string {
+  const lines = splitEolLines(text);
+  const from = Math.min(Math.max(1, action.line), lines.length);
+  lines.splice(from - 1, 1, action.edits[0]!.newText);
+  return lines.join('\n');
 }

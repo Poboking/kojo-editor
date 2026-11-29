@@ -134,6 +134,9 @@ export const NATIVE_CALL_CODES = ['erb.call-undefined', 'erb.call-try-missing'] 
  * （闭集闸当场红），并在下方 `DIAGNOSTIC_LABELS` 的同一段加中文短名。三段互不相邻是为了
  * 三路并发时 git 自动合并；重排或挪动别人段内的行即视为越界。 */
 export const NATIVE_SEMANTIC_CODES = [
+  /* --- GOV: gov（治理码；不属 fmt/flow/type 任一车道。落点刻意放在数组顶端，
+         与下方三段 LANE 标记不相邻——那三段是并发车道的插入点，挨着落会撞） --- */
+  'ERB_INVALID_SUPPRESS_DIRECTIVE',
   'ERB_UNDEFINED_NAME',
   'ERB_ARITY_MISMATCH',
   'ERB_BUILTIN_ARGS',
@@ -381,6 +384,12 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   'sugar.expr-missing-else': { name: '缺少否则分支' },
   'sugar.readonly-alias-assignment': { name: '给只读别名赋值' },
   'sugar.static-conventions': { name: '写法约定' },
+
+  /* --- GOV: gov（治理码；标签落点刻意与上方三段 LANE 标记隔开，避免并发车道撞行） --- */
+  'ERB_INVALID_SUPPRESS_DIRECTIVE': {
+    name: '抑制指令写不出',
+    detail: '行尾注释里的 kojo:ignore 指令有码名不认识或写法残缺；合法部分仍生效，按提示改对即可。',
+  },
 });
 
 /**
