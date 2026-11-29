@@ -231,8 +231,17 @@ export interface ErbLabelSlot {
   readonly prefix: string;
 }
 
+/**
+ * 标签名字符尺：非空白、非 `;`（与定义扫描 `parseLabelDefinition` 正向口径对齐）。
+ *
+ * 与 {@link NAME_CHAR_RE}（`MODEL_TOKEN_CLASS` 记号尺，服务着色 / 改名 / 引用）是**两把尺**：
+ * 标签定义名可以合法含全角 `＿` / `「」` / `！` 等标点（引擎按空白 / `;` 切名），记号尺刻意
+ * 不收这些字符；标签槽与跳转存在性腿必须跟定义侧同尺，不能借记号尺。字面量只住这一处。
+ */
+export const LABEL_NAME_CHAR_RE = /[^\s;]/u;
+
 /** 标签名字符：非空白、非 `;`（与定义扫描 `^\s*\$名字` 的正向口径对齐） */
-const isLabelChar = (ch: string): boolean => !/[\s;]/.test(ch);
+const isLabelChar = (ch: string): boolean => LABEL_NAME_CHAR_RE.test(ch);
 
 /**
  * 跳转上下文：光标**前文**以 `<分隔>(跳转关键字)` + 空白 + 可选 `$` + 名字残片 收尾。
