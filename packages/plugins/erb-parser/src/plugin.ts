@@ -64,7 +64,7 @@ import {
 } from './offload';
 import { parseErbText, scanControlFlow } from './scanner';
 import { checkStructure, erbDocumentSymbols } from './structure';
-import { buildStructureFixes } from './structure-fix';
+import { buildStructureFixes, buildSemanticFixes } from './structure-fix';
 import { planExtractFunction } from './extract-function';
 import { provideErbCompletion, provideErbHover, type ErbHoverAdapterFacts } from './completion';
 import { erbFoldingRanges } from './folding';
@@ -2136,6 +2136,31 @@ export function createErbParserPlugin(): Plugin {
               run: () => undefined,
             },
           ];
+        },
+      });
+
+      /* ---------------- 💡 语义诊断快修（ERBDIAG-REFAC 卡 ② · U13） ----------------
+
+       给 FMT / FLOW 两栏里证明得了安全的码位配 quickfix：尾部多余实参（EXTRA）、
+       零读局部 `#DIM`（UNUSED_LOCAL_DIM）。纯计划器见 `structure-fix.ts` 末尾
+       「语义诊断快修」节头注——其余六枚码位为什么不可机械修，逐条写在那张处置表里。
+       - 只对能写的路径供；位置闸与 scope:'document' 例外口径与上面两条 quickfix 一致；
+       - 按 code+行精确应答宿主点明的波浪线；抑制指令已在源头过滤，被抑制的诊断进不来；
+       - 每条动作改完复检同码归零（计划器内 recheckZero 兜底 + 测试闭环钉死）。 */
+      ctx.slots.register('ui.editor.codeAction', {
+        id: 'erb-semantic-fix',
+        order: 33,
+        provideActions: ({ path, text, line, diagnostics, scope }) => {
+          if (!isDialect(path) || text.length === 0) return [];
+          if (line === undefined && scope !== 'document') return [];
+          if (!io.isWritable(path)) return [];
+          return buildSemanticFixes(text, line, diagnostics ?? [], path).map((fix) => ({
+            title: fix.title,
+            kind: 'quickfix' as const,
+            diagnostics: [fix.diagnostic],
+            edits: fix.edits,
+            run: () => undefined,
+          }));
         },
       });
 

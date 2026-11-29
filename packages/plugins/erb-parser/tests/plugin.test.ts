@@ -10,6 +10,8 @@ import type {
 } from '@kojo/plugin-api';
 import { createErbParserPlugin } from '../src/plugin';
 import { erbParserTasks } from '../src/offload';
+import { collectFormPlaceholderDiagnostics, ERB_FORM_PLACEHOLDER_EXTRA } from '../src/form-placeholders';
+import { collectDataflowDiagnostics, ERB_UNUSED_LOCAL_DIM } from '../src/dataflow';
 import { makeComputeStub } from './support';
 
 /** 伪 FileIO：只用得到 readText / readTexts / walkDir / stat */
@@ -821,6 +823,73 @@ describe('erb-parser 插件 · ui.editor.codeAction（结构修复动作）', ()
     const deco = slots.find((s) => s.kind === 'ui.editor.decorator')?.contribution?.decorate!;
     const decorations = deco({ path: erb, text: twiceBroken, project: null }) as LineDecoration[];
     expect(actions(false, erb, twiceBroken, undefined, decorations, 'document')).toEqual([]);
+  });
+});
+
+describe('erb-parser 插件 · ui.editor.codeAction（语义快修 U13）', () => {
+  const erb = 'C:/ws/包/事件.ERB';
+  const extraText = 'PRINTFORM "%1%", NAME, OTHER';
+  const dimText = ['@FOO', '#DIM UNUSED', 'RETURN 0'].join('\n');
+
+  function semanticActions(
+    writable: boolean,
+    text: string,
+    line: number | undefined,
+    diagnostics: LineDecoration[],
+    path = erb,
+    scope?: 'range' | 'document',
+  ): unknown[] {
+    const { slots } = activatePlugin(fakeIO({}, () => writable));
+    const found = slots.find((s) => s.kind === 'ui.editor.codeAction' && s.contribution.id === 'erb-semantic-fix');
+    if (!found?.contribution.provideActions) return [];
+    return found.contribution.provideActions({
+      path,
+      text,
+      project: null,
+      lineCount: text.split('\n').length,
+      ...(line === undefined ? {} : { line }),
+      diagnostics,
+      ...(scope === undefined ? {} : { scope }),
+    });
+  }
+
+  it('注册进 ui.editor.codeAction，id erb-semantic-fix，order 33', () => {
+    const { slots } = activatePlugin(fakeIO({}));
+    const found = slots.find((s) => s.kind === 'ui.editor.codeAction' && s.contribution.id === 'erb-semantic-fix');
+    expect(found?.contribution.provideActions).toBeTypeOf('function');
+    expect(found!.contribution.order).toBe(33);
+  });
+
+  it('EXTRA：可写 + 点名该波浪线 ⇒ 一条 quickfix，挂回同一条诊断、一枚编辑', () => {
+    const decos = collectFormPlaceholderDiagnostics({ path: erb, text: extraText });
+    expect(decos[0]!.code).toBe(ERB_FORM_PLACEHOLDER_EXTRA);
+    const out = semanticActions(true, extraText, 1, decos) as Array<{
+      kind?: string;
+      diagnostics?: LineDecoration[];
+      edits?: unknown[];
+    }>;
+    expect(out).toHaveLength(1);
+    expect(out[0]!.kind).toBe('quickfix');
+    expect(out[0]!.diagnostics).toEqual(decos);
+    expect(out[0]!.edits).toHaveLength(1);
+  });
+
+  it('UNUSED_LOCAL_DIM：可写 + 点名该波浪线 ⇒ 一条 quickfix', () => {
+    const decos = collectDataflowDiagnostics({ path: erb, text: dimText });
+    expect(decos[0]!.code).toBe(ERB_UNUSED_LOCAL_DIM);
+    expect(semanticActions(true, dimText, 2, decos)).toHaveLength(1);
+  });
+
+  it('不可写 / 非 ERB 方言 / 区间请求无行号 ⇒ 零动作（与结构修复同一道闸）', () => {
+    const decos = collectFormPlaceholderDiagnostics({ path: erb, text: extraText });
+    expect(semanticActions(false, extraText, 1, decos)).toEqual([]);
+    expect(semanticActions(true, extraText, 1, decos, 'C:/ws/包/事件.kojo')).toEqual([]);
+    expect(semanticActions(true, extraText, undefined, decos)).toEqual([]);
+  });
+
+  it('批量 scope:document 也供（与结构修复同一例外口径）', () => {
+    const decos = collectDataflowDiagnostics({ path: erb, text: dimText });
+    expect(semanticActions(true, dimText, undefined, decos, erb, 'document')).toHaveLength(1);
   });
 });
 
