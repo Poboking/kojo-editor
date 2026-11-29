@@ -157,6 +157,8 @@ export const NATIVE_SEMANTIC_CODES = [
   /* --- LANE: type --- */
   'ERB_ASSIGN_STR_FROM_NUMBER',
   'ERB_ASSIGN_NUM_FROM_STRING',
+  'ERB_ARITHMETIC_WITH_STRING',
+  'ERB_COMPARE_CROSS_TYPE',
 ] as const;
 
 /**
@@ -373,6 +375,14 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   'ERB_ASSIGN_NUM_FROM_STRING': {
     name: '数值变量赋了文字列',
     detail: '声明为数值的变量右边是闭合字符串字面量或文字列变量；类型对不上，运行期不会再自动转换。',
+  },
+  'ERB_ARITHMETIC_WITH_STRING': {
+    name: '文字列参与数值运算',
+    detail: '算术（- * / %）或位运算（& | ^ << >>）的操作数是文字列；这类运算只收数值，运行期类型不符。',
+  },
+  'ERB_COMPARE_CROSS_TYPE': {
+    name: '数值与文字列跨类比较',
+    detail: '比较两侧一侧数值、一侧文字列；同类比较才成立，跨类比较的结果不可靠。',
   },
 
   /* --- `.kojo` 结构层（CST 错误恢复）诊断（TSIT2-D；波浪线，不进问题面板） --- */

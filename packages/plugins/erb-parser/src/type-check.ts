@@ -1,9 +1,9 @@
 /**
  * ERB **类型**诊断（ERBDIAG-TYPE 车道；U8 赋值 + U9 二元运算 + U10 实参↔形参 + U11 实参档解锁）。
  *
- * 现状：**U8**（赋值类型不符，BOARD ①）已落；U9（二元运算两侧）/ U10（实参↔形参对位）/
- * U11（实参档解锁）是后续单。各步在本文件以**独立导出函数**组织，入口契约不动，
- * 三条腿在 `offload.ts` 的 `LANE-SLOT: type` 块里各自独立调用、可独立回退。
+ * 现状：**U8**（赋值类型不符，BOARD ①）与 **U9**（二元运算两侧，BOARD ②）已落；
+ * U10（实参↔形参对位）/ U11（实参档解锁）是后续单。各步在本文件以**独立导出函数**组织，
+ * 入口契约不动，各腿在 `offload.ts` 的 `LANE-SLOT: type` 块里各自独立调用、可独立回退。
  *
  * ## U8 判定口径（赋值）
  *
@@ -37,7 +37,31 @@
  *
  * ### U8 明记不做
  * 跨文件 / 跨函数同名变量的类型合并；数组元素级类型；`REF` / `DYNAMIC` 别名形态；
- * 运行期类型收敛；U9 二元运算两侧、U10 实参↔形参对位（后续在本文件加独立导出函数）。
+ * 运行期类型收敛；U10 实参↔形参对位（后续在本文件加独立导出函数）。
+ *
+ * ## U9 判定口径（二元运算两侧）
+ *
+ * - 只判**一枚顶层二元运算**、两侧都可证（整 / 浮点字面量、闭合 `"…"` 字面量、类型已知变量）；
+ *   任一侧不可证整条放行。类型真源复用 U8 同一本文件声明归集表，不另起第二份。
+ * - 算术 `- * / %` 与位运算 `& | ^ << >>` 只收数值；文字列操作数 ⇒ 报
+ *   （`ERB_ARITHMETIC_WITH_STRING`）。
+ * - 比较 `== != < > <= >=` 同类放行；两侧跨类（数值 ↔ 文字列）⇒ 报
+ *   （`ERB_COMPARE_CROSS_TYPE`）。
+ * - `+` 同类可加可拼；**跨类**（数值 ↔ 文字列）引擎口径不可证 ⇒ 放行。
+ *
+ * ### U9 fail-open 清单（不可证即放行，逐条对应下面分支）
+ * 1. **任一侧类型不可证**：未声明 / 歧义 / 修饰词形态变量、字面量之外的复合子表达式 ⇒ 放行；
+ * 2. **复合表达式**：一枚以上顶层运算符、`&&` / `||` 逻辑复合、括号 / 下标嵌套、逗号槽 ⇒ 放行；
+ * 3. **格式化串 `@"…"`、`%NAME%` 成对展开 / 插值段、宏展开** ⇒ 放行；
+ * 4. **函数调用 `NAME(…)`、成员 `:…`、下标 `[…]`** ⇒ 放行；
+ * 5. **`+` 跨类**：数值 ↔ 文字列的拼接 / 转换口径本层不可证 ⇒ 放行；同类 `+` 不报；
+ * 6. **控制流块头 / 条件行**（沿用 U8 清单 14）⇒ 不判；
+ * 7. **非方言路径 / 空文本** ⇒ 空数组；解析不成确定表达式的行 ⇒ 跳过；
+ * 8. **跨文件同名不猜；`REF` / `DYNAMIC` / 数组不入表**（沿用 U8 声明闸）。
+ *
+ * ### U9 明记不做
+ * 运算符优先级 / 结合律建模；嵌套表达式逐腿推导；`? :` 三元；逻辑运算真值类型；
+ * 跨文件、跨函数同名类型合并（同 U8）。
  *
  * ## 纪律（写实现前必读，判据在 `docs/BOARD.md` ERBDIAG-TYPE）
  *
@@ -69,6 +93,12 @@ export const ERB_ASSIGN_STR_FROM_NUMBER = 'ERB_ASSIGN_STR_FROM_NUMBER' as const;
 
 /** U8：数值变量被赋了文字列（闭合字符串字面量或文字列变量） */
 export const ERB_ASSIGN_NUM_FROM_STRING = 'ERB_ASSIGN_NUM_FROM_STRING' as const;
+
+/** U9：文字列操作数用在了数值算术 / 位运算里 */
+export const ERB_ARITHMETIC_WITH_STRING = 'ERB_ARITHMETIC_WITH_STRING' as const;
+
+/** U9：比较两侧跨类（数值 ↔ 文字列） */
+export const ERB_COMPARE_CROSS_TYPE = 'ERB_COMPARE_CROSS_TYPE' as const;
 
 /** 本车道吃的东西：与 `offload.ts` 已算好的扫描产物同一份（不重复切行）。 */
 export interface TypeCheckDiagnosticsInput {
@@ -226,18 +256,20 @@ function closedStringLiteral(text: string): boolean {
   return false;
 }
 
-/** 右值可证类型；判不出 ⇒ `null`（fail-open，不替作者猜） */
+/** 可证操作数类型；判不出 ⇒ `null`（fail-open，不替作者猜）。`display` 仅变量操作数带 */
 interface RhsType {
   readonly type: ValueType;
   readonly start: number;
   readonly end: number;
+  readonly display?: string;
 }
 
 /**
- * 右值分类（U8）。只认：整 / 浮点字面量、闭合字符串字面量、类型已知的变量；
- * 表达式 / 调用 / 拼接 / 下标 / 成员 / 格式化串 / `%…%` 展开 / 未知变量一律 `null`。
+ * 可证操作数分类（U8 右值 / U9 两侧共用同一条口径）。只认：整 / 浮点字面量、
+ * 闭合字符串字面量、类型已知的变量；表达式 / 调用 / 拼接 / 下标 / 成员 / 格式化串 /
+ * `%…%` 展开 / 未知变量一律 `null`。
  */
-function classifyRhs(
+function provenOperandType(
   code: string,
   start: number,
   end: number,
@@ -268,24 +300,27 @@ function classifyRhs(
   const upper = normalizedUpper(text, runs[0]!.needsFold);
   const decl = declMap.get(upper);
   if (decl === undefined) return null;
-  return { type: decl.type, start: s, end: e };
+  return { type: decl.type, start: s, end: e, display: decl.display };
+}
+
+/** U8 右值分类：口径与 U9 操作数分类同一份（保留旧名供赋值腿调用） */
+function classifyRhs(
+  code: string,
+  start: number,
+  end: number,
+  declMap: ReadonlyMap<string, ProvenDecl>,
+): RhsType | null {
+  return provenOperandType(code, start, end, declMap);
 }
 
 /**
- * U8 收集器：赋值类型不符（**纯函数**：文本 + 已算好的行 / 可见行进、波浪线数据出）。
- *
- * 与后续 U9 / U10 腿同文件、独立导出；本入口只产 U8 语义，不复用既有码。
+ * 类型真源归集（U8 / U9 共用一份）：本文件 `#DIM` 族声明 → 类型表；
+ * 同名重复声明先记类型集，口径冲突（U8 清单 2）的条目不入表。
  */
-export function collectAssignmentTypeDiagnostics(input: TypeCheckDiagnosticsInput): LineDecoration[] {
-  const { path, text } = input;
-  if (text.length === 0) return [];
-  if (path !== undefined && !isErbDialectPath(path)) return [];
-
-  const lines = input.lines ?? splitErbLines(text);
-  const visible = input.visible ?? visibleCodeLineList(lines);
-  const parsed = parseErbText(text, path ?? '<memory>', lines);
-
-  // 类型真源归集：同名重复声明先记类型集，口径冲突（清单 2）的条目不入表
+function buildDeclMap(
+  parsed: ReturnType<typeof parseErbText>,
+  lines: readonly string[],
+): Map<string, ProvenDecl> {
   const byName = new Map<string, { types: Set<ValueType>; display: string }>();
   for (const dim of parsed.dims) {
     const raw = lines[dim.line - 1] ?? '';
@@ -305,6 +340,23 @@ export function collectAssignmentTypeDiagnostics(input: TypeCheckDiagnosticsInpu
       declMap.set(upper, { upper, display: hit.display, type: [...hit.types][0]! });
     }
   }
+  return declMap;
+}
+
+/**
+ * U8 收集器：赋值类型不符（**纯函数**：文本 + 已算好的行 / 可见行进、波浪线数据出）。
+ *
+ * 与后续 U10 腿同文件、独立导出；本入口只产 U8 语义，不复用既有码。
+ */
+export function collectAssignmentTypeDiagnostics(input: TypeCheckDiagnosticsInput): LineDecoration[] {
+  const { path, text } = input;
+  if (text.length === 0) return [];
+  if (path !== undefined && !isErbDialectPath(path)) return [];
+
+  const lines = input.lines ?? splitErbLines(text);
+  const visible = input.visible ?? visibleCodeLineList(lines);
+  const parsed = parseErbText(text, path ?? '<memory>', lines);
+  const declMap = buildDeclMap(parsed, lines);
 
   const out: LineDecoration[] = [];
 
@@ -353,12 +405,208 @@ export function collectAssignmentTypeDiagnostics(input: TypeCheckDiagnosticsInpu
   return out;
 }
 
+/* ============================== U9：二元运算两侧类型 ============================== */
+
+/** 两枚字符运算符（先于单枚匹配） */
+const TWO_CHAR_OPS = new Set(['==', '!=', '<=', '>=', '<<', '>>', '&&', '||']);
+/** 单枚字符运算符 */
+const ONE_CHAR_OPS = new Set(['+', '-', '*', '/', '%', '<', '>', '&', '|', '^']);
+/** 算术 / 位运算：只收数值操作数 */
+const NUMERIC_OP = new Set(['-', '*', '/', '%', '&', '|', '^', '<<', '>>']);
+/** 比较运算：同类放行，跨类才报 */
+const COMPARE_OP = new Set(['==', '!=', '<', '>', '<=', '>=']);
+/** 逻辑复合：整条不可证，放行 */
+const LOGIC_OP = new Set(['&&', '||']);
+
+/** 一枚顶层二元运算的站点（0 基半开，相对表达式串）；不成句 / 复合 ⇒ `null` */
+interface BinaryOpSite {
+  readonly op: string;
+  readonly opStart: number;
+  readonly opEnd: number;
+  readonly leftStart: number;
+  readonly leftEnd: number;
+  readonly rightStart: number;
+  readonly rightEnd: number;
+}
+
+/**
+ * 表达式扫描：定位**唯一**一枚顶层二元运算符。引号 / 括号感知；
+ * 括号 / 下标嵌套、多运算符、逻辑复合、逗号槽、成员、`%…%` 展开一律 `null`（清单 2 / 3 / 4）。
+ */
+function parseBinaryOp(expr: string): BinaryOpSite | null {
+  const n = expr.length;
+  let inStr = false;
+  let depth = 0;
+  let pctCount = 0;
+  const ops: Array<{ op: string; start: number; end: number }> = [];
+  let i = 0;
+  while (i < n) {
+    const c = expr[i]!;
+    if (c === '\\') {
+      i += 2;
+      continue;
+    }
+    if (inStr) {
+      if (c === '"') inStr = false;
+      i++;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      i++;
+      continue;
+    }
+    if (c === '(' || c === '[') {
+      depth++;
+      i++;
+      continue;
+    }
+    if (c === ')' || c === ']') {
+      depth--;
+      i++;
+      continue;
+    }
+    if (depth < 0) return null;
+
+    // 两枚字符运算符优先于单枚（`==` / `<=` / `<<` …）
+    const two = expr.slice(i, i + 2);
+    if (TWO_CHAR_OPS.has(two)) {
+      ops.push({ op: two, start: i, end: i + 2 });
+      i += 2;
+      continue;
+    }
+    if (ONE_CHAR_OPS.has(c)) {
+      ops.push({ op: c, start: i, end: i + 1 });
+      i++;
+      continue;
+    }
+    if (c === '%') {
+      // 单个 `%` = 取模运算符；成对 `%NAME%` = 插值展开（清单 3）⇒ 第二条 `%` 起拒认
+      pctCount++;
+      if (pctCount > 1) return null;
+      ops.push({ op: '%', start: i, end: i + 1 });
+      i++;
+      continue;
+    }
+    // 清单 2 / 4：逗号槽、成员、函数引用记号、裸 `=` ⇒ 拒认
+    if (c === ',' || c === ':' || c === '@' || c === '=') return null;
+    i++;
+  }
+  if (inStr || depth !== 0) return null;
+  // 清单 2：一枚以上顶层运算符 ⇒ 复合表达式，放行
+  if (ops.length !== 1) return null;
+  const site = ops[0]!;
+  // 清单 2：逻辑复合整条放行
+  if (LOGIC_OP.has(site.op)) return null;
+  return {
+    op: site.op,
+    opStart: site.start,
+    opEnd: site.end,
+    leftStart: 0,
+    leftEnd: site.start,
+    rightStart: site.end,
+    rightEnd: n,
+  };
+}
+
+/**
+ * U9 收集器：二元运算两侧类型（**纯函数**）。复用 U8 同一份声明归集表与可证操作数口径；
+ * 只判一枚顶层二元运算、两侧都可证的跨类错；与 U8 赋值码语义不重叠。
+ */
+export function collectBinaryOpDiagnostics(input: TypeCheckDiagnosticsInput): LineDecoration[] {
+  const { path, text } = input;
+  if (text.length === 0) return [];
+  if (path !== undefined && !isErbDialectPath(path)) return [];
+
+  const lines = input.lines ?? splitErbLines(text);
+  const visible = input.visible ?? visibleCodeLineList(lines);
+  const parsed = parseErbText(text, path ?? '<memory>', lines);
+  const declMap = buildDeclMap(parsed, lines);
+
+  const out: LineDecoration[] = [];
+
+  for (const lineInfo of visible) {
+    if (lineInfo.isDefinition) continue;
+
+    const outer = lineInfo.raw.trim();
+    const prefixLen = erbCodePrefixLength(outer);
+    const body = prefixLen === 0 ? outer : outer.slice(prefixLen);
+    const code = stripTrailingComment(body);
+    // 清单 6：控制流块头 / 条件行不判
+    const kind = leadingKeyword(body);
+    if (kind !== '' && classifyControlFlow(kind) !== null) continue;
+
+    // 表达式取赋值句右值；整行不成赋值句时按整行表达式判
+    const assign = parseAssignSite(code);
+    const exprStart = assign === null ? 0 : assign.rhsStart;
+    const site = parseBinaryOp(code.slice(exprStart));
+    if (site === null) continue;
+
+    const left = provenOperandType(
+      code,
+      exprStart + site.leftStart,
+      exprStart + site.leftEnd,
+      declMap,
+    );
+    const right = provenOperandType(
+      code,
+      exprStart + site.rightStart,
+      exprStart + site.rightEnd,
+      declMap,
+    );
+    // 清单 1：任一侧不可证 ⇒ 放行
+    if (left === null || right === null) continue;
+
+    let arithmetic = false;
+    let mark: RhsType | null = null;
+    if (NUMERIC_OP.has(site.op) && (left.type === 'str' || right.type === 'str')) {
+      arithmetic = true;
+      mark = left.type === 'str' ? left : right;
+    } else if (COMPARE_OP.has(site.op) && left.type !== right.type) {
+      arithmetic = false;
+      mark = left;
+    }
+    // 清单 5：`+` 跨类 / 同类不报；其余同类不报
+    if (mark === null) continue;
+
+    const wsLen = lineInfo.raw.length - outer.length;
+    const columnOf = (index: number): number => wsLen + prefixLen + index + 1;
+    const base = {
+      line: lineInfo.line,
+      severity: 'warning' as const,
+      startColumn: columnOf(mark.start),
+      endColumn: columnOf(mark.end),
+      shadow: true,
+    };
+    if (arithmetic) {
+      const who = mark.display === undefined ? '文字列操作数' : `文字列变量「${mark.display}」`;
+      out.push({
+        ...base,
+        message: `${who}用在了数值运算「${site.op}」里：算术 / 位运算只收数值操作数；请核对这一侧的变量类型或运算写法。`,
+        code: ERB_ARITHMETIC_WITH_STRING,
+      });
+    } else {
+      out.push({
+        ...base,
+        message: `两侧跨类比较「${site.op}」：一侧数值、一侧文字列；同类比较结果才可靠，请核对类型。`,
+        code: ERB_COMPARE_CROSS_TYPE,
+      });
+    }
+  }
+
+  out.sort((a, b) => a.line - b.line || (a.startColumn ?? 0) - (b.startColumn ?? 0));
+  return out;
+}
+
 /**
  * 类型诊断总入口（`offload.ts` 的 `LANE-SLOT: type` 块调用它）。
  *
- * 当前只挂 U8 赋值腿；U9（二元运算）/ U10（实参↔形参）后续在本文件加独立导出函数，
+ * 已挂 U8 赋值腿 + U9 二元运算腿；U10（实参↔形参）后续在本文件加独立导出函数，
  * 在此追加 `...collectXxxDiagnostics(input)`，不改输入契约。
  */
 export function collectTypeCheckDiagnostics(input: TypeCheckDiagnosticsInput): LineDecoration[] {
-  return collectAssignmentTypeDiagnostics(input);
+  return [
+    ...collectAssignmentTypeDiagnostics(input),
+    ...collectBinaryOpDiagnostics(input),
+  ].sort((a, b) => a.line - b.line || (a.startColumn ?? 0) - (b.startColumn ?? 0));
 }

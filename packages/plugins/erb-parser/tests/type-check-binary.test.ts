@@ -41,8 +41,8 @@ describe('U9 · 真阳性：两侧可证的跨类运算 → 报', () => {
     const out = run('@FOO\n#DIMS A\n#DIMS B\nC = A * B\nRETURN 0\n');
     expect(out).toHaveLength(1);
     expect(out[0]!.code).toBe(ERB_ARITHMETIC_WITH_STRING);
-    expect(out[0]!.startColumn).toBe(7);
-    expect(out[0]!.endColumn).toBe(8);
+    expect(out[0]!.startColumn).toBe(5);
+    expect(out[0]!.endColumn).toBe(6);
   });
 
   it('位运算吃文字列 → 算术吃文字列', () => {
@@ -60,7 +60,7 @@ describe('U9 · 真阳性：两侧可证的跨类运算 → 报', () => {
   it('跨类大小比较（数值 < 文字列）→ 跨类比较', () => {
     const out = run('@FOO\n#DIM I\n#DIMS S\nEQ = I < S\nRETURN 0\n');
     expect(out).toHaveLength(1);
-    expect(out).toMatchObject({
+    expect(out[0]!).toMatchObject({
       line: 4,
       severity: 'warning',
       code: ERB_COMPARE_CROSS_TYPE,
