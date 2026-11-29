@@ -4,7 +4,7 @@
  *
  * E13 报红的原话是「把投影结果原样贴进 `.kojo` 保存」期望**零 error**。所以本文件的
  * 主判据不是"产了几行"，而是三段闭环：
- *   ①写侧：`若` 的产物逐字等于库内手写的信封段（`docs/SUGAR-INTIMATE-EXPANSION-PROPOSAL.md` §3 P-1）；
+ *   ①写侧：`若` 的产物逐字等于库内手写的信封段（`docs/expired/SUGAR-INTIMATE-EXPANSION-PROPOSAL.md` §3 P-1）；
  *   ②投影侧：一个函数里重复 N 次的信封**每一段**都折回 `若` 头（不是只折最外层）；
  *   ③闭环：投影产物喂回转译器 ⇒ 零 error（可写性守卫，判据同源
  *   `eratw-adapter/tests/scaffold-cases.test.ts`）。

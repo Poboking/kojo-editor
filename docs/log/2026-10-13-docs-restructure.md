@@ -23,7 +23,7 @@
 ## 三、迁移映射（旧 → 新）
 
 - `docs/HANDOFF.md` → `docs/archive/HANDOFF.md`（活内容拆入上述 4 件；旧路径留 **stub 重定向**）
-- `docs/IMPLEMENTATION-LOG.md`（§5.1–§5.128 全量）→ `docs/archive/`（stub 重定向；`§5.x` 引用继续有效=去 archive 查）
+- `docs/archive/IMPLEMENTATION-LOG.md`（§5.1–§5.128 全量）→ `docs/archive/`（stub 重定向；`§5.x` 引用继续有效=去 archive 查）
 - `docs/UI-FEEDBACK-2026-10-13.md` → archive（待拍板三问转记 `BOARD.md` §D）
 - `docs/KOJO_PROJECT_AND_KOJO_TREE_DISCUSSION_MINUTES.md` → archive（余项转记 `STATE.md` §四）
 - `docs/UI-REDESIGN-2026-10-11.md` / `PERF-REVIEW` / `PERF-ANALYSIS` / `LIFT-REMEASURE` / `LIFT-REPOSITION` / `REVIEW-HEART-PROJECTION` → archive（P0–P4 已入库 / 性能已收口 / 升糖已降纯预览）

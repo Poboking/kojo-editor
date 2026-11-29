@@ -1,7 +1,7 @@
 /**
  * P-7 · `心形：` / `heart：` 连续块（HPH_PRINT 连续块）端到端转译断言。
  *
- * 判据（`docs/SUGAR-INTIMATE-EXPANSION-PROPOSAL.md` §P-7）：
+ * 判据（`docs/expired/SUGAR-INTIMATE-EXPANSION-PROPOSAL.md` §P-7）：
  * - 块体每行是文本行（带「」引号 = 台词 / 不带 = 旁白，行尾可带 `续`），**逐行**产
  *   `CALL HPH_PRINT(@"…","<mode>")`，模式字母规则与单行形 `心形 「…」` **完全一致**；
  * - **宁缺勿编**：块内混入任何非文本行（控制流 / 赋值 / 别的块）⇒ error 且整块**不产字节**。

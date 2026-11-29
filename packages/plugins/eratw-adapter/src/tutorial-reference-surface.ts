@@ -443,7 +443,7 @@ export const SEC_BLOCK_PARAMS: TutorialSection = {
  * 没有糖写法的调用面。名字取自 `docs/SYNTAX-SUGAR-SURFACE-SPEC.md:1143-1181`（附录 C）
  * 里「糖写法」一栏为空的那些行；已从这份表里剔掉「实现其实已经有糖」的面（见文件头注释）。
  * `M_KOJO{t}_MESSAGE_PALAMCNG_A_K{n}_{i}` 一行不在附录 C 的格子里，
- * 依据是 `docs/SUGAR-INTIMATE-EXPANSION-PROPOSAL.md:138` 的语料实测（`…_A_K12_00(ARG)`）。
+ * 依据是 `docs/expired/SUGAR-INTIMATE-EXPANSION-PROPOSAL.md:138` 的语料实测（`…_A_K12_00(ARG)`）。
  */
 const TBL_NATIVE_ONLY: TutorialTable = {
   note: '这些位置现在没有对应的中文写法，只能在文件末尾用行首 `@` 的原生块手写。函数名要逐字对上，差一个字符游戏就找不到它。',
