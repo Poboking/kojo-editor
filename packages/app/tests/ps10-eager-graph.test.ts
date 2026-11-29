@@ -1887,10 +1887,17 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     处置口径记账：8 枚码位里 **2 枚给快修**（EXTRA / UNUSED_LOCAL_DIM，各带改完复检归零
     //     闭环）、**6 枚明确拒修**（补位=发明值、重排序号=改映射、补标签=改控制流、补初值=猜量纲、
     //     删不可达段=替作者裁意图），拒修理由进头注，没有为凑数造快修。
+    //   - **ERBDIAG 真语料误报普查后的 TYPE 收窄（2026-11-30，type 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,596 KB · 3,682,189 B**（+830 B；文件数 202 不变）。
+    //     KB 闸 3,595 → **3,596**（余量 0）。归因：`erb-parser/src/type-check.ts` **+830 B**；
+    //     `plugin-api/diagnostic-copy.ts` 0 B（零新码）。
+    //     改动性质：**误报收窄**——真语料里 `"a/" * 3` 是引擎合法的文字列重复（`OperatorMethod.cs`
+    //     的 `MultStrInt`），原判据把它当算术错报；`*` 一侧文字列一侧数值改放行（两侧顺序都收），
+    //     `*` 两侧同类文字列仍报。普查读数 2/2 → **0/0**。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,595 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,596 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_595);
+    expect(totalKb).toBeLessThanOrEqual(3_596);
     expect(files.length).toBeLessThanOrEqual(202);
   });
 
