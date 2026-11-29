@@ -1783,10 +1783,22 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //       · +1,017 B `plugin-api/diagnostic-copy.ts`（四枚 `ERB_FORM_PLACEHOLDER_*` + 中文短名；
     //         本文件自 86c46c22 累计 +1,256，其中 239 B 已计入上一格 flow 车道）
     //     真语料误报读数**未实测**（本机语料不在盘）：BOARD 判据要求误报压到个位数才许翻闸。
+    //   - **ERBDIAG 三路池 · U1 GOV 单条抑制（2026-11-29，gov 车道落 dev，组长抬闸）**：
+    //     现读数 **200 文件 / 3,482 KB · 3,565,663 B**（+15,723 B；文件数 200 不变，无新进图文件）。
+    //     KB 闸 3,467 → **3,482**（余量 0 B——再进图必须先出图）。逐文件归因（git blob 字节）：
+    //       · +13,896 B `erb-parser/offload.ts`（`/* --- GOV-PURGE --- */` 过滤段 + 抑制指令解析 /
+    //         合并 / 动作计划；**刻意折进既有 eager 模块**，不为本车道新开 eager 文件——
+    //         文件闸 200 已顶格，新开一枚就得先出图）
+    //       · +1,236 B `erb-parser/plugin.ts`（`erb-suppress` codeAction 注册一条，order 31）
+    //       · +591 B `plugin-api/diagnostic-copy.ts`（`ERB_INVALID_SUPPRESS_DIRECTIVE` + 中文短名；
+    //         GOV 段刻意落在数组顶端 / labels 末尾，与三段 LANE 标记不相邻）
+    //     `app/ui/problem-menu.ts`（+1,193 B，「忽略此条」菜单项）**不在开机图内**（面板懒 chunk），
+    //     故不占闸；上表三项之和 15,723 B 与总增量逐字相等。
+    //     抑制是**源头过滤**（不发波浪线、不进面板、MCP 读到的也不含），不是宿主画时跳过。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,467 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,482 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_467);
+    expect(totalKb).toBeLessThanOrEqual(3_482);
     expect(files.length).toBeLessThanOrEqual(200);
   });
 
