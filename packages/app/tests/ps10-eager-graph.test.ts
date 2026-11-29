@@ -1805,10 +1805,17 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     **文件闸 200 → 201**（本批是本轮唯一一枚确有必要的进图文件：跳转目标检查是独立判据腿，
     //     与占位符对账不共语言；折进 `offload.ts` 会把两条腿的解析搅在一起，得不偿失）。
     //     KB 闸 3,482 → **3,492**（余量 0 B——再进图必须先出图）。
+    //   - **ERBDIAG 三路池 · U6 FLOW 未赋值先读（2026-11-29，flow 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,503 KB · 3,586,831 B**（+11,484 B；文件数 201 不变，无新进图文件）。
+    //     KB 闸 3,492 → **3,503**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +10,801 B `erb-parser/dataflow.ts`（U6 收集器 + 与 U5 共用的声明判据 `inspectDecl`
+    //         + U6 口径与 fail-open 清单头注；全部 `shadow: true`）
+    //       · +410 B `erb-parser/offload.ts`（flow SLOT 第二条腿 + 失败规则名 `dataflow-assign`）
+    //       · +273 B `plugin-api/diagnostic-copy.ts`（`ERB_READ_BEFORE_ASSIGN` + 中文短名）
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,492 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,503 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_492);
+    expect(totalKb).toBeLessThanOrEqual(3_503);
     expect(files.length).toBeLessThanOrEqual(201);
   });
 
