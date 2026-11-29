@@ -837,6 +837,9 @@ export function createUiStateReplayPlugin(): Plugin {
               // 行内标注只吃**正式回放**：预演（`replayFunctionWithOverrides`）说的是
               // "改了会怎样"的假设，把它钉进编辑器就是拿假设冒充盘上真相 ⇒ 那条路不上账。
               transcriptMarks.publish(r, view);
+              // publish 只改插件内存台账，文件版本没动 ⇒ 宿主的同版本装饰缓存不会重算。
+              // 显式请求一次失效（KW-14；不广播文档真相、不伪造文件内容）。
+              ctx.bus.emit('editor.decorationsInvalidated', { filePath: r.filePath });
             })
             .catch((err: unknown) => {
               setReplayError(err instanceof Error ? err.message : String(err));

@@ -1509,6 +1509,19 @@ export function EditorPane({
     pushSelStatus(true);
   }, [directMode, kernel, applySugarView, pushSelStatus]);
 
+  // 插件内存里的装饰真源换代（KW-14：回放 publish 出台词标注）→ 宿主失效同版本缓存并重跑。
+  // 这不改文件、不广播文档真相：只让 `ui.editor.decorator` 的下一轮现取成为屏上真相。
+  useEffect(() => {
+    return kernel.bus.on('editor.decorationsInvalidated', (p) => {
+      for (const [path, entry] of entriesRef.current) {
+        if (pathKey(path) !== pathKey(p.filePath)) continue;
+        markerRunner.invalidate(path);
+        if (refreshMarkersRef.current) refreshMarkersRef.current(entry.model, path);
+        break;
+      }
+    });
+  }, [kernel, markerRunner]);
+
   // 糖视图开关意图 → 宿主落地（插件发意图、宿主渲染；与 editor.liftPreview.show 同款）
   useEffect(() => {
     return kernel.bus.on('editor.sugarView.set', (p) => {

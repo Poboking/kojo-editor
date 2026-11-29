@@ -13,7 +13,7 @@ describe('KERNEL_EVENT_NAMES（插件可 emit 的内核事件白名单）', () =
     expect(KERNEL_EVENT_CLASSIFICATION_GUARD).toBe(true);
   });
 
-  it('白名单 = 插件可 emit 的 25 个内核事件（快照守门）', () => {
+  it('白名单 = 插件可 emit 的 26 个内核事件（快照守门）', () => {
     expect([...KERNEL_EVENT_NAMES].sort()).toEqual(
       [
         'file.changed',
@@ -31,6 +31,8 @@ describe('KERNEL_EVENT_NAMES（插件可 emit 的内核事件白名单）', () =
         'editor.liftPreview.show',
         'editor.liftPreview.hide',
         'editor.sugarView.set',
+        // 2026-11-29 KW-14：插件内存里的装饰真源变了（回放 publish），请宿主失效并重算
+        'editor.decorationsInvalidated',
         'ui.overlay.open',
         'ui.overlay.close',
         // 用户反馈 8 批：教程打开意图（欢迎页/任意发起方只发语义 id，提供方映射到自己的 overlay）
@@ -65,6 +67,7 @@ describe('KERNEL_EVENT_NAMES（插件可 emit 的内核事件白名单）', () =
   });
 
   it('白名单无重复（Set 语义自证：长度 = 快照清单长度）', () => {
+    // 2026-11-29 KW-14 新增 editor.decorationsInvalidated（插件装饰产物换代请求）⇒ 25 → 26。
     // 2026-10-12 两线合流：工作区批 +workspace.importRequested（15）
     // ∪ 语法糖视图批 +editor.sugarView.set（16）——快照清单与计数必须同批动。
     // 2026-10-13 BUG-5 新增 file.watchState 走 **KERNEL_ONLY** 表 ⇒ 可 emit 白名单不动；
@@ -78,6 +81,6 @@ describe('KERNEL_EVENT_NAMES（插件可 emit 的内核事件白名单）', () =
     // P0-6 欢迎页一键重开批新增 ui.panel.reveal（面板定位意图）⇒ 23 → 24。
     // 2026-11-02 口上调试统一批新增 debug.snapshotInjected（存档刚被注入写盘）⇒ 24 → 25。
     // 计数以本行结论为准（漏项的话编译期 guard 会红）。
-    expect(KERNEL_EVENT_NAMES.size).toBe(25);
+    expect(KERNEL_EVENT_NAMES.size).toBe(26);
   });
 });

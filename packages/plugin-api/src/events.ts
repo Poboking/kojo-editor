@@ -42,6 +42,8 @@ const PLUGIN_EMITTABLE_EVENT_NAMES = [
   'editor.liftPreview.show',
   'editor.liftPreview.hide',
   'editor.sugarView.set',
+  // KW-14（2026-11-29）：插件内存装饰真源换代 ⇒ 请宿主失效缓存并重跑（不是文件真相）
+  'editor.decorationsInvalidated',
   'ui.overlay.open',
   'ui.overlay.close',
   // 用户反馈 8 批：教程打开意图（欢迎页只发语义 id，教程提供方映射到自己的 overlay）

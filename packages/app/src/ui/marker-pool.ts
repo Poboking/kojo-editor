@@ -218,6 +218,12 @@ export function createMarkerRunner(deps: MarkerRunnerDeps): {
    * 连整份文本的取值拷贝都省掉——这才是"切文件减负"的那一半）。
    */
   refresh(path: string, readText: () => string): void;
+  /**
+   * 同版本失效：只丢这一份路径的装饰缓存，**不推进 model 世代**（文件没换，
+   * 在途异步结果照样可落地）。 KW-14：插件内存里的装饰真源换代（回放 publish
+   * 出台词标注）而文本版本没变时，宿主显式叫这一声再 refresh。
+   */
+  invalidate(path: string): void;
   dropPath(path: string): void;
   clear(): void;
   stats(): MarkerRunnerStats;
@@ -449,6 +455,22 @@ export function createMarkerRunner(deps: MarkerRunnerDeps): {
           // runLatest 本身出错（不该发生：每一路各自兜底）——整档不发布，同步那半档仍在屏上
           record('markers.async.error', 0, path);
         });
+    },
+
+    invalidate(path: string): void {
+      // 装饰真源换代（不是文本换代）：缓存作废，但 model 世代不动——在途结果仍对应
+      // 同一份 model；若它晚于本次失效回来，带的是新真源算出的结果，可以照常上屏。
+      let removed = 0;
+      for (const key of [...cache.keys()]) {
+        if (key.includes(`\u0000${path}\u0000`)) {
+          cache.delete(key);
+          removed++;
+        }
+      }
+      if (removed > 0) {
+        counters.cached = cache.size;
+        record('markers.invalidate', 0, `${path} · 丢 ${removed} 条同版本缓存`);
+      }
     },
 
     dropPath(path: string): void {

@@ -295,6 +295,17 @@ export interface KernelEventMap {
    */
   'editor.documentChanged': { filePath: string; text: string; dirty: boolean };
   /**
+   * 插件侧装饰产物换代请求（KW-14，2026-11-29）：插件内存里的装饰真源变了、
+   * 但编辑器文本版本没变（例如回放判定刚 publish 出台词可见性标注）——宿主收到
+   * 本事件后必须**显式失效**该路径的装饰缓存并重跑一轮，否则 PERF-4 的同版本
+   * 缓存会把旧结果一直贴在新真相上。
+   *
+   * 语义边界：这是**失效请求**，不是文件内容真相，也不是装饰内容本身。插件
+   * 只说「哪份文件的装饰该重算了」，宿主仍从 `ui.editor.decorator` 现取全部装饰；
+   * 因此可 emit（与 `editor.revealLocation` 同款「插件发意图、宿主落地」）。
+   */
+  'editor.decorationsInvalidated': { filePath: string };
+  /**
    * 编辑器光标位点变更（2026-10-16 反向下行批）：宿主在光标移动 / 切文件完成 /
    * 糖视图翻转后广播**最新位点**，让面板（条件矩阵 / 糖预览 / 糖判定）跟着光标走。
    *
