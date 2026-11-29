@@ -405,6 +405,7 @@ export default defineConfig({
       '@kojo/plugin-ui-snapshot-injector': r('../plugins/ui-snapshot-injector/src/index.ts'),
       '@kojo/plugin-ui-sugar-lift': r('../plugins/ui-sugar-lift/src/index.ts'),
       '@kojo/plugin-ui-sugar-preview': r('../plugins/ui-sugar-preview/src/index.ts'),
+      '@kojo/plugin-ui-sugar-editor/new-file': r('../plugins/ui-sugar-editor/src/new-file-plugin.ts'),
       '@kojo/plugin-ui-sugar-editor': r('../plugins/ui-sugar-editor/src/index.ts'),
       '@kojo/plugin-ui-status': r('../plugins/ui-plugin-status/src/index.ts'),
     },

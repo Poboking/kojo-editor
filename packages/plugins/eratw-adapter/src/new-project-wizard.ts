@@ -11,7 +11,7 @@ import type {
   NewKojoProjectWizardDeps,
   WizardSelectField,
 } from '@kojo/kojo-project-kit';
-import { KOJO_LANG_DOC_CHOICES, withKojoLangDocs } from '@kojo/kojo-project-kit';
+import { DEFAULT_KOJO_LANG_DOC, KOJO_LANG_DOC_CHOICES, withKojoLangDocs } from '@kojo/kojo-project-kit';
 import { CORE_FACES, scaffoldKojoProject } from './scaffold';
 import { NEW_KOJO_PROJECT_OVERLAY_ID } from './overlay-ids';
 
@@ -26,6 +26,7 @@ export {
   listMarketTemplates,
   locationLabel,
   noKojoDirWarning,
+  readProjectKind,
   readRequestToken,
   scaffoldPreviewLine,
   templateKey,
@@ -77,8 +78,10 @@ const eratwScaffold = (draft: KojoScaffoldDraft): ScaffoldFileSet =>
     // 表单已按 ERATW_EXTRA_FIELDS 收集；缺省回落 1（与脚手架自身的兜底一致）
     scriptNo: draft.extra.scriptNo ?? 1,
     license: draft.license,
-    // 未声明语言档 ⇒ 草稿没有这个键 ⇒ 缺省 Kojo 2.0 档
-    langDoc: draft.langDoc,
+    // 向导默认原生；直接调用供数函数也保持同一缺省口径
+    langDoc: draft.langDoc ?? DEFAULT_KOJO_LANG_DOC,
+    includeReadme: draft.includeReadme,
+    includeCoreFaces: draft.includeCoreFaces,
   });
 
 /** 共享向导需要的游戏侧供数（脚手架 + 面数 + 剧本号 + 预览补充说明） */
@@ -93,7 +96,7 @@ export const ERATW_SCAFFOLD_DEPS = {
 
 /** 供 `plugin.ts` 组装配件用：把本 adapter 的供数并进共享向导的 deps */
 export function withEratwScaffold(
-  deps: Omit<NewKojoProjectWizardDeps, 'scaffold' | 'coreFaceCount' | 'extraFields' | 'previewNote'>,
+  deps: Omit<NewKojoProjectWizardDeps, 'scaffold' | 'coreFaceCount' | 'extraFileCount' | 'extraFields' | 'previewNote'>,
 ): NewKojoProjectWizardDeps {
   return { ...deps, ...ERATW_SCAFFOLD_DEPS };
 }

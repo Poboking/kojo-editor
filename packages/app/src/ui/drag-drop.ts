@@ -58,6 +58,8 @@ export const DIRECTORY_REASON = '拖进来要是文件，不是文件夹';
 export const UNREADABLE_REASON = '找不到这个文件，或当前读不了它';
 /** 一次拖了多个文件夹：第一个生效，其余进聚合通知 */
 export const ONE_DIRECTORY_REASON = '文件夹一次只打开一个，其余先忽略';
+/** 欢迎页没有可继承的文件夹根：第一枚文件生效，其余明确忽略 */
+export const ONE_WELCOME_FILE_REASON = '文件一次只打开一个，其余先忽略';
 /** opening/boot 态拖入：项目还没就绪，什么都接不住——说一句，不静默 */
 export const NOT_READY_MESSAGE = '正在准备界面，等就绪后再拖一次就能打开了。';
 
@@ -208,10 +210,14 @@ export async function splitByStat(
   const files: string[] = [];
   const unreadable: string[] = [];
   for (const p of paths) {
-    const st = await io.stat(p);
-    if (st === null) unreadable.push(p);
-    else if (st.isDirectory) directories.push(p);
-    else files.push(p);
+    try {
+      const st = await io.stat(p);
+      if (st === null) unreadable.push(p);
+      else if (st.isDirectory) directories.push(p);
+      else files.push(p);
+    } catch {
+      unreadable.push(p);
+    }
   }
   return { directories, files, unreadable };
 }
@@ -254,9 +260,10 @@ export async function routeDroppedPaths(r: DropRouting): Promise<void> {
   if (split.files.length > 0) {
     const { files, rejected: badExt } = classifyDrop(split.files);
     rejected.push(...badExt);
-    for (const f of files) {
+    for (const [i, f] of files.entries()) {
       if (r.projectOpen) r.openFile(f);
-      else await r.openFileInFolder(f);
+      else if (i === 0) await r.openFileInFolder(f);
+      else rejected.push({ path: f, reason: ONE_WELCOME_FILE_REASON });
     }
   }
   if (rejected.length > 0) r.notify(formatRejections(rejected));

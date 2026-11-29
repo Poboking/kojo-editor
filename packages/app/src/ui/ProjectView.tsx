@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import type { Kernel } from '@kojo/kernel';
 import type { ErbIndex, GameProject, OpJournal, RecentProject, UIPanelContribution } from '@kojo/plugin-api';
 import { KernelServices, NAV_SCOPE_EVENT, WellKnownCommands, WellKnownServices, activeGameAdapter } from '@kojo/plugin-api';
@@ -23,7 +23,7 @@ import {
   setActiveScope,
   type SearchScopeCatalog,
 } from './search-scope';
-import { createSourceFileCache, mergeCandidatePaths } from './commands';
+import { createSourceFileCache, formatKeybinding, mergeCandidatePaths } from './commands';
 import { createFileReplaceRunner } from './search-replace-exec';
 import { editorModelPool } from './editor-model-pool-instance';
 import { createProjectNameLedger } from './name-ledger';
@@ -61,6 +61,12 @@ import type { ActiveFileSymbolSource } from './palette-search';
 import type { BatchCloseMode, OpenFileOptions } from './tabs-ops';
 import { TAB_DRAG_MIME, decodeTabDragPayload, type TabMenuGroupRef } from './tabs-ops';
 import { alignSplitSizes, splitFlexOf, splitSizesFromWidths, type EditorGroupState, type GroupsOrientation } from './editor-groups';
+import {
+  projectWorkflowEnabledFor,
+  readProjectWorkflow,
+  setProjectWorkflow,
+  subscribeProjectWorkflow,
+} from './project-workflow';
 
 /**
  * `Ctrl+P` 里 `@` 模式的数据源：**模块级常量函数**（引用恒定 ⇒ 面板的 memo 不被每帧新闭包打穿）。
@@ -302,6 +308,10 @@ interface GroupCallbacks {
   readonly onMoveTabToGroup: (p: string, targetGroupId: string, toIndex?: number) => void;
 }
 
+function EmptyFilesPanel() {
+  return null;
+}
+
 /**
  * 项目视图（UI 重设计批 P1；P3 多标签）：壳层 = 五区布局（ShellLayout），
  * 编辑器区内容 = 标签栏 + 只读横幅 + 编辑器/空态。
@@ -492,6 +502,21 @@ export function ProjectView({
    * 作品目录）。判据单源在 `workspace-folders.ts`，这里不比对路径、不自拼回落。
    */
   const displayRoot = useMemo(() => sessionDisplayRootOf(workspaceFolders), [workspaceFolders]);
+  /**
+   * 普通文件夹的「口上工作流」只控制高级 UI 是否出现：不转换项目、不写盘、不替代保存。
+   * 游戏项目由真实 adapter 上下文直接开启；按根隔离，切文件夹不会把上一处的偏好带过来。
+   */
+  const workflowRootKey = project?.rootDir ?? sessionWorkspace?.dir ?? sessionFolder?.dir ?? null;
+  const sessionRoot = workflowRootKey;
+  const gameDetected = project !== null;
+  const workflow = useSyncExternalStore(subscribeProjectWorkflow, readProjectWorkflow, readProjectWorkflow);
+  const kojoWorkflowEnabled = projectWorkflowEnabledFor(workflowRootKey, gameDetected, workflow);
+  useLayoutEffect(() => {
+    setProjectWorkflow(workflowRootKey, gameDetected);
+  }, [workflowRootKey, gameDetected]);
+  const workflowRootKeyRef = useRef(workflowRootKey);
+  workflowRootKeyRef.current = workflowRootKey;
+  const workflowLoadingRef = useRef(false);
   /** 壳层工作台 API（空态动作按钮：快速打开 / 命令面板 / 新建口上文件） */
   const [workbench, setWorkbench] = useState<WorkbenchApi | null>(null);
   /** Ctrl+W 命令读最新活动标签（壳层命令注册一次，闭包外取值） */
@@ -630,8 +655,67 @@ export function ProjectView({
   // 编辑器区壳层命令（P3：关闭标签 / 全部保存——容器语义，零业务知识）。
   // 键位从键位注册表现取（R8）：缺省 + 用户改键覆盖，kbVersion 变化即重建。
   const kbVersion = useKeybindingsVersion();
+  const fileShortcutLabels = useMemo(() => {
+    const label = (id: string): string | null => {
+      const binding = effectiveKeybindingOf(id);
+      return binding === undefined ? null : formatKeybinding(binding);
+    };
+    return { newFile: label(NEW_FILE_COMMAND), openFile: label(OPEN_FILE_COMMAND) };
+  }, [kbVersion]);
+  const enableKojoWorkflow = useCallback(() => {
+    const rootKey = workflowRootKeyRef.current;
+    if (rootKey === null) return;
+    if (workflowLoadingRef.current) {
+      notify({ kind: 'info', message: '正在为当前文件夹装载口上工具，请稍候。' });
+      return;
+    }
+    workflowLoadingRef.current = true;
+    notify({ kind: 'info', message: '正在为当前文件夹装载口上工具…' });
+    void import('../bootstrap')
+      .then(({ ensureProjectPlugins }) => ensureProjectPlugins(kernel))
+      .then(() => {
+        if (workflowRootKeyRef.current !== rootKey) {
+          notify({ kind: 'info', message: '文件夹已切换，本轮没有开启旧文件夹的口上工作流。' });
+          return;
+        }
+        setProjectWorkflow(rootKey, true);
+        notify({
+          kind: 'info',
+          message: '已开启口上工作流；未移动或改写文件，普通 ERB 的编辑和保存方式不变。',
+        });
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        notify({ kind: 'error', message: `口上工作流开启失败，仍保持普通文件夹模式：${message}` });
+      })
+      .finally(() => {
+        workflowLoadingRef.current = false;
+      });
+  }, [kernel, notify]);
+  const disableKojoWorkflow = useCallback(() => {
+    const rootKey = workflowRootKeyRef.current;
+    if (rootKey === null) return;
+    setProjectWorkflow(rootKey, false);
+    notify({ kind: 'info', message: '已关闭当前文件夹的口上高级工具；普通 ERB 编辑与保存不受影响。' });
+  }, [notify]);
   const extraCommands = useMemo<readonly ShellCommandSpec[]>(
     () => [
+      // 普通文件夹显式升级入口：只在命令面板出现，不抢默认焦点，也不设默认快捷键。
+      ...(project === null && workflowRootKey !== null
+        ? kojoWorkflowEnabled
+          ? [{
+              id: 'workbench.disableKojoWorkflow',
+              title: '关闭口上工作流',
+              category: '工作台',
+              run: disableKojoWorkflow,
+            }]
+          : [{
+              id: 'workbench.enableKojoWorkflow',
+              title: '开启口上工作流',
+              category: '工作台',
+              run: enableKojoWorkflow,
+            }]
+        : []),
       {
         id: 'workbench.closeActiveTab',
         title: '关闭当前标签',
@@ -910,7 +994,7 @@ export function ProjectView({
     // kbVersion 是真实依赖：改键覆盖 → 版本号自增 → 命令表带新键位重建。
     // groups 也是：三条 MM-9 命令（splitEditorDown / setGroupsColumn / setGroupsRow）
     // 的 run 闭包读它判组数，依赖漏了就是过期读数。
-    [onRequestCloseTab, onSaveAll, onSaveAs, onSplitEditor, onSplitEditorDown, onSetGroupsOrientation, onFocusGroupOrdinal, onCycleActiveGroup, onResizeActiveGroup, onCloseGroup, onNavBack, onNavForward, onReopenClosedTab, groups, kernel, notify, kbVersion, extraShellCommands],
+    [onRequestCloseTab, onSaveAll, onSaveAs, onSplitEditor, onSplitEditorDown, onSetGroupsOrientation, onFocusGroupOrdinal, onCycleActiveGroup, onResizeActiveGroup, onCloseGroup, onNavBack, onNavForward, onReopenClosedTab, groups, kernel, notify, kbVersion, extraShellCommands, project, workflowRootKey, kojoWorkflowEnabled, enableKojoWorkflow, disableKojoWorkflow],
   );
 
   // 内建文件树的**稳定组件身份**（用户反馈修复：打开文件会重建内联箭头组件 →
@@ -1268,15 +1352,16 @@ export function ProjectView({
     () => [
       {
         id: 'kojo.files',
-        title: '口上文件',
+        title: '文件',
         icon: 'files',
         order: 30,
         group: 'explorer',
         location: 'sidebar',
-        component: fileTreeComponent,
-      },
+        // 欢迎期保留默认视图席位，但不挂载旧工作区树；开目录后原位接回真实文件树。
+        component: sessionRoot === null ? EmptyFilesPanel : fileTreeComponent,
+      } satisfies UIPanelContribution,
       {
-        // order 40 > 口上文件(30)：活动栏里排在文件树下一位（VSCode 同序），
+        // order 40 > 文件(30)：活动栏里排在文件树下一位（VSCode 同序），
         // 且**不改默认激活落点**——默认激活取 order 最小的、未声明 defaultActive:false 的视图，
         // 文件树仍旧是先落点。这里刻意**不写** defaultActive:false：那个字段还会把视图
         // 判成"低频"并挪到活动栏下半区（与设置齿轮同排），搜索是有快捷键的主力面，不该在那儿。
@@ -1310,7 +1395,8 @@ export function ProjectView({
       },
       ...(kojo2PreviewView === null ? [] : [kojo2PreviewView]),
     ],
-    [fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView],
+    // 切根时布尔值可能仍是 false；整份快照变化也要让壳层按新根重跑面板闸。
+    [fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView, kojoWorkflowEnabled, workflow, sessionRoot],
   );
 
   /**
@@ -1594,14 +1680,14 @@ export function ProjectView({
           <p>没有打开的文件</p>
           <div className="empty-actions">
             <button className="primary small" onClick={() => workbench?.runCommand(NEW_FILE_COMMAND)}>
-              新建文件 <span className="hint">Ctrl+N</span>
+              新建文件 {fileShortcutLabels.newFile ? <span className="hint">{fileShortcutLabels.newFile}</span> : null}
             </button>
             {workbench?.hasCommand(OPEN_FILE_COMMAND) ? (
               <button className="ghost small" onClick={() => workbench.runCommand(OPEN_FILE_COMMAND)}>
-                打开文件… <span className="hint">Ctrl+O</span>
+                打开文件… {fileShortcutLabels.openFile ? <span className="hint">{fileShortcutLabels.openFile}</span> : null}
               </button>
             ) : null}
-            {workbench?.hasCommand(WellKnownCommands.NewKojoFile) ? (
+            {kojoWorkflowEnabled && workbench?.hasCommand(WellKnownCommands.NewKojoFile) ? (
               <button
                 className="ghost small"
                 onClick={() => workbench.runCommand(WellKnownCommands.NewKojoFile)}
@@ -1614,12 +1700,13 @@ export function ProjectView({
             </button>
           </div>
           <p className="dim">
-            项目已索引 {fileCount} 个 ERB 文件、{fnCount} 个函数定义（口上域全量）
+            普通 ERB 文件按当前写权限编辑、保存。{index ? ` 已索引 ${fileCount} 个 ERB 文件、${fnCount} 个函数定义。` : ''}
+            {project === null ? ' 如需口上高级工具，可在命令面板搜索“口上工作流”。' : ''}
           </p>
         </div>
       );
     },
-    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, onSaveUntitled, callbacksFor, workbench, fileCount, fnCount],
+    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, onSaveUntitled, callbacksFor, workbench, fileCount, fnCount, project, kojoWorkflowEnabled, fileShortcutLabels],
   );
 
   return (
@@ -1634,6 +1721,7 @@ export function ProjectView({
       onSwitchEol={switchEolInActiveGroup}
       stats={{ fileCount, fnCount, indexing, indexError }}
       commandCtx={{ project, ...(activeFile ? { activeFile } : {}) }}
+      sessionRoot={sessionRoot}
       onCloseProject={onClose}
       onReloadProject={onReload}
       recentProjects={recentProjects}

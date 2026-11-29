@@ -192,6 +192,8 @@ import { revealFailureText, revealInExplorer } from './reveal-explorer';
 import { modalDepth, closeTopModal } from './modal-stack';
 import { useNotify } from './NotificationCenter';
 import {
+  advanceKeySequence,
+  buildKeySequenceTree,
   isComposingEvent,
   isEditableKeyTarget,
   nextRovingIndex,
@@ -208,6 +210,12 @@ import {
   commandEnabled,
   type ShellCommandSpec,
 } from './commands';
+import {
+  filterProjectWorkflowCommands,
+  projectWorkflowEnabledFor,
+  readProjectWorkflow,
+  subscribeProjectWorkflow,
+} from './project-workflow';
 // 内核动作清单（1026 编辑器内核批）：Monaco 内建动作的宿主命令入口，纯数据
 import { MONACO_COMMAND_SPECS } from './monaco-command-specs';
 import {
@@ -219,6 +227,7 @@ import {
 } from './Palette';
 import type { ActiveFileSymbolSource } from './palette-search';
 import { effectiveKeybindingOf, useKeybindingsVersion } from './keybindings';
+import { NEW_FILE_COMMAND } from './untitled-document';
 // 文档内书签（1026 编辑器体感 C 批）：判据与存取全在 ./bookmarks（纯逻辑），这里是命令层
 import { clearFileBookmarks, nextBookmark, prevBookmark, toggleBookmark } from './bookmarks';
 import {
@@ -540,6 +549,70 @@ function applyModelLanguage(
       if (onError) onError(`语言模式切换未完成：${errorText(error)}`);
       else console.warn('[statusbar] 语言模式切换失败：', error);
     });
+}
+
+/** 会话上下文只读真实项目/根事实；activeFile 不能证明「单文件会话」，故不参与判定。 */
+export function WorkspaceContextLabels({
+  project,
+  sessionRoot = null,
+}: {
+  project: { readonly rootDir?: string | null } | null;
+  sessionRoot?: string | null;
+  activeFile?: string | null;
+}): ReactElement {
+  const root = sessionRoot ?? project?.rootDir ?? null;
+  if (root === null) return <></>;
+  return (
+    <>
+      <span className="sb-editor sb-context" data-status-cell="" title="当前工作区类型">
+        {project === null ? '普通文件夹' : '游戏项目'}
+      </span>
+      <span className="sb-editor sb-context" data-status-cell="" title="当前以目录作为工作区">
+        文件夹会话
+      </span>
+    </>
+  );
+}
+
+/** 索引格在无游戏上下文时如实留白，不把初始 0 伪装成一份已完成的索引。 */
+export function IndexStatusCell({
+  hasGameContext,
+  stats,
+  indexPct,
+  indexFillStyle,
+}: {
+  hasGameContext: boolean;
+  stats: { fileCount: number; fnCount: number; indexing: boolean; indexError: string | null };
+  indexPct: number | null;
+  indexFillStyle: CSSProperties;
+}): ReactElement {
+  if (!hasGameContext) {
+    return <span className="sb-idx idle" data-status-cell="">无游戏上下文</span>;
+  }
+  return (
+    <span
+      className={`sb-idx ${stats.indexError ? 'err' : stats.indexing ? indexPct !== null ? 'in pct' : 'in' : 'ok'}`}
+      data-status-cell=""
+      {...(stats.indexError
+        ? { title: `索引失败：${stats.indexError}` }
+        : stats.indexing
+          ? { title: indexPct === null ? '索引构建中…' : `索引构建中 ${indexPct}%` }
+          : { title: '索引就绪' })}
+    >
+      <span className="idx-rail" aria-hidden="true">
+        <span className="idx-fill" style={indexFillStyle} />
+      </span>
+      <span className="idx-text">
+        {stats.indexError ? (
+          '索引失败'
+        ) : stats.indexing ? (
+          indexPct === null ? '索引构建中…' : `索引构建中 ${indexPct}%`
+        ) : (
+          <>{stats.fileCount} 文件 · {stats.fnCount} 函数</>
+        )}
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -1052,6 +1125,8 @@ interface Props {
   stats: { fileCount: number; fnCount: number; indexing: boolean; indexError: string | null };
   /** 命令执行上下文（ui.toolbar / 命令面板消费） */
   commandCtx: EditorCommandContext;
+  /** 当前真实会话根（普通文件夹 / 游戏项目共用）；无可靠根时不猜会话类型。 */
+  sessionRoot?: string | null;
   /** 关闭项目入口（工具栏右区；欢迎页回退） */
   onCloseProject?: () => void;
   /** 重载项目入口（工具栏左区，项目标签旁） */
@@ -1200,6 +1275,7 @@ export function ShellLayout(props: Props): ReactElement {
     onSwitchEol,
     stats,
     commandCtx,
+    sessionRoot,
     onCloseProject,
     onReloadProject,
     recentProjects,
@@ -1254,12 +1330,12 @@ export function ShellLayout(props: Props): ReactElement {
     // 可选面板闸（用户反馈 5）：「口上 XML」这类缺省收起的先滤掉，用户在设置页打开才进来
     return filterSealedPanels(filterHiddenPanels(scoped, optionalPanelsVisible), sealed);
   }, [kernel, builtinViews, sealed, activeAdapterId, optionalPanelsVisible]);
-  const toolbarItems = useMemo(() => kernel.slots.query('ui.toolbar'), [kernel]);
-  const statusbarItems = useMemo(() => kernel.slots.query('ui.statusbar'), [kernel]);
+  const toolbarItems = useMemo(() => kernel.slots.query('ui.toolbar'), [kernel, builtinViews]);
+  const statusbarItems = useMemo(() => kernel.slots.query('ui.statusbar'), [kernel, builtinViews]);
   /** 状态栏编码格的落地端口（S2 显式编码读写的真身装配；动作在点击时才拉 monaco 模型池） */
   const statusEncodingActions = useMemo(() => createEncodingMenuPort(kernel), [kernel]);
-  const slotCommands = useMemo(() => kernel.slots.query('editor.command'), [kernel]);
-  const overlayItems = useMemo(() => kernel.slots.query('ui.overlay'), [kernel]);
+  const slotCommands = useMemo(() => kernel.slots.query('editor.command'), [kernel, builtinViews]);
+  const overlayItems = useMemo(() => kernel.slots.query('ui.overlay'), [kernel, builtinViews]);
 
   const [layout, dispatch] = useReducer(reducer, undefined as unknown as LayoutState, () =>
     reconcileLayout(loadLayout(), organizePanels(allPanels, {})),
@@ -1732,7 +1808,9 @@ export function ShellLayout(props: Props): ReactElement {
   // 页脚按钮发的正是这枚事件，绕过去就等于"按钮关硬切、Esc 关有退场"。
   useEffect(() => {
     const unOpen = kernel.bus.on('ui.overlay.open', (ev) => {
-      setActiveOverlay({ id: ev.id, ...(ev.payload !== undefined ? { payload: ev.payload } : {}) });
+      const next = { id: ev.id, ...(ev.payload !== undefined ? { payload: ev.payload } : {}) };
+      overlayRef.current = next;
+      setActiveOverlay(next);
     });
     const unClose = kernel.bus.on('ui.overlay.close', (ev) => {
       dismissOverlay(ev.id);
@@ -1882,9 +1960,8 @@ export function ShellLayout(props: Props): ReactElement {
       { id: 'layout.toggleSidebar', title: '切换主侧栏', keybinding: effectiveKeybindingOf('layout.toggleSidebar'), run: () => dispatch({ type: 'toggle', container: 'sidebar' }) },
       { id: 'layout.toggleBottom', title: '切换底部区', keybinding: effectiveKeybindingOf('layout.toggleBottom'), run: () => dispatch({ type: 'toggle', container: 'bottom' }) },
       { id: 'layout.toggleAux', title: '切换副侧栏', keybinding: effectiveKeybindingOf('layout.toggleAux'), run: () => dispatch({ type: 'toggle', container: 'aux' }) },
-      // Ctrl+K Z 和弦是全局键盘处理器的特例分支（注册表单键表达不了），键位在
-      // 键位注册表里登记为不可改；此处不带 keybinding，避免全局处理器重复消费。
-      { id: 'layout.toggleZen', title: '切换写作模式', run: () => dispatch({ type: 'toggleZen' }) },
+      // Ctrl+K Z 与打开项目文件夹共用注册表多和弦分发；此处带有效键位，面板提示同源。
+      { id: 'layout.toggleZen', title: '切换写作模式', keybinding: effectiveKeybindingOf('layout.toggleZen'), run: () => dispatch({ type: 'toggleZen' }) },
       // 全屏（用户反馈第 2 条）：F11 已由全局键盘分支处理，此处**不带 keybinding**，
       // 免得和可改键系统重复触发；命令面板里仍可搜到并执行。
       { id: 'layout.toggleFullscreen', title: '切换全屏', category: '工作台', run: () => { void toggleFullscreen(); } },
@@ -1970,6 +2047,7 @@ export function ShellLayout(props: Props): ReactElement {
             id: 'workbench.openProjectFolder',
             title: '打开项目文件夹…',
             category: '项目',
+            keybinding: effectiveKeybindingOf('workbench.openProjectFolder'),
             run: () => onOpenProjectFolder(),
           }]
         : []),
@@ -2076,10 +2154,23 @@ export function ShellLayout(props: Props): ReactElement {
       }),
     [kbVersion, runMonacoBuiltinAction],
   );
+  const workflow = useSyncExternalStore(subscribeProjectWorkflow, readProjectWorkflow, readProjectWorkflow);
+  const workflowRootKey = commandCtx.project?.rootDir ?? sessionRoot ?? null;
+  const workflowEnabled = projectWorkflowEnabledFor(workflowRootKey, commandCtx.project !== null, workflow);
   const registry = useMemo(
-    () => buildCommandRegistry(shellCommands, slotCommands, editorActionCommands),
-    [shellCommands, slotCommands, editorActionCommands],
+    () => filterProjectWorkflowCommands(
+      buildCommandRegistry(shellCommands, slotCommands, editorActionCommands),
+      workflowEnabled,
+    ),
+    [shellCommands, slotCommands, editorActionCommands, workflowEnabled],
   );
+  const visibleToolbarItems = useMemo(() => {
+    const commandIds = new Set(registry.map((cmd) => cmd.id));
+    return [
+      { id: 'workbench-new-file-btn', title: '新建文件', icon: 'add', command: NEW_FILE_COMMAND },
+      ...toolbarItems.filter((item) => commandIds.has(item.command)),
+    ];
+  }, [registry, toolbarItems]);
   // 最新注册表 / 上下文 ref（全局键盘处理器闭包外读取）
   const registryRef = useRef(registry);
   registryRef.current = registry;
@@ -2088,8 +2179,13 @@ export function ShellLayout(props: Props): ReactElement {
   const keybindingIndex = useMemo(() => buildKeybindingIndex(registry), [registry]);
   const keybindingIndexRef = useRef(keybindingIndex);
   keybindingIndexRef.current = keybindingIndex;
+  const keySequenceTree = useMemo(() => buildKeySequenceTree(registry), [registry]);
+  const keySequenceTreeRef = useRef(keySequenceTree);
+  keySequenceTreeRef.current = keySequenceTree;
   const commandCtxRef = useRef(commandCtx);
   commandCtxRef.current = commandCtx;
+  const sessionRootRef = useRef<string | null>(sessionRoot ?? null);
+  sessionRootRef.current = sessionRoot ?? null;
   // LAU-D1b：工作区覆盖（`workspace.json` 的 `meta.dialect`）在开项目后现读一次。
   // 关联口径与读写都在 `dialect-binding.ts`（工作区项目目录 = 当前工程根）；
   // 没有对应项目 / 服务不可用 ⇒ 清覆盖，状态栏回到识别链结论（不猜默认方言）。
@@ -2159,6 +2255,7 @@ export function ShellLayout(props: Props): ReactElement {
           if (!entry) throw new Error(`命令不存在：${id}（先 __kojoDebug.commands.list() 看可用命令）`);
           await entry.run(commandCtxRef.current);
         },
+        sessionRoot: () => sessionRootRef.current,
       });
     });
   }, []);
@@ -2345,9 +2442,9 @@ export function ShellLayout(props: Props): ReactElement {
   const composingRef = useRef(false);
 
 
-  // 全局快捷键（统一注册表驱动；Ctrl+K Z 和弦特例；Esc 优先级见 shell-keys 的 ESC_PRIORITY）
+  // 全局快捷键（统一注册表驱动；多和弦走 shell-keys 序列树；Esc 优先级见 ESC_PRIORITY）
   useEffect(() => {
-    let chordAt = 0;
+    let pending: ReturnType<typeof advanceKeySequence>['pending'] = null;
     // 合成期一律不消费：撤销拼音候选的那次 Esc 属于输入法，不属于编辑器（判据在 shell-keys）
     const onCompositionStart = (): void => {
       composingRef.current = true;
@@ -2359,6 +2456,7 @@ export function ShellLayout(props: Props): ReactElement {
     // 会把「合成期不消费快捷键」变成「永久不消费快捷键」，那比原缺陷更坏。
     const onWindowBlur = (): void => {
       composingRef.current = false;
+      pending = null;
     };
     const onKey = (e: KeyboardEvent): void => {
       // 三层早退（顺序即优先级，判定单源在 shell-keys 的 GLOBAL_KEY_GATE_PRIORITY）：
@@ -2376,6 +2474,7 @@ export function ShellLayout(props: Props): ReactElement {
       };
       const gate = resolveGlobalKeyGate(keyEvidence);
       if (gate !== null) {
+        pending = null;
         reportKeyYield({
           gate,
           event: e,
@@ -2386,18 +2485,20 @@ export function ShellLayout(props: Props): ReactElement {
         return;
       }
       const k = e.key.toLowerCase();
-      // Ctrl+K Z 和弦：先记 Ctrl+K，1.5s 内按 Z 触发（两键序列，注册表单键表达不了）
-      if (chordAt > 0) {
-        const fresh = Date.now() - chordAt < 1500;
-        chordAt = 0;
-        if (fresh && k === 'z' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-          e.preventDefault();
-          dispatch({ type: 'toggleZen' });
-          return;
-        }
+      const sequence = advanceKeySequence(keySequenceTreeRef.current, pending, e, Date.now());
+      pending = sequence.pending;
+      if (sequence.consumed) {
+        doubleShiftPendingRef.current = [];
+        return;
       }
-      if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && k === 'k') {
-        chordAt = Date.now();
+      if (sequence.command !== null) {
+        const cmd = sequence.command;
+        if (!shouldRunGlobalCommand({
+          ...keyEvidence,
+          enabled: commandEnabled(cmd, commandCtxRef.current),
+        })) return;
+        e.preventDefault();
+        void cmd.run(commandCtxRef.current);
         return;
       }
       // 双击 Shift ⇒ 全局搜索（2026-10-28 体验对等批；IDEA 同款）。形态照上面 Ctrl+K 和弦的先例：
@@ -3389,7 +3490,7 @@ export function ShellLayout(props: Props): ReactElement {
             <Icon name="refresh" size={15} />
           </button>
         ) : null}
-        {toolbarItems.map((t) => {
+        {visibleToolbarItems.map((t) => {
           const cmd = registry.find((c) => c.id === t.command);
           let enabled = false;
           if (cmd) {
@@ -3536,6 +3637,11 @@ export function ShellLayout(props: Props): ReactElement {
             <LockIcon /> 只读
           </button>
         )}
+        <WorkspaceContextLabels
+          project={commandCtx.project}
+          sessionRoot={sessionRoot}
+          activeFile={activeFile}
+        />
         {/* 次组（项目级约定计数）的展开/收起：紧贴它管的那一串，读作「▸ 项目 …」 */}
         {hasSecondaryCounts ? (
           <button
@@ -3566,26 +3672,12 @@ export function ShellLayout(props: Props): ReactElement {
           // （dim、不叠边框）——只加形状，不抢严重度色：口径与旁边约定/问题计数的
           // "常态不喊狼"一致（那是刻意的降级，见 2026-10-20 复核注释），故失败也只把轨染红，
           // 常驻文案照旧四个字 + 悬停看原因。
-          <span
-            className={`sb-idx ${stats.indexError ? 'err' : stats.indexing ? indexPct !== null ? 'in pct' : 'in' : 'ok'}`}
-            data-status-cell=""
-            {...(stats.indexError ? { title: `索引失败：${stats.indexError}` } : {})}
-          >
-            <span className="idx-rail" aria-hidden="true">
-              <span className="idx-fill" style={indexFillStyle} />
-            </span>
-            <span className="idx-text">
-              {stats.indexError ? (
-                '索引失败'
-              ) : stats.indexing ? (
-                indexPct === null ? '索引构建中…' : `索引构建中 ${indexPct}%`
-              ) : (
-                <>
-                  {stats.fileCount} 文件 · {stats.fnCount} 函数
-                </>
-              )}
-            </span>
-          </span>
+          <IndexStatusCell
+            hasGameContext={commandCtx.project !== null}
+            stats={stats}
+            indexPct={indexPct}
+            indexFillStyle={indexFillStyle}
+          />
         )}
       </div>
       <div className="sb-right">

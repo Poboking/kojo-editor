@@ -32,9 +32,10 @@
  *
  * 模块布局（2026-10-17 拆分批；本文件只剩**装配注册**与**守卫钉住的诊断列表**）：
  *   `decorations.ts` 波浪线翻译核 + 任务 kind · `verdict-panel.ts` 判定面板组件 ·
- *   `new-file-wiring.ts` 新建流程的总线挂卸 · `new-file-flow.ts` 落盘编排 ·
- *   `new-file-wizard.ts` 向导组件 · `save-handler.ts` 保存链路 · `panel-logic.ts` 判定归类 ·
- *   `kojo-quickfix.ts` 快速修复判据（`.kojo` 后缀与写允许域两道闸按该文件头注留在本文件）。
+ *   `save-handler.ts` 保存链路 · `panel-logic.ts` 判定归类 · `kojo-quickfix.ts` 快速修复判据
+ *   （`.kojo` 后缀与写允许域两道闸按该文件头注留在本文件）。
+ *   kojo2 兼容的「新建口上文件」独立在 `new-file-plugin.ts` 子路径；其落盘编排 /
+ *   总线挂卸 / 向导组件分别在 `new-file-flow.ts` / `new-file-wiring.ts` / `new-file-wizard.ts`。
  *   「显示更多」哨兵与诊断列表（`MoreRow` / `VerdictDiagList` / `sevLabel`）留在本文件：
  *   app 侧静态守卫 `packages/app/tests/diagnostic-copy.test.ts` 钉的就是这段源码文本。
  */
@@ -47,15 +48,11 @@ import type {
   OpJournal,
   Plugin,
   PluginContextMenuAnchor,
-  ProjectService,
-  SlotRegistry,
   SugarDiagnostic,
   SugarTranspileService,
-  WorkspaceService,
 } from '@kojo/plugin-api';
 import {
   KernelServices,
-  WellKnownCommands,
   WellKnownServices,
   diagnosticDisplay,
 } from '@kojo/plugin-api';
@@ -69,8 +66,6 @@ import {
   type VerdictRow,
 } from './panel-logic';
 import { SUGAR_DECORATIONS_TASK, createSugarDecorations } from './decorations';
-import { NEW_KOJO_OVERLAY_ID, createNewKojoWizard } from './new-file-wizard';
-import { wireNewKojoFileFlow } from './new-file-wiring';
 import { performSugarSave } from './save-handler';
 import { buildSugarQuickFixes } from './kojo-quickfix';
 import { createVerdictPanel } from './verdict-panel';
@@ -173,20 +168,10 @@ export function createUiSugarEditorPlugin(): Plugin {
     id: 'ui-sugar-editor',
     version: '0.3.0',
     // 硬依赖：装饰与判定的语义都是"呈现 sugar.transpile 的结果"；缺席则本插件无意义
-    // （workspaces 自 2026-10-13 反馈 3 起是新建向导的落点来源——内核常驻服务，恒在）
-    requires: [
-      WellKnownServices.SugarTranspile,
-      KernelServices.IO,
-      KernelServices.Project,
-      KernelServices.Slots,
-      KernelServices.Workspaces,
-    ],
+    requires: [WellKnownServices.SugarTranspile, KernelServices.IO],
     activate(ctx) {
       const sugar = ctx.inject<SugarTranspileService>(WellKnownServices.SugarTranspile);
       const io = ctx.inject<FileIO>(KernelServices.IO);
-      const project = ctx.inject<ProjectService>(KernelServices.Project);
-      const slots = ctx.inject<SlotRegistry>(KernelServices.Slots);
-      const workspaces = ctx.inject<WorkspaceService>(KernelServices.Workspaces);
       // 批操作 journal（2026-10-16 undo 批，additive 可选）：`.kojo` 保存的两文件批
       // 进操作历史；缺席 = save-handler 自有快照兜底，行为仍是"半批回滚"
       const journal = ctx.tryInject<OpJournal>(KernelServices.Ops);
@@ -280,21 +265,6 @@ export function createUiSugarEditorPlugin(): Plugin {
         component: VerdictPanel,
       });
 
-      /* -------------- 贡献 4：新建口上文件命令（P2；定稿 §6.1） -------------- */
-
-      // 动作真源在命令；工具栏只引用 id（定稿 §三宿主编排规则）。
-      // when：有打开项目才可用（无项目时向导也无落点）。
-      ctx.slots.register('editor.command', {
-        id: WellKnownCommands.NewKojoFile,
-        title: '新建口上文件',
-        category: '文件',
-        // Ctrl+N 永久归通用新建文件；口上向导只保留显式命令 / 工具栏入口。
-        when: (c) => c.project !== null,
-        run: () => {
-          ctx.bus.emit('ui.overlay.open', { id: NEW_KOJO_OVERLAY_ID, source: 'ui-sugar-editor' });
-        },
-      });
-
       // 「浮动 .kojo 校验面板」（R8 命令面板补齐批，additive）：糖判定是编辑 .kojo 时的
       // 高频面，命令面板给它一个入口——发既有 `ui.panel.float` 意图、宿主落地为浮窗
       // （非模态，与 overlay 同款模式）。判定知识全在 VerdictPanel，命令只负责"叫它出来"。
@@ -307,35 +277,6 @@ export function createUiSugarEditorPlugin(): Plugin {
         },
       });
 
-      ctx.slots.register('ui.toolbar', {
-        id: 'sugar-new-kojo-btn',
-        title: '新建口上文件',
-        icon: 'add',
-        order: 10,
-        command: WellKnownCommands.NewKojoFile,
-        when: (c) => c.project !== null,
-      });
-
-      /* -------------- 贡献 5：新建向导 overlay（P2；反馈 3 改落点） -------------- */
-
-      // 向导知识来源：角色经 kernel.project，命名/分野经 game.adapter 槽的分野
-      // 模板表（fail-closed：模板缺省则向导显式不可用，不猜命名）。
-      // 落盘编排（工作区落点 / 另存 / 交给新建项目向导）住在 `new-file-flow.ts`。
-      // 总线接线（reveal 意图 / 跨插件请人开门 / 建完项目兑现 + 卸载退净）住在
-      // `new-file-wiring.ts`；本文件只留三张注册表。
-      const { flow, revealPath } = wireNewKojoFileFlow({ ctx, io, workspaces });
-
-      ctx.slots.register('ui.overlay', {
-        id: NEW_KOJO_OVERLAY_ID,
-        order: 10,
-        component: createNewKojoWizard({
-          project,
-          slots,
-          flow,
-          close: () => ctx.bus.emit('ui.overlay.close', { id: NEW_KOJO_OVERLAY_ID, source: 'ui-sugar-editor' }),
-          reveal: revealPath,
-        }),
-      });
     },
   };
 }

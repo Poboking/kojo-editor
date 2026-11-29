@@ -6,6 +6,7 @@ import {
   DRAG_DROP_EVENT_NAME,
   NOT_READY_MESSAGE,
   ONE_DIRECTORY_REASON,
+  ONE_WELCOME_FILE_REASON,
   OPENABLE_EXT,
   UNREADABLE_REASON,
   UNKNOWN_FILE_REASON,
@@ -155,6 +156,17 @@ describe('splitByStat：stat 三态拆分', () => {
     expect(split.unreadable).toEqual(['C:\\c']);
   });
 
+  it('单条 stat 抛错不阻断其余文件，异常项归入 unreadable', async () => {
+    const f = fakeIo();
+    f.io.stat.mockImplementation(async (p: string) => {
+      if (p === 'broken.erb') throw new Error('denied');
+      return { size: 1, mtimeMs: 0, isDirectory: false };
+    });
+    expect(await splitByStat(['broken.erb', 'ok.erb'], f.io)).toEqual({
+      directories: [], files: ['ok.erb'], unreadable: ['broken.erb'],
+    });
+  });
+
   it('空输入 → 三组全空（不抛）', async () => {
     const f = fakeIo();
     expect(await splitByStat([], f.io)).toEqual({ directories: [], files: [], unreadable: [] });
@@ -188,6 +200,17 @@ describe('routeDroppedPaths：文件夹即项目入口', () => {
   }
 
   const noticesOf = (calls: readonly string[]): string[] => calls.filter((c) => c.startsWith('notify:'));
+
+  it('欢迎页多文件：只开第一枚，其余聚成一条通知，不连续换父目录', async () => {
+    const f = fakeIo();
+    await routeDroppedPaths(routingOf(f, { paths: ['a.erb', 'D:/b.erb', 'x.exe'] }));
+    expect(f.calls.filter((c) => c.startsWith('openFileInFolder:'))).toEqual(['openFileInFolder:a.erb']);
+    const notices = noticesOf(f.calls);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('b.erb');
+    expect(notices[0]).toContain(ONE_WELCOME_FILE_REASON);
+    expect(notices[0]).toContain('x.exe');
+  });
 
   it('欢迎页拖一个文件夹 = 直接开项目，零打扰', async () => {
     const f = fakeIo({ dirs: ['D:\\我的游戏'] });

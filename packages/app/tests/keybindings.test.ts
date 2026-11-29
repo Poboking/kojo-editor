@@ -30,6 +30,8 @@ import { formatKeybinding, parseKeybinding, type CommandEntry } from '../src/ui/
  */
 
 describe('KEYBINDING_SPECS 完整性', () => {
+  afterEach(() => setKeybindingOverride('workbench.openProjectFolder', null));
+
   it('id 唯一（同 id 会让键位表出现两行说不清的真相）', () => {
     const ids = KEYBINDING_SPECS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -53,12 +55,22 @@ describe('KEYBINDING_SPECS 完整性', () => {
     const zen = keybindingSpecOf('layout.toggleZen');
     expect(zen?.rebindable).toBe(false);
   });
+
+  it('打开项目文件夹缺省 Ctrl+K Ctrl+O，且支持改键与解绑', () => {
+    expect(defaultKeybindingOf('workbench.openProjectFolder')).toBe('ctrl+k ctrl+o');
+    expect(keybindingSpecOf('workbench.openProjectFolder')?.rebindable).toBe(true);
+    setKeybindingOverride('workbench.openProjectFolder', 'ctrl+k ctrl+p');
+    expect(effectiveKeybindingOf('workbench.openProjectFolder')).toBe('ctrl+k ctrl+p');
+    setKeybindingOverride('workbench.openProjectFolder', '');
+    expect(effectiveKeybindingOf('workbench.openProjectFolder')).toBeUndefined();
+  });
 });
 
 describe('覆盖表（改键）', () => {
   afterEach(() => {
     setKeybindingOverride('workbench.problems', null);
     setKeybindingOverride('layout.toggleZen', null);
+    setKeybindingOverride('workbench.openProjectFolder', null);
   });
 
   it('设置生效 → 生效键位随覆盖走，复原回缺省', () => {

@@ -42,12 +42,13 @@ import { readPackageAttribution, readSourceAttribution, type AttributionState as
 import { createPackageActions, listKojo2Sources } from '@kojo/kojo-project-kit';
 import { resolveNewItemPath, type NewItemKind } from '@kojo/kojo-project-kit';
 import { workspaceChangeOf } from '@kojo/kojo-project-kit';
-import type { KojoCompiler } from '@kojo/kojo-project-kit';
+import type { KojoCompiler, WizardProjectKind } from '@kojo/kojo-project-kit';
 import {
   ERATW_SCAFFOLD_DEPS,
   NEW_KOJO_PROJECT_OVERLAY_ID,
   createNewKojoProjectWizard,
   listMarketTemplates,
+  readProjectKind,
   readRequestToken,
   type KojoTemplateEntry,
 } from './new-project-wizard';
@@ -434,11 +435,28 @@ export function createEratwAdapterPlugin(): Plugin {
        * - **向导一关就清空** → 被取消的请求不会在下一次无关的创建里兑现。
        */
       let projectRequestToken: string | null = null;
+      let projectRequestKind: WizardProjectKind = 'blank';
+      // Esc/遮罩关窗不会走 deps.close；下一次直接开门必须作废旧请求。
+      let projectRequestPendingOpen = false;
 
       ctx.onDispose(
         ctx.bus.on('workspace.newProjectRequested', (ev) => {
+          if (ev.adapterId !== undefined && ev.adapterId !== 'eratw') return;
           projectRequestToken = readRequestToken(ev);
+          projectRequestKind = readProjectKind(ev);
+          projectRequestPendingOpen = true;
           ctx.bus.emit('ui.overlay.open', { id: NEW_KOJO_PROJECT_OVERLAY_ID, source: 'eratw-adapter' });
+        }),
+      );
+      ctx.onDispose(
+        ctx.bus.on('ui.overlay.open', (ev) => {
+          if (ev.id !== NEW_KOJO_PROJECT_OVERLAY_ID) return;
+          if (projectRequestPendingOpen) {
+            projectRequestPendingOpen = false;
+            return;
+          }
+          projectRequestToken = null;
+          projectRequestKind = 'blank';
         }),
       );
 
@@ -868,10 +886,12 @@ export function createEratwAdapterPlugin(): Plugin {
           project,
           // 作者档案（NPF-1）：记住上次署名 / 版本 / 起手形态，下次新建预填
           storage: ctx.storage,
+          initialKind: () => projectRequestKind,
           close: () => {
             ctx.bus.emit('ui.overlay.close', { id: NEW_KOJO_PROJECT_OVERLAY_ID, source: 'eratw-adapter' });
             // 意图随窗口关闭作废（创建路径在 close 之前已把关联号带进广播）
             projectRequestToken = null;
+            projectRequestKind = 'blank';
           },
           // 模板来源（KM-14）：已装 `template-pack` 投影成下拉条目（懒取市场，市场缺席 ⇒ []）。
           // 取目录 / 列包失败一律按"没有模板包"处理——模板是锦上添花，不挡向导的默认内置骨架。

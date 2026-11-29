@@ -46,7 +46,7 @@ import {
   type ScaffoldFaceCase,
   type ScaffoldFaceSpec,
 } from '@kojo/plugin-api';
-import { kojoLangDocExtension, normalizeKojoLangDoc, type KojoLangDoc } from '@kojo/kojo-project-kit';
+import { kojoLangDocExtension, kojoProjectDirName, type KojoLangDoc } from '@kojo/kojo-project-kit';
 import { createEratwFaceTable } from './face-templates';
 import {
   buildLicenseText,
@@ -80,6 +80,10 @@ export interface KojoScaffoldOptions {
    * 不传这个字段就产出 `.kojo` 的 2.0 起手骨架；老档必须由调用方显式选择。
    */
   langDoc?: KojoLangDoc;
+  /** 默认生成 README；普通新项目显式关闭。 */
+  includeReadme?: boolean;
+  /** 默认生成全部核心面；普通新项目只保留一枚起手文件。 */
+  includeCoreFaces?: boolean;
 }
 
 /** 脚手架产物：包目录名 + 文件集（相对路径 → 文本内容） */
@@ -107,7 +111,7 @@ export const FACE_STUB_EXT = KOJO_LEGACY_SOURCE_EXTENSION;
  * 原生档仍由共享层给正文扩展名。
  */
 export function scaffoldStubExt(langDoc: KojoLangDoc | undefined): string {
-  return kojoLangDocExtension(normalizeKojoLangDoc(langDoc));
+  return kojoLangDocExtension(langDoc ?? 'kojo2');
 }
 
 /**
@@ -260,7 +264,7 @@ export function buildFaceStub(
   opts: KojoScaffoldOptions,
   faceTable: KojoFaceTable,
 ): string {
-  const value = normalizeKojoLangDoc(opts.langDoc);
+  const value = opts.langDoc ?? 'kojo2';
   if (value === 'kojo2') {
     return buildScaffoldKojo2Stub({
       face: spec,
@@ -311,12 +315,16 @@ export function buildReadme(opts: KojoScaffoldOptions): string {
     licenseNote.push('未指定开源协议——默认保留所有权利。');
   }
 
-  const value = normalizeKojoLangDoc(opts.langDoc);
+  const value = opts.langDoc ?? 'kojo2';
   const ext = scaffoldStubExt(value);
   const native = value === 'native';
   const kojo2 = value === 'kojo2';
   const nativeExt = kojoLangDocExtension('native');
   const starterRel = `${CORE_FACES[0]!.stem}${ext}`;
+  const faces = opts.includeCoreFaces === false ? CORE_FACES.slice(0, 1) : CORE_FACES;
+  const templateSummary = (opts.includeCoreFaces === false
+    ? '本包由脚手架生成以下起手文件'
+    : '本包由脚手架生成以下核心面空壳') + (kojo2 ? '：' : '');
 
   return buildScaffoldReadme({
     identity: opts,
@@ -333,7 +341,7 @@ export function buildReadme(opts: KojoScaffoldOptions): string {
     // 的金样已按本批重导（见该文件顶部说明）。
     contentNote: kojo2
       ? [
-          '本包由脚手架生成以下核心面空壳：' +
+          templateSummary +
             `\`${starterRel}\` 带一份可直接继续写的 Kojo 2.0 起手正文（\`# 机\` + 旁白），` +
             '其余文件只有 `//` 注释、不含活函数。',
           `新建时选的是**Kojo 2.0 写法**：起手文件是 \`${ext}\`，按 2.0 现行语法编辑。`,
@@ -342,7 +350,7 @@ export function buildReadme(opts: KojoScaffoldOptions): string {
         ]
       : native
       ? [
-          '本包由脚手架生成以下核心面空壳（文件内只有 `;` 注释，不含活函数）。' +
+          templateSummary + '（文件内只有 `;` 注释，不含活函数）。' +
             `新建时选的是**原生写法**：起手文件就是游戏认得的 \`${ext}\`，只写原生语法，不经转译，` +
             '导出或部署时原样带走。',
           `想改成两种写法混排（糖写法 + 原生逐行直通）就把扩展名换成 \`${FACE_STUB_EXT}\`——` +
@@ -350,19 +358,19 @@ export function buildReadme(opts: KojoScaffoldOptions): string {
           `本包不带糖写法案例（那是 \`${FACE_STUB_EXT}\` 的写法，放进只写原生的文件里只会误导）。`,
         ]
       : [
-          '本包由脚手架生成以下核心面空壳（文件内只有 `;` 注释，不含活函数）。' +
+          templateSummary + '（文件内只有 `;` 注释，不含活函数）。' +
             `扩展名是 \`${FACE_STUB_EXT}\`：kojo1 写法与原始 ERB 写法可以写在同一个文件里，` +
             `导出或部署时会自动转译成游戏认得的 \`${nativeExt}\`，工作区里始终只有 \`${FACE_STUB_EXT}\` 这一份源。`,
           `部分面文件顶部带一份从口上库现成案例转写的注释示例（\`${FACE_STUB_EXT}\` 写法，台词简化为类目占位）。`,
         ],
-    faces: CORE_FACES,
+    faces,
     stubExt: ext,
     deployIntro: kojo2
       ? [`本包是 Kojo 2.0 源文件包；当前「部署到游戏目录」不会转译 2.0 文件：`]
       : native
         ? [`本包的起手文件就是引擎认得的格式，编辑器的「部署到游戏目录」原样放进游戏目录：`]
         : ["编辑器的「部署到游戏目录」会把本包转译后放进游戏目录："],
-    deployPath: `${DEPLOY_KOJO_ROOT}/<角色口上目录>/${scaffoldDirName(opts)}/`,
+    deployPath: `${DEPLOY_KOJO_ROOT}/<角色口上目录>/${kojoProjectDirName(opts)}/`,
     deployNote: kojo2
       ? [
           '（游戏目录默认只读，需先批准写权限；目标已存在时不会覆盖。）',
@@ -412,18 +420,28 @@ export function scaffoldKojoProject(
   opts: KojoScaffoldOptions,
   faceTable: KojoFaceTable = createEratwFaceTable(),
 ): KojoScaffoldResult {
-  return assembleScaffold({
+  const fullFaces = opts.includeCoreFaces === false ? CORE_FACES.slice(0, 1) : CORE_FACES;
+  const result = assembleScaffold({
     identity: opts,
-    faces: CORE_FACES,
+    faces: fullFaces,
     stubExt: scaffoldStubExt(opts.langDoc),
     readme: () => buildReadme(opts),
+    includeReadme: opts.includeReadme,
+    validateIdentity: opts.includeCoreFaces !== false,
     stub: (face) => buildFaceStub(face, opts, faceTable),
     extraFiles: (): Record<string, string> =>
       licenseProducesFile(opts.license) ? { [LICENSE_FILE_NAME]: buildLicense(opts) } : {},
     assertExtra: () => {
+      if (opts.includeCoreFaces === false) {
+        if (!opts.charaName.trim()) throw new Error('角色名不能为空');
+        if (!Number.isInteger(opts.charaNo) || opts.charaNo < 0) {
+          throw new Error(`角色编号非法：${String(opts.charaNo)}`);
+        }
+      }
       if (!Number.isInteger(opts.scriptNo) || opts.scriptNo < SCRIPT_NO_MIN || opts.scriptNo > SCRIPT_NO_MAX) {
         throw new Error(`剧本号必须是 ${SCRIPT_NO_MIN}-${SCRIPT_NO_MAX} 的整数：${String(opts.scriptNo)}`);
       }
     },
   });
+  return { ...result, dirName: kojoProjectDirName(opts) };
 }

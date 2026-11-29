@@ -89,7 +89,7 @@ node tools/debug-cli.mjs stop
 | **新出现的 toast** | 点「打开项目」**之前**先给屏上已有 `.toast` 拍底片；之后与底片取差集，**新的那条**再按关键词过滤 | 应用的拒绝原文常只出现在 toast 里。**不无条件算失败**——打开前就挂着的后台报错不该判死一次正常打开（底片去重就是干这个的）；标 `toast` |
 | 状态通知关键词 | `__kojoDebug.state().notices.items`（**只有 `.notice` 这一族**）与上面那批新 `.toast` **分族**各按关键词判（打开 / 失败 / 不支持 / 不是），普通提示不算 | KW-23 起两族不混：`reason` 之外还带 `family`（`notice` / `toast` / `welcome`），报错文案里用 `toast「…」` / `notice「…」` 原样标出来 |
 | **state 裁决位 `opening`** | `.welcome-open[disabled]` 在场＝应用自己说"这一趟还在开"（`WelcomeView` 的 `canOpen = kernelReady && !opening`） | **KW-36 P2**：`snapshotDocument().phase` 是从 DOM 推的三档（有 `.welcome` 就是 `welcome`），应用那套 `AppPhase` 里的 `opening` 在这一族里**不存在**——慢盘上「还在开」能挂十几秒，旧判据按固定 1.5s settle 把这十几秒读成了「回到欢迎页」＝假红 |
-| **state 裁决位 `projectOpened`** | `__kojoDebug.state().project` 有值（工程根已就位） | 同上：根都到位了就不许判死 |
+| **state 裁决位 `sessionOpened`** | `__kojoDebug.state().sessionRoot` 有值（游戏项目或普通文件夹的会话根已就位） | 同上：根都到位了就不许判死；`project` 仍只表示游戏项目，普通文件夹时为 null |
 | 欢迎页回流 | 点完 `.welcome-open` 超过 **1.5s** 仍 `phase === 'welcome'` 且没有 `.file-tree`，**且上面两枚裁决位都不成立** | 应用把这次打开退回来了；此刻若屏上有 error toast，**即便文案与底片逐字相同**（被去重）也把它原文带出来——那是应用真说的那句话 |
 
 裁决**只以 `state` 为准**：命中"失败"之后、抛错**之前**，同一枚探针**再复拍一次**——复拍说树在场 / 弹窗在场 /

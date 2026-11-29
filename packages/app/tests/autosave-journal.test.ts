@@ -160,6 +160,19 @@ describe('planCrashRecovery（恢复决策纯函数）', () => {
 });
 
 describe('AutosaveJournal（真临时目录）', () => {
+  it('无会话根的 Untitled 快照可恢复，且只在 appData journal 留痕', async () => {
+    const j = engine();
+    const untitled = '__untitled__/1.erb';
+    await j.snapshot(null, [{ path: untitled, text: 'PRINTL 「恢复我」', encoding: 'utf-8', eol: 'lf' }]);
+    await writeHeartbeatAt(Date.now() - HEARTBEAT_STALE_MS - 5);
+    const rec = await engine().readForRecovery();
+    expect(rec?.manifest.root).toBeNull();
+    expect(rec?.records).toEqual([
+      { path: untitled, text: 'PRINTL 「恢复我」', encoding: 'utf-8', eol: 'lf' },
+    ]);
+    expect(rec?.manifest.entries[untitled]?.savedAt).toBeGreaterThan(0);
+  });
+
   it('snapshot 落盘：manifest / heartbeat / 快照内容逐字，readForRecovery 对新鲜心跳不恢复', async () => {
     const j = engine();
     await j.snapshot('C:/proj', [{ path: A, text: '未保存内容', encoding: 'shift_jis', eol: 'crlf' }]);

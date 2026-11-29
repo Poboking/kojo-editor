@@ -159,6 +159,7 @@ describe('PS-10 次序契约（注册早于开项目 / 标记早于预取）', (
       'createUiSugarLiftPlugin',
       'createUiSugarPreviewPlugin',
       'createUiSugarEditorPlugin',
+      'createNewKojoFilePlugin',
       'createKojoMarketPlugin',
       'createUiMarketPlugin',
       // 口上 XML 面板（2026-10-24 eraFL 批）。末位＝追加，不插队：

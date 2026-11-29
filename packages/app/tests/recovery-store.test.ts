@@ -12,6 +12,7 @@ import {
   dropRecoveredContent,
   peekRecoveredContent,
   recoveredPaths,
+  restoreRootlessRecoveryGroups,
   setRecoveredContents,
   takeRecoveredContent,
 } from '../src/ui/recovery-store';
@@ -48,5 +49,33 @@ describe('recovery-store · peek/drop 消费时机', () => {
     expect(takeRecoveredContent('a.erb')?.text).toBe('z');
     expect(peekRecoveredContent('a.erb')).toBeNull();
     expect(takeRecoveredContent('a.erb')).toBeNull();
+  });
+});
+
+describe('recovery-store · 无会话根恢复', () => {
+  beforeEach(() => {
+    clearRecoveredContents();
+  });
+
+  it('只有真实文件也装回标签，不把另存为后的快照当 Untitled 丢掉', () => {
+    const path = 'C:/notes/已导出.ERB';
+    setRecoveredContents([{ path, text: 'draft', encoding: 'utf-8', eol: 'CRLF' }]);
+    const groups = restoreRootlessRecoveryGroups();
+    expect(groups.groups[0]?.tabs).toEqual([path]);
+    expect(groups.groups[0]?.active).toBe(path);
+    expect(peekRecoveredContent(path)?.text).toBe('draft');
+  });
+
+  it('真实文件与 Untitled 混合恢复：两类标签都保留，内容均未被提前消费', () => {
+    const real = 'C:/notes/a.ERB';
+    const untitled = '__untitled__/1.erb';
+    setRecoveredContents([
+      { path: real, text: 'real-draft', encoding: 'utf-8', eol: 'LF' },
+      { path: untitled, text: 'untitled-draft', encoding: 'utf-8', eol: 'CRLF' },
+    ]);
+    const groups = restoreRootlessRecoveryGroups();
+    expect(groups.groups[0]?.tabs).toEqual([real, untitled]);
+    expect(groups.groups[0]?.active).toBe(untitled);
+    expect(recoveredPaths()).toEqual([real, untitled]);
   });
 });

@@ -261,16 +261,47 @@ describe('④ 面板归属与欢迎页回路（同一道闸的屏上形态）', 
     expect(read('ui/ShellLayout.tsx')).toContain('[...builtinViews, ...kernel.slots.query(\'ui.panel\')]');
   });
 
-  it('游戏域面板闸在无项目（activeAdapterId=null）时不过闸 ⇒ 面板闸不是这道卡住的', () => {
+  it('无游戏现场默认隐藏游戏项目入口；显式工作流也不替代游戏上下文', () => {
     const twins = [{ id: 'kojo-projects', pluginId: 'eratw-adapter' }, { id: 'eraakumamaid-kojo-projects', pluginId: 'eraakumamaid-adapter' }];
     const games = gameScopeByPlugin([
       { pluginId: 'eratw-adapter', adapter: { gameId: 'eratw' } },
       { pluginId: 'eraakumamaid-adapter', adapter: { gameId: 'eraakumamaid' } },
     ]);
-    expect(filterGameScopedPanels(twins, games, null).map((p) => p.id)).toEqual([
-      'kojo-projects',
-      'eraakumamaid-kojo-projects',
-    ]);
+    expect(filterGameScopedPanels(twins, games, null).map((p) => p.id)).toEqual([]);
+    expect(filterGameScopedPanels(twins, games, null, true).map((p) => p.id)).toEqual([]);
+  });
+
+  it('独立文件走父目录普通会话；Untitled 与已另存为快照无根时都自动装回工作台', () => {
+    const app = read('ui/App.tsx');
+    const pane = read('ui/EditorPane.tsx');
+    const recovery = read('ui/recovery-store.ts');
+    const welcome = read('ui/WelcomeView.tsx');
+    expect(app).toContain('{ pendingOpenFile: path, folderOnly: true }');
+    expect(app).toContain('openFolderSession({ dir, name: basename(dir) }, { ...opts, keepView: true })');
+    expect(app).toContain('preserveActive: true');
+    expect(app).toContain('if (found.manifest.root) {');
+    expect(app).toContain('setEditorGroups(restoreRootlessRecoveryGroups());');
+    expect(recovery).toContain('for (const path of recoveredPaths()) groups = openInActiveGroup(groups, path);');
+    expect(pane).not.toContain('entry.model.isDisposed() || isUntitledPath(path)');
+    expect(pane).toContain('const recovered = peekRecoveredContent(filePath);');
+    expect(pane).not.toContain('isUntitledPath(filePath) ? null : peekRecoveredContent(filePath)');
+    expect(pane).toContain('setDirty(dirty);\n      onDirtyChangeRef.current?.(filePath, dirty);');
+    expect(welcome).toContain("r.rootDir === '' ? '独立文件' : pathBaseName(r.rootDir)");
+    expect(welcome).toContain('（独立文件，将按所在文件夹打开）');
+    const tree = read('ui/FileTree.tsx');
+    expect(tree).toContain("view === 'kojo' && groups.length > 0");
+  });
+
+  it('通用文件命令与欢迎期兜底都读取有效键位，不硬编码 Ctrl+N/O', () => {
+    const app = read('ui/App.tsx');
+    expect(app).toContain('effectiveStartupKeybindingOf,');
+    expect(app).not.toContain("from './keybindings'");
+    expect(app).toContain('keybinding: effectiveStartupKeybindingOf(NEW_FILE_COMMAND)');
+    expect(app).toContain('keybinding: effectiveStartupKeybindingOf(OPEN_FILE_COMMAND)');
+    expect(app).toContain('const newChord = newBinding === undefined ? null : parseKeybinding(newBinding);');
+    expect(app).toContain('const openChord = openBinding === undefined ? null : parseKeybinding(openBinding);');
+    expect(app).not.toContain("keybinding: 'ctrl+n'");
+    expect(app).not.toContain("keybinding: 'ctrl+o'");
   });
 
   it('启动后一律渲染编辑器工作台；无会话且无标签时正文区才呈现 Start Page', () => {
@@ -280,6 +311,13 @@ describe('④ 面板归属与欢迎页回路（同一道闸的屏上形态）', 
     expect(app).toContain('const showStartPage = sessionRoot === null && !hasOpenDocuments;');
     expect(app).toContain('startPage={showStartPage ? welcomeView : undefined}');
     expect(app).not.toContain("phase === 'project' && kernel && project");
+  });
+
+  it('首启纸条以通用文件/文件夹为入口，不再要求先绑定游戏根', () => {
+    const note = read('ui/DevNoteDialog.tsx');
+    expect(note).toContain('打开文件或任意文件夹即可开始，不必先绑定游戏目录。');
+    expect(note).toContain('打开文件夹\n');
+    expect(note).not.toContain('需要绑定游戏根目录');
   });
 
   it('欢迎页一键重开**直接进作品会话**，不再依赖记录里的 gameRoot（KW4C 段③）', () => {

@@ -34,6 +34,31 @@ const BODY_EXTENSIONS: ReadonlySet<string> = new Set(
   [KOJO_SOURCE_EXTENSION, KOJO_LEGACY_SOURCE_EXTENSION, ...ERB_BODY_EXTENSIONS].map((e) => e.toLowerCase()),
 );
 
+/* ---------------- 集中默认值与安全目录名（P1-3） ---------------- */
+
+/** 作品名缺省时只用于目录 / 预览，不回写成作者元数据。 */
+export const NEW_PROJECT_NAME_FALLBACK = '未命名作品';
+
+/** 模板类产物默认全部关闭；普通新项目只留一枚起手文件。 */
+export const NEW_PROJECT_TEMPLATE_DEFAULTS = {
+  includeReadme: false,
+  includeCoreFaces: false,
+} as const;
+
+export interface NewProjectTemplateOptions {
+  readonly includeReadme?: boolean;
+  readonly includeCoreFaces?: boolean;
+}
+
+const WINDOWS_RESERVED_SEGMENT = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+/** 目录段在契约消毒之上再挡 Windows 保留名；fallback 仅用于展示 / 落点。 */
+export function safeProjectDirSegment(value: string, fallback = ''): string {
+  const safe = sanitizePathSegment(value);
+  if (safe.length === 0 || WINDOWS_RESERVED_SEGMENT.test(safe)) return fallback;
+  return safe;
+}
+
 /* ---------------- 「新建什么」的类型分流 ---------------- */
 
 /** 向导可建的两类项目（插件项目在后续批单独接入，不混进这两类） */
@@ -60,13 +85,13 @@ export function projectKindChoices(hasGameProject: boolean): readonly ProjectKin
     {
       value: 'blank',
       label: '原生 ERB 项目',
-      hint: '创建一个干净、可写的文件夹，只放 README 与空白 ERB 正文；不绑定游戏，也不生成示例口上。',
+      hint: '创建一个干净、可写的文件夹，只放一枚空白正文；不绑定游戏，也不生成示例口上。',
       disabledReason: null,
     },
     {
       value: 'kojo',
       label: '口上工作区（可选）',
-      hint: '只有需要口上作品管理与部署时才选；从当前游戏的角色表生成核心面空壳。',
+      hint: '从当前游戏的角色表选一个目标角色；默认只生成一枚原生正文，核心面与 README 需显式开启。',
       disabledReason: hasGameProject ? null : '需要先打开游戏项目：目标角色表来自它。',
     },
   ];
@@ -114,9 +139,24 @@ export function blankSourceChoices(): readonly BlankSourceChoice[] {
   ];
 }
 
-/** 空白工作区的目录名：`{作品名} v{版本}`（逐段消毒；没有角色段） */
+/** 空白工作区的目录名：`{作品名} v{版本}`；缺省段不留下悬空分隔符。 */
 export function blankProjectDirName(workName: string, version: string): string {
-  return `${sanitizePathSegment(workName)} v${sanitizePathSegment(version)}`;
+  const work = safeProjectDirSegment(workName, NEW_PROJECT_NAME_FALLBACK);
+  const ver = safeProjectDirSegment(version);
+  return ver.length > 0 ? `${work} v${ver}` : work;
+}
+
+/** 口上包目录名与空白工作区共用同一套安全规则（预览 / 内置骨架 / 模板导入同源）。 */
+export function kojoProjectDirName(form: {
+  workName: string;
+  charaName: string;
+  version: string;
+}): string {
+  const work = safeProjectDirSegment(form.workName, NEW_PROJECT_NAME_FALLBACK);
+  const chara = safeProjectDirSegment(form.charaName, NEW_PROJECT_NAME_FALLBACK);
+  const ver = safeProjectDirSegment(form.version);
+  const base = `${work}-${chara}`;
+  return ver.length > 0 ? `${base} v${ver}` : base;
 }
 
 export interface BlankProjectDraft {
@@ -124,34 +164,40 @@ export interface BlankProjectDraft {
   /** 可以留空（空白工作区不强制署名；README 里会说明"未署名"） */
   authorName: string;
   version: string;
-  sourceKind: BlankSourceKind;
+  /** 缺省 = 原生 ERB；旧调用不传也保持可创建。 */
+  sourceKind?: BlankSourceKind;
+  /** README 是显式模板选项，默认关闭。 */
+  includeReadme?: boolean;
 }
 
 /**
  * 空白工作区的起手产物（纯函数，不写盘）。
  *
- * 只有两件东西：一份说清"这是什么、文件放哪、以后怎么接游戏"的中文 README，
- * 以及一枚空白的起手文件。**不生成任何面空壳**——空壳是游戏知识，这里没有游戏。
+ * 默认只有一枚空白起手文件；README 仅在显式开启时追加。
+ * 不生成许可证或核心面，也不把空作者 / 版本伪造成具体值。
  */
 export function buildBlankProject(draft: BlankProjectDraft): ScaffoldFileSet {
   const workName = draft.workName.trim();
   const authorName = draft.authorName.trim();
   const version = draft.version.trim();
   const dirName = blankProjectDirName(workName, version);
-  const sourceKind = draft.sourceKind;
+  const sourceKind = draft.sourceKind ?? 'erb';
   const sourceExt = blankSourceExtension(sourceKind);
   const sourceName = `${sourceKind === 'md' ? '笔记' : '正文'}${sourceExt}`;
-  const authorLine = authorName.length > 0 ? `作者：${authorName}\n` : '作者：（未填写署名）\n';
-  const files: Record<string, string> = {
-    'README.md':
-      `# ${workName}\n\n` +
-      authorLine +
-      `版本：${version}\n\n` +
-      '这是一个**原生 ERB 项目**：它不绑定游戏，也不替你生成示例内容。\n' +
+  const files: Record<string, string> = { [sourceName]: '' };
+  if (draft.includeReadme === true) {
+    const projectIdentity = sourceKind === 'erb'
+      ? '这是一个**原生 ERB 项目**：它不绑定游戏，也不替你生成示例内容。\n'
+      : '这是一个**普通编辑器工作区**：可以从笔记或数据文件开始，不绑定游戏。\n';
+    const readme =
+      `# ${safeProjectDirSegment(workName, NEW_PROJECT_NAME_FALLBACK)}\n\n` +
+      (authorName.length > 0 ? `作者：${authorName}\n` : '作者：（未填写署名）\n') +
+      `版本：${version.length > 0 ? version : '（未填写版本）'}\n\n` +
+      projectIdentity +
       '你可以直接在这里放正文、笔记与数据文件。\n\n' +
-      '- 这个文件夹是**可写**的：编辑器里的修改会直接保存到这里。\n',
-    [sourceName]: '',
-  };
+      '- 这个文件夹是**可写**的：编辑器里的修改会直接保存到这里。\n';
+    return { dirName, files: { 'README.md': readme, [sourceName]: '' } };
+  }
   return { dirName, files };
 }
 
@@ -240,7 +286,12 @@ export async function writeWizardProfile(
 ): Promise<void> {
   if (store === undefined) return;
   try {
-    await store.set(WIZARD_PROFILE_KEY, profile);
+    const out: WizardProfile = {};
+    if (typeof profile.authorName === 'string') out.authorName = profile.authorName;
+    if (typeof profile.version === 'string') out.version = profile.version;
+    if (typeof profile.location === 'string') out.location = profile.location;
+    if (profile.blankSource === 'erb' || profile.blankSource === 'md') out.blankSource = profile.blankSource;
+    await store.set(WIZARD_PROFILE_KEY, out);
   } catch {
     /* 默认值没记住不构成错误 */
   }

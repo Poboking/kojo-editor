@@ -24,6 +24,7 @@ import specsSource from '../src/ui/keybinding-specs.ts?raw';
 import { formatKeybinding } from '../src/ui/commands';
 import { menuItemFromCommand, registerMenuKeybindingLookup } from '../src/ui/context-menu-model';
 import { KEYBINDING_SPECS as SPECS_FROM_SPECS } from '../src/ui/keybinding-specs';
+import { effectiveStartupKeybindingOf } from '../src/ui/commands';
 import {
   KEYBINDING_SPECS,
   effectiveKeybindingOf,
@@ -75,6 +76,18 @@ describe('键位规格表 · 单一真源', () => {
     // 扩展段的缺省键仍生效（书签 Alt+F2 / 状态栏 Alt+Z —— 功能零退化的锚点）
     expect(keybindingSpecOf('bookmarks.toggle')?.keys).toBe('alt+f2');
     expect(keybindingSpecOf('workbench.toggleWordWrap')?.keys).toBe('alt+z');
+  });
+
+  it('启动期文件命令与完整注册表共用覆盖表，改键和解绑即时同源', () => {
+    expect(effectiveStartupKeybindingOf('workbench.newFile')).toBe('ctrl+n');
+    expect(effectiveStartupKeybindingOf('workbench.openFile')).toBe('ctrl+o');
+    expect(setKeybindingOverride('workbench.newFile', 'ctrl+alt+n')).toBe(true);
+    expect(effectiveStartupKeybindingOf('workbench.newFile')).toBe('ctrl+alt+n');
+    expect(effectiveKeybindingOf('workbench.newFile')).toBe('ctrl+alt+n');
+    expect(setKeybindingOverride('workbench.openFile', '')).toBe(true);
+    expect(effectiveStartupKeybindingOf('workbench.openFile')).toBeUndefined();
+    expect(effectiveKeybindingOf('workbench.openFile')).toBeUndefined();
+    resetAllKeybindings();
   });
 
   it('specs 是零 import 的叶子（谁都能安全 import，不牵出 storage / React）', () => {

@@ -16,7 +16,10 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { IndexStatusCell, WorkspaceContextLabels } from '../src/ui/ShellLayout';
 
 const read = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
@@ -30,6 +33,7 @@ const problems = read('../src/ui/ProblemPanel.tsx');
 const projectMenu = read('../src/ui/project-open-menu.ts');
 /** 诊断口径的真源（工包 E 之后：状态栏那颗的标签与 tooltip 都从这里出） */
 const store = read('../src/ui/problem-store.ts');
+const projectView = read('../src/ui/ProjectView.tsx');
 
 /** 取某选择器的**最后一条**规则体（C-1a 整批是文件末尾覆盖块：级联终值由最后出现者定）。
  *  默认读重档 `styles-project.css`；迁进 `shell-band.css` 的那几条显式传 `band`。 */
@@ -38,6 +42,73 @@ function lastRuleBody(selector: string, sheet: string = css): string {
   const all = [...sheet.matchAll(re)];
   return all.at(-1)?.[1] ?? '';
 }
+
+describe('⑥ 状态栏上下文标签与无游戏索引态', () => {
+  const render = (element: React.ReactElement): string => renderToStaticMarkup(element);
+
+  it('游戏项目明确显示项目类型与文件夹会话，不把活动文件猜成单文件会话', () => {
+    const html = render(createElement(WorkspaceContextLabels, {
+      project: { rootDir: 'D:/Game' },
+      sessionRoot: null,
+      activeFile: 'D:/Game/a.erb',
+    }));
+    expect(html).toContain('游戏项目');
+    expect(html).toContain('文件夹会话');
+    expect(html).not.toContain('单文件');
+  });
+
+  it('无游戏项目的真实目录会话显示普通文件夹；没有根事实时不猜类型', () => {
+    const folder = render(createElement(WorkspaceContextLabels, {
+      project: null,
+      sessionRoot: 'D:/Work',
+      activeFile: 'D:/Work/a.kojo',
+    }));
+    expect(folder).toContain('普通文件夹');
+    expect(folder).toContain('文件夹会话');
+    expect(folder).not.toContain('游戏项目');
+    expect(folder).not.toContain('单文件');
+    expect(render(createElement(WorkspaceContextLabels, { project: null, sessionRoot: null }))).toBe('');
+  });
+
+  it('ProjectView 把真实会话根接到 ShellLayout，普通文件夹标签才真正上屏', () => {
+    expect(projectView).toContain('sessionRoot={sessionRoot}');
+    expect(projectView).toContain('const sessionRoot = workflowRootKey;');
+  });
+
+  it('欢迎相位保留文件树视图席位但不挂载旧工作区树，关闭项目后编辑器里不留旧根', () => {
+    expect(projectView).toContain('function EmptyFilesPanel()');
+    expect(projectView).toContain('component: sessionRoot === null ? EmptyFilesPanel : fileTreeComponent');
+    expect(projectView).toContain('} satisfies UIPanelContribution,');
+    expect(projectView).toContain("id: 'kojo.files'");
+    expect(projectView).toContain('kojoWorkflowEnabled, workflow, sessionRoot]');
+  });
+
+  it('无游戏上下文不显示 0 文件·0 函数，也不显示假进度轨', () => {
+    const html = render(createElement(IndexStatusCell, {
+      hasGameContext: false,
+      stats: { fileCount: 0, fnCount: 0, indexing: true, indexError: null },
+      indexPct: null,
+      indexFillStyle: {},
+    }));
+    expect(html).toContain('无游戏上下文');
+    expect(html).not.toContain('0 文件');
+    expect(html).not.toContain('索引构建中');
+    expect(html).not.toContain('idx-rail');
+  });
+
+  it('有游戏项目时保留真实索引读数与完成态', () => {
+    const html = render(createElement(IndexStatusCell, {
+      hasGameContext: true,
+      stats: { fileCount: 12, fnCount: 8, indexing: false, indexError: null },
+      indexPct: null,
+      indexFillStyle: {},
+    }));
+    expect(html).toContain('索引就绪');
+    expect(html).toContain('12 文件');
+    expect(html).toContain('8 函数');
+    expect(html).not.toContain('无游戏上下文');
+  });
+});
 
 describe('① 教程浮层标题豁免面板大写', () => {
   it('.wizard.tutorial h3 显式 text-transform:none（浮层经 PanelBody 包在 .panel 里，继承链实打实存在）', () => {

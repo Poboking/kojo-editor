@@ -1,5 +1,6 @@
 import { pathKey } from '@kojo/plugin-api';
 import { mapRenamedPath } from './disk-reconcile';
+import { isUntitledPath } from './untitled-document';
 import type { SessionKv } from './session-store';
 
 /**
@@ -14,8 +15,7 @@ import type { SessionKv } from './session-store';
  *   绝不产生重复行（重复行会让作者以为同一个文件有两份历史）；
  * - 上限 RECENT_FILES_LIMIT：超出淘汰队尾（最旧）；
  * - 损坏容忍：盘上任何不合法形态回空列表（最近文件丢了可以重开文件，绝不能炸启动）；
- * - `rootDir` = 打开时所属的项目根：欢迎页无项目态点一条记录，据此决定
- *   「直接开文件」还是「先开项目再开文件」。
+ * - `rootDir` = 打开时所属的项目根；独立文件尚无会话根时记空串，重开按父目录建立普通文件夹会话。
  */
 
 export const RECENT_FILES_KEY = 'recent-files-v1';
@@ -35,8 +35,8 @@ export function sanitizeRecentFiles(raw: unknown): RecentFileRecord[] {
   for (const item of raw) {
     if (typeof item !== 'object' || item === null) continue;
     const r = item as Record<string, unknown>;
-    if (typeof r.path !== 'string' || r.path === '') continue;
-    if (typeof r.rootDir !== 'string' || r.rootDir === '') continue;
+    if (typeof r.path !== 'string' || r.path === '' || isUntitledPath(r.path)) continue;
+    if (typeof r.rootDir !== 'string') continue;
     if (typeof r.openedAt !== 'number' || !Number.isFinite(r.openedAt)) continue;
     valid.push({ path: r.path, rootDir: r.rootDir, openedAt: r.openedAt });
   }
@@ -66,6 +66,7 @@ export function upsertRecentFile(
   rec: { path: string; rootDir: string; now: number },
 ): RecentFileRecord[] {
   const key = pathKey(rec.path);
+  if (isUntitledPath(rec.path)) return [...list];
   const next: RecentFileRecord[] = [{ path: rec.path, rootDir: rec.rootDir, openedAt: rec.now }];
   for (const r of list) {
     if (pathKey(r.path) === key) continue; // 命中旧纪录：丢弃，队首放新的

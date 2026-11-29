@@ -57,12 +57,12 @@ describe('sanitizeRecentFiles（损坏容忍）', () => {
       42,
       {},
       { path: '', rootDir: 'C:/p', openedAt: 1 }, // 空 path
-      { path: 'C:/a.ERB', rootDir: '', openedAt: 1 }, // 空 rootDir
-      { path: 'C:/a.ERB', rootDir: 'C:/p' }, // 缺 openedAt
-      { path: 'C:/a.ERB', rootDir: 'C:/p', openedAt: 'x' }, // openedAt 非数字
+      { path: 'C:/a.ERB', rootDir: 1, openedAt: 1 }, // rootDir 类型不对
+      { path: 'C:/standalone.ERB', rootDir: '', openedAt: 2 }, // 独立文件允许空根
+      { path: '__untitled__/1.erb', rootDir: '', openedAt: 3 }, // 虚拟文档不进最近文件
       { path: 'C:/b.ERB', rootDir: 'C:/p', openedAt: 5 },
     ]);
-    expect(list).toEqual([rec('C:/b.ERB', 'C:/p', 5)]);
+    expect(list).toEqual([rec('C:/b.ERB', 'C:/p', 5), rec('C:/standalone.ERB', '', 2)]);
   });
 
   it('按 openedAt 降序排（队首 = 最新）；同 openedAt 保输入次序', () => {
@@ -99,6 +99,17 @@ describe('sanitizeRecentFiles（损坏容忍）', () => {
 });
 
 describe('upsertRecentFile（去重提前 + 上限淘汰）', () => {
+  it('Untitled 永不进入最近文件，也不扰动已有顺序', () => {
+    const base = [rec('C:/a.ERB', '', 1)];
+    expect(upsertRecentFile(base, { path: '__untitled__/2.erb', rootDir: '', now: 9 })).toEqual(base);
+  });
+
+  it('独立文件允许空根；重开后可改为实际会话根', () => {
+    const base = [rec('C:/a.ERB', '', 1), rec('C:/b.ERB', 'C:/p', 2)];
+    const next = upsertRecentFile(base, { path: 'C:/a.ERB', rootDir: 'C:/p', now: 9 });
+    expect(next).toEqual([rec('C:/a.ERB', 'C:/p', 9), rec('C:/b.ERB', 'C:/p', 2)]);
+  });
+
   it('新文件插入队首；不改入参（返回新数组）', () => {
     const base = [rec('C:/a.ERB', 'C:/p', 1)];
     const next = upsertRecentFile(base, { path: 'C:/b.ERB', rootDir: 'C:/p', now: 2 });

@@ -54,6 +54,8 @@ export const KEYBINDING_SPECS: readonly KeybindingSpec[] = [
   { id: 'layout.reset', title: '重置布局', category: '布局', rebindable: true },
   // ---- 工作台 ----
   { id: 'workbench.commandPalette', title: '命令面板', category: '工作台', keys: 'ctrl+shift+p', rebindable: true, note: 'F1 亦可' },
+  { id: 'workbench.newFile', title: '新建文件', category: '文件', keys: 'ctrl+n', rebindable: true, note: '新建 Untitled ERB；无项目也可用' },
+  { id: 'workbench.openFile', title: '打开文件…', category: '文件', keys: 'ctrl+o', rebindable: true, note: '系统文件选择；打开不等于授予写权限' },
   { id: 'workbench.quickOpen', title: '快速打开文件', category: '工作台', keys: 'ctrl+p', rebindable: true },
   { id: 'workbench.workspaceSymbols', title: '转到工作区符号', category: '工作台', keys: 'ctrl+t', rebindable: true },
   { id: 'workbench.searchInFiles', title: '在文件中搜索', category: '工作台', keys: 'ctrl+shift+f', rebindable: true },

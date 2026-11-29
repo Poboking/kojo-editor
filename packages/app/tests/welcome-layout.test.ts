@@ -34,6 +34,8 @@ const base = {
   onOpenDirectory: () => {},
   onNewFile: () => {},
   onOpenFile: () => {},
+  newFileKeybinding: 'Ctrl+N' as string | null,
+  openFileKeybinding: 'Ctrl+O' as string | null,
   onOpenRecent: () => {},
   onRemoveRecent: () => {},
   onClearRecent: () => {},
@@ -92,6 +94,15 @@ describe('欢迎页 · ERB 编辑器优先入口', () => {
     expect(newFile).toBeGreaterThan(-1);
     expect(openFile).toBeGreaterThan(newFile);
     expect(openFolder).toBeGreaterThan(openFile);
+  });
+
+  it('快捷键提示读取有效键位；解绑后不保留旧 kbd 文案', () => {
+    const rebound = parse(render({ newFileKeybinding: 'Alt+N', openFileKeybinding: 'Alt+O' }));
+    const actions = rebound.querySelectorAll('.welcome-actions > button');
+    expect(actions[0]?.querySelector('kbd')?.textContent).toBe('Alt+N');
+    expect(actions[1]?.querySelector('kbd')?.textContent).toBe('Alt+O');
+    const unbound = parse(render({ newFileKeybinding: null, openFileKeybinding: null }));
+    expect(unbound.querySelectorAll('.welcome-start kbd.hint')).toHaveLength(0);
   });
 
   it('品牌先报 ERB 编辑器身份，不再把口上当成第一定位', () => {

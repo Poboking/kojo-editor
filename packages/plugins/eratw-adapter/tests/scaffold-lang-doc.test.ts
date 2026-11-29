@@ -438,20 +438,20 @@ describe('④ 缺省档 Kojo 2.0：起手正文能被 core 真解析、被 eraTW
 describe('⑤ 供数接线（这一格在 eraTW 的向导里真的会出现）', () => {
   it('ERATW_SCAFFOLD_DEPS.scaffold 带着三档声明出厂（把 withKojoLangDocs 摘掉即红）', () => {
     const declared = readScaffoldLangDocs(ERATW_SCAFFOLD_DEPS.scaffold);
-    expect(declared.map((c) => c.value)).toEqual(['kojo2', 'native', 'sugar']);
+    expect(declared.map((c) => c.value)).toEqual(['native', 'kojo2', 'sugar']);
     expect(declared[0]!.value).toBe(DEFAULT_KOJO_LANG_DOC);
     expect(ERATW_SCAFFOLD_DEPS.coreFaceCount).toBe(CORE_FACES.length);
   });
 
-  it('这枚供数函数认草稿里的 langDoc：缺省=Kojo 2.0，显式糖档逐字节等于封存金样', () => {
+  it('这枚供数函数认草稿里的 langDoc：缺省=原生，显式糖档逐字节等于封存金样', () => {
     const draft = { ...BASE, extra: { scriptNo: 1 } };
-    const kojo2Out = ERATW_SCAFFOLD_DEPS.scaffold({ ...draft, langDoc: 'kojo2' });
-    expect(Object.keys(kojo2Out.files).filter((r) => r.endsWith(KOJO_SOURCE_EXTENSION))).toHaveLength(CORE_FACES.length);
-    // 不传 langDoc ⇒ 与显式 Kojo 2.0 档同形（老档必须作者明确选）
-    const defaultOut = ERATW_SCAFFOLD_DEPS.scaffold(draft);
-    expect(defaultOut.files).toEqual(kojo2Out.files);
     const nativeOut = ERATW_SCAFFOLD_DEPS.scaffold({ ...draft, langDoc: 'native' });
     expect(Object.keys(nativeOut.files).filter((r) => r.endsWith(kojoLangDocExtension('native')))).toHaveLength(CORE_FACES.length);
+    // 不传 langDoc ⇒ 与显式原生档同形（Kojo 2.0 与封存糖档必须作者明确选）
+    const defaultOut = ERATW_SCAFFOLD_DEPS.scaffold(draft);
+    expect(defaultOut.files).toEqual(nativeOut.files);
+    const kojo2Out = ERATW_SCAFFOLD_DEPS.scaffold({ ...draft, langDoc: 'kojo2' });
+    expect(Object.keys(kojo2Out.files).filter((r) => r.endsWith(KOJO_SOURCE_EXTENSION))).toHaveLength(CORE_FACES.length);
     const sugarOut = ERATW_SCAFFOLD_DEPS.scaffold({ ...draft, langDoc: 'sugar' });
     expect(Object.keys(sugarOut.files)).toEqual([...DEFAULT_KEYS]);
     // 接线腿没夹带任何改写：与改前金样逐字节相同（不只是"和另一个函数一致"）

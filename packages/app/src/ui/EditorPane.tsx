@@ -803,7 +803,7 @@ export function EditorPane({
   const snapshots = useCallback((): EditorSnapshotRecord[] => {
     const out: EditorSnapshotRecord[] = [];
     for (const [path, entry] of [...entriesRef.current]) {
-      if (entry.model.isDisposed() || isUntitledPath(path)) continue;
+      if (entry.model.isDisposed()) continue;
       if (!computeDirty(path)) continue;
       out.push({
         path,
@@ -2455,7 +2455,7 @@ export function EditorPane({
           // 被洗成"干净"：autosave 不存、退出无提示丢弃、外部 file.changed 直接覆盖。
           // 基线钉 0 由**池在建 model 的那一刻**落在记录上（fromRecovery），不依赖闭包里的
           // `recovered` 撑过 await。
-          const recovered = isUntitledPath(filePath) ? null : peekRecoveredContent(filePath);
+          const recovered = peekRecoveredContent(filePath);
           const pooled = await editorModelPool.acquire(
             kernel,
             filePath,
@@ -2550,7 +2550,9 @@ export function EditorPane({
       } finally {
         switchingModelRef.current = false;
       }
-      setDirty(computeDirty(filePath));
+      const dirty = computeDirty(filePath);
+      setDirty(dirty);
+      onDirtyChangeRef.current?.(filePath, dirty);
       setError(null);
       // 换文件才作废未决的保存告警（避免误对旧文件应用修复）；同文件重跑（依赖抖动 /
       // kernel 换代）不清——否则正弹着的确认框会被静默吞掉，保存意图丢失。

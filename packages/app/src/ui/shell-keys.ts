@@ -6,7 +6,8 @@
  * if 阶梯里就只能靠人眼读；分离后，顺序由这个模块单源持有。
  */
 
-import { chordEquals, chordFromEvent, formatKeybinding, parseKeybinding } from './commands';
+import type { CommandEntry } from './commands';
+import { chordEquals, chordFromEvent, chordKey, formatKeybinding, parseKeybinding } from './commands';
 
 /**
  * Esc 链上的五层在场标志。
@@ -42,6 +43,78 @@ export function resolveEscLayer(layers: EscLayers): EscLayer | null {
     if (layers[layer]) return layer;
   }
   return null;
+}
+
+/* ------------------------- 注册表驱动的多和弦序列 ------------------------- */
+
+export const KEY_SEQUENCE_TIMEOUT_MS = 1500;
+
+export interface KeySequenceNode {
+  readonly command?: CommandEntry;
+  readonly children: Map<string, KeySequenceNode>;
+}
+
+export interface KeySequencePending {
+  readonly node: KeySequenceNode;
+  readonly atMs: number;
+}
+
+/** 只收多段绑定；单键仍走 buildKeybindingIndex，两条分发路径互不吞键。 */
+export function buildKeySequenceTree(registry: readonly CommandEntry[]): KeySequenceNode {
+  const root: KeySequenceNode = { children: new Map() };
+  for (const cmd of registry) {
+    if (!cmd.keybinding || !/\s/.test(cmd.keybinding)) continue;
+    const keys: string[] = [];
+    let valid = true;
+    for (const part of cmd.keybinding.trim().split(/\s+/)) {
+      const chord = parseKeybinding(part);
+      if (!chord) {
+        valid = false;
+        break;
+      }
+      keys.push(chordKey(chord));
+    }
+    if (!valid || keys.length < 2) continue;
+    let node = root;
+    for (const key of keys) {
+      let child = node.children.get(key);
+      if (!child) {
+        child = { children: new Map() };
+        node.children.set(key, child);
+      }
+      node = child;
+    }
+    (node as { command?: CommandEntry }).command = cmd;
+  }
+  return root;
+}
+
+/** 纯状态推进：只有完整终结点才返回命令；前缀/裸修饰键不吞，错键取消后交回单键分发。 */
+export function advanceKeySequence(
+  tree: KeySequenceNode,
+  pending: KeySequencePending | null,
+  event: KeyboardEvent,
+  now: number,
+): { readonly pending: KeySequencePending | null; readonly command: CommandEntry | null; readonly consumed: boolean } {
+  // 自动重复只属于原生输入，不再进入单键分发；否则 Ctrl+K Ctrl+O 的终键会被 Ctrl+O 接住。
+  if (event.repeat) return { pending: null, command: null, consumed: true };
+  const chord = chordFromEvent(event);
+  if (chord === null) {
+    const fresh = pending !== null && now - pending.atMs < KEY_SEQUENCE_TIMEOUT_MS;
+    return { pending: fresh ? pending : null, command: null, consumed: false };
+  }
+  if (pending === null || now - pending.atMs >= KEY_SEQUENCE_TIMEOUT_MS) {
+    const child = tree.children.get(chordKey(chord));
+    return {
+      pending: child && !child.command ? { node: child, atMs: now } : null,
+      command: null,
+      consumed: false,
+    };
+  }
+  const child = pending.node.children.get(chordKey(chord));
+  if (!child) return { pending: null, command: null, consumed: false };
+  if (child.command) return { pending: null, command: child.command, consumed: false };
+  return { pending: { node: child, atMs: now }, command: null, consumed: false };
 }
 
 /* ------------------------- KEY-YIELD-VISIBLE：快捷键让位读数 ------------------------- */

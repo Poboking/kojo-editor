@@ -41,6 +41,7 @@ import {
   type SessionRootKind,
 } from './session-store';
 import { useWorkspaceFolders } from './use-workspace-folders';
+import { isUntitledPath } from './untitled-document';
 import { watchRootsOf } from './workspace-folders';
 import type { ProjectErrorAction } from './project-error-notice';
 import {
@@ -100,6 +101,8 @@ export interface PendingProjectSwitch {
   readonly dir: string;
   readonly paths: ReadonlySet<string>;
   readonly openAsFolder?: boolean;
+  /** 单文件父目录会话：脏确认续跑时也只开普通文件夹，不尝试游戏增强。 */
+  readonly folderOnly?: boolean;
   readonly pendingOpenFile?: string;
 }
 
@@ -134,12 +137,16 @@ function confirmWriteDomainGrant(root: string): Promise<boolean> {
 
 export interface OpenProjectOptions {
   keepView?: boolean;
+  /** 同根普通文件夹升级为游戏项目：保留激活标签，避免脏模型随编辑器卸载被销毁。 */
+  preserveActive?: boolean;
   skipDirtyConfirm?: boolean;
   routeDetectionFailToImport?: boolean;
   /** 文件夹会话已先建立：适配器未命中只提示，不把会话踢回欢迎页。 */
   detectionFailureIsOptional?: boolean;
   /** MM-7：欢迎页「最近文件」跨项目点开——项目打开成功后接着开它（失败分支绝不打开） */
   pendingOpenFile?: string;
+  /** 单文件父目录会话：即使触发脏确认，续跑也不尝试游戏识别或写域交付。 */
+  folderOnly?: boolean;
 }
 
 /**
@@ -248,7 +255,9 @@ function useRestoreSessionTabs(
       if (tabs.length === 0) return;
       // 探盘：记录标签 ∪ 组态快照里的标签（多组时两者不一定相等），有界并发
       const candidates = [...new Set([...tabs, ...(restored?.groups.flatMap((g) => g.tabs) ?? [])])];
-      const exists = kernel ? (p: string) => kernel.io.exists(p) : async () => true;
+      const exists = kernel
+        ? async (p: string) => isUntitledPath(p) || (await kernel.io.exists(p))
+        : async () => true;
       const alive = await probeExistingPaths(candidates, exists);
       const plan = planSessionRestore({
         tabs: rec?.tabs ?? [],
@@ -440,7 +449,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
           setExtraRoots(sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, dir)?.extraRoots, dir));
           // WS-06：恢复前逐条探盘，缺失标签剔除（剔了会出声）
           await restoreSessionTabs(dir, wantRecovery ? recoveredPaths() : []);
-        } else {
+        } else if (!opts?.preserveActive) {
           // 同目录重开：标签保住（keepView），激活与定位清掉——清的是**每组**的激活
           // （多组都还在，激活态一并回空态，与单组时代语义一致）
           setEditorGroups((prev) => ({
@@ -627,6 +636,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
           dir: session.dir,
           paths: plan.paths,
           openAsFolder: true,
+          ...(opts?.folderOnly ? { folderOnly: true } : {}),
           ...(opts?.pendingOpenFile ? { pendingOpenFile: opts.pendingOpenFile } : {}),
         });
         return false;

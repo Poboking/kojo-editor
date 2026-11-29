@@ -97,6 +97,9 @@ interface Props {
   onNewFile?: () => void;
   /** 系统文件选择（打开不等于授权写入） */
   onOpenFile?: () => void;
+  /** 有效键位的人读文案；解绑时不显示 kbd，避免界面继续承诺旧快捷键 */
+  newFileKeybinding?: string | null;
+  openFileKeybinding?: string | null;
   onOpenRecent: (dir: string) => void;
   /**
    * 最近列表的写操作走回调而非把 kernel 传进来：`recent` 状态的单源在 App
@@ -270,6 +273,8 @@ export function WelcomeView({
   onOpenDirectory,
   onNewFile,
   onOpenFile,
+  newFileKeybinding,
+  openFileKeybinding,
   onOpenRecent,
   onRemoveRecent,
   onClearRecent,
@@ -477,7 +482,7 @@ export function WelcomeView({
                         <span className="welcome-action-title">新建文件</span>
                         <span className="welcome-action-desc">从空白 ERB 开始</span>
                       </span>
-                      <kbd className="hint">Ctrl+N</kbd>
+                      {newFileKeybinding ? <kbd className="hint">{newFileKeybinding}</kbd> : null}
                     </button>
                   ) : null}
                   {onOpenFile ? (
@@ -489,7 +494,7 @@ export function WelcomeView({
                     >
                       <Icon name="files" size="md" />
                       <span className="welcome-action-title">打开文件…</span>
-                      <kbd className="hint">Ctrl+O</kbd>
+                      {openFileKeybinding ? <kbd className="hint">{openFileKeybinding}</kbd> : null}
                     </button>
                   ) : null}
                   <button
@@ -701,7 +706,7 @@ export function WelcomeView({
                       {files.map((r) => {
                         const missing = recentRowState(fileStatCache.get(recentFileStatKey(r))) === 'missing';
                         const name = pathBaseName(r.path);
-                        const projectName = pathBaseName(r.rootDir);
+                        const projectName = r.rootDir === '' ? '独立文件' : pathBaseName(r.rootDir);
                         return (
                           <li key={r.path} className={`welcome-recent-row${missing ? ' is-missing' : ''}`}>
                             <button
@@ -710,7 +715,9 @@ export function WelcomeView({
                               title={
                                 missing
                                   ? `${r.path}（文件不存在，点击重试打开）`
-                                  : `${r.path}（属于项目 ${r.rootDir}）`
+                                  : r.rootDir === ''
+                                    ? `${r.path}（独立文件，将按所在文件夹打开）`
+                                    : `${r.path}（属于项目 ${r.rootDir}）`
                               }
                             >
                               <span className="welcome-recent-file">

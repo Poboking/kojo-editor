@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   useState,
   type ReactElement,
 } from 'react';
@@ -52,7 +53,7 @@ import {
   workspaceProjectIdForPath,
   type RecentWorkspaceProject,
 } from './recent-workspace-projects';
-import { clearRecoveredContents, setRecoveredContents } from './recovery-store';
+import { clearRecoveredContents, restoreRootlessRecoveryGroups, setRecoveredContents } from './recovery-store';
 import { resolveProjectSwitch, type ProjectSwitchDecision } from './project-switch';
 // LAU-1a（2026-10-25）：2.0 事实的**按项目取**端口全部收在组合根（bootstrap）——
 // 本文件不再直接动态 import 任何适配器包；无项目 / 该项目没有 2.0 面 ⇒ null/undefined，
@@ -148,7 +149,17 @@ import {
   type Kojo2MigrateEntry,
   type Kojo2MigrateEntrySnapshot,
 } from './kojo2-migrate-entry';
-import { listSourceFiles, type ShellCommandSpec } from './commands';
+import {
+  chordEquals,
+  chordFromEvent,
+  effectiveStartupKeybindingOf,
+  formatKeybinding,
+  keybindingsVersion as readKeybindingsVersion,
+  listSourceFiles,
+  parseKeybinding,
+  subscribeKeybindings,
+  type ShellCommandSpec,
+} from './commands';
 import {
   fileOpGuardMessage,
   mapRenamedPath,
@@ -492,6 +503,7 @@ if (typeof window !== 'undefined') {
  */
 
 export function App(): ReactElement {
+  const keybindingsVersion = useSyncExternalStore(subscribeKeybindings, readKeybindingsVersion, readKeybindingsVersion);
   const [kernel, setKernel] = useState<Kernel | null>(null);
   const [phase, setPhase] = useState<AppPhase>('boot');
   /**
@@ -784,9 +796,18 @@ export function App(): ReactElement {
             const engine = new AutosaveJournal(journalIo, dir);
             autosaveRef.current = engine;
             const found = await engine.readForRecovery();
-            if (found && found.manifest.root) {
-              setRecoveredContents(found.records);
-              setCrashRecovery({ root: found.manifest.root, files: found.records.length });
+            if (found) {
+              const records = found.records.map((record) => ({
+                ...record,
+                savedAt: found.manifest.entries[record.path]?.savedAt ?? 0,
+              }));
+              setRecoveredContents(records);
+              if (found.manifest.root) {
+                setCrashRecovery({ root: found.manifest.root, files: records.length });
+              } else {
+                // 无会话根也可能是已另存为的真实文件：全部装回工作台，仍不自动写盘或识别游戏目录。
+                setEditorGroups(restoreRootlessRecoveryGroups());
+              }
             }
           } catch (e: unknown) {
             // autosave 通道坏了不挡启动：编辑照常，但这次没有崩溃兜底必须让作者知道
@@ -1498,9 +1519,9 @@ export function App(): ReactElement {
    */
   const openFolderAndTryProject = useCallback(
     async (dir: string, opts?: Parameters<typeof openProject>[1]): Promise<boolean> => {
-      const opened = await openFolderSession({ dir, name: basename(dir) }, opts);
+      const opened = await openFolderSession({ dir, name: basename(dir) }, { ...opts, keepView: true });
       if (!opened) return false;
-      await openProject(dir, { ...opts, keepView: true, detectionFailureIsOptional: true });
+      await openProject(dir, { ...opts, keepView: true, preserveActive: true, detectionFailureIsOptional: true });
       return true;
     },
     [openFolderSession, openProject],
@@ -1635,16 +1656,15 @@ export function App(): ReactElement {
   requestOpenFileRef.current = requestOpenFile;
 
   /**
-   * 最近文件记录（MM-7）：打开/跳转落地即记——欢迎页「最近文件」区的数据源。
-   * rootDir 为 null（无项目态）记空串：欢迎页态不会走打开路径，实际记录不到
-   * 这种；防御即可。
+   * 最近文件记录：打开/跳转落地即记。空根表示独立文件，重开时按它的父目录
+   * 建立普通文件夹会话；Untitled 没有盘上身份，绝不混进最近文件。
    */
   const recordRecentFile = useCallback(
-    (path: string) => {
+    (path: string, rootDir: string = rootDirRef.current ?? '') => {
       if (isUntitledPath(path)) return;
       const next = upsertRecentFile(recentFilesRef.current, {
         path,
-        rootDir: rootDirRef.current ?? '',
+        rootDir,
         now: Date.now(),
       });
       recentFilesRef.current = next;
@@ -1681,6 +1701,19 @@ export function App(): ReactElement {
     [openFolderAndTryProject, notify],
   );
 
+  /** 独立文件：以父目录建立普通文件夹会话，不尝试游戏识别、不授予写权限。 */
+  const openFileByParentFolder = useCallback(async (path: string): Promise<boolean> => {
+    const parent = dirname(path);
+    if (parent === '') {
+      notify({ kind: 'error', message: `找不到「${path}」的父文件夹，无法打开。` });
+      return false;
+    }
+    return openFolderSession(
+      { dir: parent, name: basename(parent) },
+      { pendingOpenFile: path, folderOnly: true },
+    );
+  }, [notify, openFolderSession]);
+
   /**
    * MM-7 欢迎页「最近文件」点击：同项目（根未变且项目开着）⇒ 直接开文件；
    * 换了项目 ⇒ 先开项目，pendingOpenFile 在 openProject 成功路径末尾落地
@@ -1691,7 +1724,7 @@ export function App(): ReactElement {
    */
   const openRecentFile = useCallback(
     (path: string, rootDir: string) => {
-      routeOpenPath(path, rootDir, () => {
+      const open = (): void => {
         if (rootDirRef.current !== null && pathKey(rootDirRef.current) === pathKey(rootDir)) {
           requestOpenFile(path);
           return;
@@ -1700,8 +1733,9 @@ export function App(): ReactElement {
         // 不许拿 `openProject` 去开作品目录（那句"不是游戏目录"的谎就是这段③要消灭的）；
         // 认不出归属的根照旧走游戏项目那条路，一字不变。
         void (async () => {
-          if (!kernel || rootDir === '') {
-            void openFolderAndTryProject(rootDir, { pendingOpenFile: path });
+          if (!kernel) return;
+          if (rootDir === '') {
+            await openFileByParentFolder(path);
             return;
           }
           let hit: WorkspaceProject | null = null;
@@ -1722,9 +1756,16 @@ export function App(): ReactElement {
           }
           await openFolderAndTryProject(rootDir, { pendingOpenFile: path });
         })();
-      });
+      };
+      // 独立文件没有项目上下文可投递，和 Ctrl+O 一样按父目录建普通会话；
+      // 不能先让 .kojo/.kojo2 的项目路由以「无项目」拦下。
+      if (rootDir === '') {
+        open();
+        return;
+      }
+      routeOpenPath(path, rootDir, open);
     },
-    [kernel, openFolderAndTryProject, openWorkspaceSession, requestOpenFile, routeOpenPath],
+    [kernel, openFileByParentFolder, openFolderAndTryProject, openWorkspaceSession, requestOpenFile, routeOpenPath],
   );
 
   /**
@@ -1762,16 +1803,26 @@ export function App(): ReactElement {
         return;
       }
       const picked = await choose({ title: '打开文件' });
-      if (picked) openFile(picked);
+      if (!picked) return;
+      const root = rootDirRef.current;
+      if (root !== null && isPathUnder(root, picked)) openFile(picked);
+      else if (await openFileByParentFolder(picked)) recordRecentFile(picked, '');
     } catch (e: unknown) {
       notify({ kind: 'error', message: `打开文件的对话框没有打开：${errorText(e)}` });
     }
-  }, [kernel, openFile, notify]);
+  }, [kernel, openFile, openFileByParentFolder, recordRecentFile, notify]);
 
   const documentCommands = useMemo<readonly ShellCommandSpec[]>(() => [
-    { id: NEW_FILE_COMMAND, title: '新建文件', category: '文件', keybinding: 'ctrl+n', run: newUntitledFile },
-    { id: OPEN_FILE_COMMAND, title: '打开文件…', category: '文件', keybinding: 'ctrl+o', run: () => { void openChosenFile(); } },
-  ], [newUntitledFile, openChosenFile]);
+    { id: NEW_FILE_COMMAND, title: '新建文件', category: '文件', keybinding: effectiveStartupKeybindingOf(NEW_FILE_COMMAND), run: newUntitledFile },
+    { id: OPEN_FILE_COMMAND, title: '打开文件…', category: '文件', keybinding: effectiveStartupKeybindingOf(OPEN_FILE_COMMAND), run: () => { void openChosenFile(); } },
+  ], [newUntitledFile, openChosenFile, keybindingsVersion]);
+  const startupShortcutLabels = useMemo(() => {
+    const label = (id: string): string | null => {
+      const binding = effectiveStartupKeybindingOf(id);
+      return binding === undefined ? null : formatKeybinding(binding);
+    };
+    return { newFile: label(NEW_FILE_COMMAND), openFile: label(OPEN_FILE_COMMAND) };
+  }, [keybindingsVersion]);
 
   const editorCommands = useMemo<readonly ShellCommandSpec[]>(
     () => [...shellCommands, ...documentCommands],
@@ -1780,20 +1831,27 @@ export function App(): ReactElement {
 
   // 只有内核尚未装配、ShellLayout 不在场时，才由欢迎弹窗兜底同一对快捷键。
   useEffect(() => {
+    const newBinding = effectiveStartupKeybindingOf(NEW_FILE_COMMAND);
+    const openBinding = effectiveStartupKeybindingOf(OPEN_FILE_COMMAND);
+    const newChord = newBinding === undefined ? null : parseKeybinding(newBinding);
+    const openChord = openBinding === undefined ? null : parseKeybinding(openBinding);
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
-      if (phase !== 'welcome' || kernel !== null || event.isComposing) return;
+      if (event.defaultPrevented || phase !== 'welcome' || kernel !== null || event.isComposing) return;
       const target = event.target as EventTarget & { closest?: (selector: string) => unknown } | null;
       if (target?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return;
-      const key = event.key.toLowerCase();
-      if (key !== 'n' && key !== 'o') return;
-      event.preventDefault();
-      if (key === 'n') newUntitledFile();
-      else void openChosenFile();
+      const chord = chordFromEvent(event);
+      if (chord === null) return;
+      if (newChord && chordEquals(chord, newChord)) {
+        event.preventDefault();
+        newUntitledFile();
+      } else if (openChord && chordEquals(chord, openChord)) {
+        event.preventDefault();
+        void openChosenFile();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, kernel, newUntitledFile, openChosenFile]);
+  }, [phase, kernel, keybindingsVersion, newUntitledFile, openChosenFile]);
 
   const phaseRef = useRef<AppPhase>(phase);
   phaseRef.current = phase;
@@ -1854,12 +1912,12 @@ export function App(): ReactElement {
       const root = rootDirRef.current;
       if (root !== null && isPathUnder(root, path)) {
         routeOpenPath(path, root, () => requestOpenFile(path));
+        recordRecentFile(path, root);
         return;
       }
-      const dir = dirname(path);
-      await openFolderSession({ dir, name: basename(dir) }, { pendingOpenFile: path });
+      if (await openFileByParentFolder(path)) recordRecentFile(path, '');
     },
-    [openFolderSession, requestOpenFile, routeOpenPath],
+    [openFileByParentFolder, recordRecentFile, requestOpenFile, routeOpenPath],
   );
   /**
    * **游戏**现场根（KW4C 段③ 单列一格）：`gameRoot` 记录键只认游戏目录——
@@ -2116,7 +2174,11 @@ export function App(): ReactElement {
               // SAFE-1：会话态换目录的脏确认收口在 openFolderSession/openProject 换根守卫
               currentProjectDir: rootDirRef.current,
               // 拖放的文件先按扩展名分流；项目态直接开，欢迎态先建立父目录会话再开。
-              openFile: (p) => routeOpenPath(p, rootDirRef.current, () => requestOpenFile(p)),
+              openFile: (p) => routeOpenPath(p, rootDirRef.current, () => {
+                requestOpenFile(p);
+                const root = rootDirRef.current;
+                recordRecentFile(p, root !== null && isPathUnder(root, p) ? root : '');
+              }),
               openFileInFolder: openDroppedFile,
               openProject: (dir) => void openFolderAndTryProject(dir),
               reloadProject: () => {
@@ -2147,7 +2209,7 @@ export function App(): ReactElement {
       disposed = true;
       unlisten?.();
     };
-  }, [kernel, notify, requestOpenFile, openProject, openFolderAndTryProject, openDroppedFile, openFolderSession, routeOpenPath]);
+  }, [kernel, notify, requestOpenFile, recordRecentFile, openProject, openFolderAndTryProject, openDroppedFile, openFolderSession, routeOpenPath]);
 
   /**
    * 批量关闭队列（C1）：**尚未关闭**的剩余待关标签（null = 没有进行中的批量关闭）。
@@ -2872,10 +2934,12 @@ export function App(): ReactElement {
         // 清理失败不拦切项目（与 decideProjectClose 同口径）
       }
       const opts = { skipDirtyConfirm: true, ...(pending.pendingOpenFile ? { pendingOpenFile: pending.pendingOpenFile } : {}) };
-      if (pending.openAsFolder) await openFolderAndTryProject(pending.dir, opts);
+      if (pending.openAsFolder && pending.folderOnly) {
+        await openFolderSession({ dir: pending.dir, name: basename(pending.dir) }, opts);
+      } else if (pending.openAsFolder) await openFolderAndTryProject(pending.dir, opts);
       else await openProject(pending.dir, opts);
     },
-    [pendingProjectSwitch, openProject, openFolderAndTryProject, saveAll],
+    [pendingProjectSwitch, openProject, openFolderAndTryProject, openFolderSession, saveAll],
   );
 
   /* --------- 欢迎页的两个会话入口（退出/崩溃守护批） --------- */
@@ -3033,6 +3097,8 @@ export function App(): ReactElement {
       onOpenDirectory={chooseAndOpen}
       onNewFile={newUntitledFile}
       onOpenFile={() => { void openChosenFile(); }}
+      newFileKeybinding={startupShortcutLabels.newFile}
+      openFileKeybinding={startupShortcutLabels.openFile}
       onOpenRecent={openProject}
       onRemoveRecent={removeRecentEntry}
       onClearRecent={clearRecentEntries}

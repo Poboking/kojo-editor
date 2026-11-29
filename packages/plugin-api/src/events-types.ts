@@ -493,8 +493,14 @@ export interface KernelEventMap {
    * 审计 A 项当场会红）。
    *
    * `requestToken` 是**关联号**不是凭据：兑现见 `workspace.projectCreated`。
+   * `projectKind` 是发起方要建的种类；缺省仍由消费方保持原生 ERB 默认。
    */
-  'workspace.newProjectRequested': { requestToken?: string; source?: string };
+  'workspace.newProjectRequested': {
+    requestToken?: string;
+    projectKind?: 'blank' | 'kojo';
+    adapterId?: string;
+    source?: string;
+  };
   /**
    * 工作区项目已创建（2026-10-13 反馈 3 批）：谁建的、为什么建，本事件都不解释——
    * 只广播「多了一个项目」这一事实。

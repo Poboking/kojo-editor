@@ -156,6 +156,42 @@ describe('面空壳生成（单面）', () => {
   });
 });
 
+describe('普通口上项目的最小脚手架', () => {
+  const minimal = {
+    ...base,
+    workName: '',
+    authorName: '',
+    version: '',
+    langDoc: 'native' as const,
+    includeReadme: false,
+    includeCoreFaces: false,
+  };
+
+  it('默认只生成一枚原生 ERB 起手文件，不强制完整作品元数据', () => {
+    const r = scaffoldKojoProject(minimal);
+    expect(Object.keys(r.files)).toEqual([`${CORE_FACES[0]!.stem}.ERB`]);
+    expect(r.dirName).toBe('未命名作品-博丽 灵梦');
+  });
+
+  it('显式 README 与完整核心面仍按开关生成', () => {
+    const r = scaffoldKojoProject({
+      ...minimal,
+      workName: 'CON',
+      authorName: '甲',
+      version: '1.0',
+      includeReadme: true,
+      includeCoreFaces: true,
+    });
+    expect(r.files['README.md']).toContain('未命名作品');
+    expect(Object.keys(r.files)).toHaveLength(CORE_FACES.length + 1);
+  });
+
+  it('最小模式仍拒绝空角色名与非法角色编号', () => {
+    expect(() => scaffoldKojoProject({ ...minimal, charaName: '' })).toThrow(/角色名/);
+    expect(() => scaffoldKojoProject({ ...minimal, charaNo: -1 })).toThrow(/角色编号/);
+  });
+});
+
 describe('输入兜底校验', () => {
   it('剧本号越界拒绝', () => {
     expect(() => scaffoldKojoProject({ ...base, scriptNo: 0 })).toThrow(/1-10/);

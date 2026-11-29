@@ -342,6 +342,16 @@ describe('口上项目向导注册（P-C 新建 / P-F 导入 / P-E 部署 / 发�
     expect((open!.payload as { id: string }).id).toBe(NEW_KOJO_PROJECT_OVERLAY_ID);
   });
 
+  it('显式 adapterId 属于别的游戏时不抢新建项目向导', () => {
+    const { fire, emits } = activateWithPanel();
+    fire('workspace.newProjectRequested', {
+      requestToken: 'kojo-m1-2',
+      projectKind: 'kojo',
+      adapterId: 'eraakumamaid',
+    });
+    expect(emits.some((e) => e.type === 'ui.overlay.open')).toBe(false);
+  });
+
   it('监听 file.changed（HK-6）：工作区内的外部改动不抛错，也不对外发任何事件（只刷自家缓存）', () => {
     const { fire, emits } = activateWithPanel();
     const before = emits.length;

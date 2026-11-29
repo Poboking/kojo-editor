@@ -7,7 +7,7 @@
  *
  * 暴露的分面（全部只读优先，写动作显式命名）：
  * - `mode` / `host`：当前跑在哪（shell = 桌面壳；web-debug = 浏览器 + 调试宿）；
- * - `state()`：一屏聚合读数（相位 / 主题 / 标签 / 面板 / 通知 / 树 / 状态栏 / 当前项目）；
+ * - `state()`：一屏聚合读数（相位 / 主题 / 标签 / 面板 / 通知 / 树 / 状态栏 / 会话根 / 当前项目）；
  * - `kernel()`：活内核对象（services / plugins / bus / project 的完整面，高级用法）；
  * - `commands.list() / run(id)`：命令面板注册表——**所有功能只要登记了命令就有一个
  *   可编程入口**，与真人按 Ctrl+Shift+P 走的是同一条路；
@@ -80,6 +80,8 @@ import { focusedCtx, semanticLegsNow } from '../ui/editor-pane-registry';
 
 export interface DebugStateReading extends DomSnapshot {
   readonly ready: true;
+  /** 当前编辑器会话根；普通文件夹与游戏项目共用，Start Page 为 null。 */
+  readonly sessionRoot: string | null;
   readonly project: { rootDir: string; adapterId: string; kojoPaths: string[]; gameVersion?: string } | null;
 }
 
@@ -2185,6 +2187,7 @@ export function installDebug(): KojoDebugApi {
       return {
         ...snapshotDocument(document),
         ready: true,
+        sessionRoot: getDebugCommandRunner()?.sessionRoot() ?? null,
         project: p
           ? {
               rootDir: p.rootDir,

@@ -438,15 +438,19 @@ export function createEditorModelPool(deps: PoolDeps): EditorModelPool {
       const rec = recordOf(path);
       rec.kernel = kernel; // PS-12：最近一次 acquire 的 kernel（冷档补写盘用；app 级单例随会话存续）
       bindFileChanges(kernel);
-      // Untitled 空初稿：不读盘、不是 recovery，建好即与磁盘对齐（空稿干净，输入才脏）。
-      // 关闭由 maybeColdOrDispose 立即销毁；再次新建同号也不会复活旧内容。
+      // Untitled 默认是空初稿；带恢复快照时以快照建脏模型，仍不读盘、不进冷档。
       if (isUntitledPath(path)) {
         if (!rec.entry) {
-          const model = deps.createModel(path, '');
-          rec.entry = { model, encoding: 'utf-8', eol: 'LF', fromRecovery: false };
-          rec.baseline = model.getAlternativeVersionId();
-          rec.units = 0;
-          storeBase(path, '');
+          const model = deps.createModel(path, opts?.text ?? '');
+          rec.entry = {
+            model,
+            encoding: opts?.encoding ?? 'utf-8',
+            eol: (opts?.eol ?? 'LF').toUpperCase(),
+            fromRecovery: opts?.text !== undefined,
+          };
+          rec.baseline = opts?.text !== undefined ? 0 : model.getAlternativeVersionId();
+          rec.units = opts?.text?.length ?? 0;
+          storeBase(path, opts?.text ?? '');
         }
         rec.refs += 1;
         checkActiveWarn();

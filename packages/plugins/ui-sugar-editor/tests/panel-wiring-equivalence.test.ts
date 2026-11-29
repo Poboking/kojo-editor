@@ -36,6 +36,7 @@ import { createEratwFaceTable } from '@kojo/plugin-eratw-adapter';
 import { createSugarTranspileService } from '@kojo/plugin-kojo-sugar';
 import * as editorLogic from '../src/panel-logic';
 import { VerdictDiagList, createUiSugarEditorPlugin } from '../src/index';
+import { createNewKojoFilePlugin } from '../src/new-file-plugin';
 import { DiagSection, createUiSugarPreviewPlugin } from '../../ui-sugar-preview/src/index';
 import * as previewLogic from '../../ui-sugar-preview/src/panel-logic';
 
@@ -216,6 +217,7 @@ function bootVerdictPanel(bus: ReturnType<typeof makeBus>): () => unknown {
     onDispose: (fn: unknown) => fn,
   };
   createUiSugarEditorPlugin().activate(ctx as never);
+  createNewKojoFilePlugin().activate({ ...ctx, pluginId: 'ui-new-kojo-file' } as never);
   const panel = caps.find((c) => c.slot === 'ui.panel' && c.contribution.id === 'sugar-verdict');
   if (!panel) throw new Error('sugar-verdict 面板未注册');
   return panel.contribution.component as () => unknown;
@@ -532,7 +534,7 @@ describe('W4 收尾 / 面板真相接线（真挂 useEffect，记账总线取证
       expect(bus.count(topic), topic).toBe(2);
     }
     expect(bus.count('kojo.snapshotSelected')).toBe(1); // preview 组件级
-    expect(bus.count('workspace.projectCreated')).toBe(1); // editor 插件级（不归面板管）
+    expect(bus.count('workspace.projectCreated')).toBe(1); // 新建文件插件级（不归面板管）
     const sigE = rt.sigOf(0);
     const sigP = rt.sigOf(1);
     rt.unmount();

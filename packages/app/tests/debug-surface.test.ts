@@ -224,6 +224,13 @@ describe('调试面 · 源形状守门（懒装载与既有行为不被顺手改
     expect(shellLayout).toMatch(/import\('\.\.\/debug\/debug-registry'\)/);
   });
 
+  it('state().sessionRoot 读壳层最新会话根：普通文件夹也能被 open-project 裁决', () => {
+    const installDebug = read('packages/app/src/debug/install-debug.ts');
+    expect(installDebug).toContain('sessionRoot: getDebugCommandRunner()?.sessionRoot() ?? null');
+    expect(shellLayout).toContain('sessionRoot: () => sessionRootRef.current');
+    expect(shellLayout).toContain('sessionRootRef.current = sessionRoot ?? null');
+  });
+
   it('invoke.ts：未选入时的原报错文案逐字保留（浏览器开发壳既有口径）', () => {
     expect(invokeSrc).toMatch(/Tauri IPC 不可用（当前为浏览器环境，命令：\$\{cmd\}）。请通过桌面壳运行。/);
   });

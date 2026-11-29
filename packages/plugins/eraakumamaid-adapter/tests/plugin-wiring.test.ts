@@ -34,6 +34,7 @@ type Listener = (payload: unknown) => void;
 function activate(): {
   registered: Registered[];
   ctx: PluginContext;
+  emitted: Array<{ type: string; payload: unknown }>;
   /** 触发某个内核事件的全部订阅者（本包只订阅，不发射） */
   fire: (event: string, payload: unknown) => void;
   /** `workspaces.list()` 被调了几次（钉「项目列表该重拉」这一条） */
@@ -41,6 +42,7 @@ function activate(): {
 } {
   const registered: Registered[] = [];
   const listeners = new Map<string, Listener[]>();
+  const emitted: Array<{ type: string; payload: unknown }> = [];
   let listCalls = 0;
   const io = {
     listDir: async () => [],
@@ -54,7 +56,7 @@ function activate(): {
     log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
     onDispose: () => {},
     bus: {
-      emit: () => {},
+      emit: (type: string, payload: unknown) => emitted.push({ type, payload }),
       on: (event: string, cb: Listener) => {
         const list = listeners.get(event) ?? [];
         list.push(cb);
@@ -92,6 +94,7 @@ function activate(): {
   return {
     registered,
     ctx,
+    emitted,
     fire: (event, payload) => {
       for (const cb of listeners.get(event) ?? []) cb(payload);
     },
@@ -127,6 +130,31 @@ describe('eraAkumaMaid · 项目面板与向导族接线', () => {
       expect(id.startsWith('eraakumamaid.')).toBe(true);
       expect(id.startsWith('eratw.')).toBe(false);
     }
+  });
+
+  it('当前 adapter 或无 adapter 约束时打开新建项目向导', () => {
+    for (const adapterId of [undefined, 'eraakumamaid']) {
+      const { fire, emitted } = activate();
+      fire('workspace.newProjectRequested', {
+        requestToken: 'kojo-am-1',
+        projectKind: 'kojo',
+        ...(adapterId !== undefined ? { adapterId } : {}),
+      });
+      expect(emitted).toContainEqual({
+        type: 'ui.overlay.open',
+        payload: { id: NEW_KOJO_PROJECT_OVERLAY_ID, source: 'eraakumamaid-adapter' },
+      });
+    }
+  });
+
+  it('显式 adapterId 属于别的游戏时不抢新建项目向导', () => {
+    const { fire, emitted } = activate();
+    fire('workspace.newProjectRequested', {
+      requestToken: 'kojo-am-2',
+      projectKind: 'kojo',
+      adapterId: 'eratw',
+    });
+    expect(emitted.some((e) => e.type === 'ui.overlay.open')).toBe(false);
   });
 
   it('游戏侧供数接上了本游戏的脚手架（面数取自文件规格表，不是写死的数）', () => {

@@ -323,6 +323,10 @@ export interface ScaffoldParts {
   readonly stubExt: string;
   /** README 内容（惰性：只在真装配时求值） */
   readonly readme: () => string;
+  /** 默认生成 README；普通项目可显式关闭。 */
+  readonly includeReadme?: boolean;
+  /** 默认执行完整身份校验；极简起手项目可关闭，由适配器补角色事实校验。 */
+  readonly validateIdentity?: boolean;
   /** 单面空壳内容 */
   readonly stub: (face: ScaffoldFaceSpec) => string;
   /** 附加文件（如游戏要求的角色表 CSV）；`undefined` = 无 */
@@ -339,11 +343,11 @@ export interface ScaffoldParts {
  * 台词文件更"基础设施"，作者在文件树里从上往下看时先看到它更合直觉。
  */
 export function assembleScaffold(parts: ScaffoldParts): ScaffoldFileSet {
-  assertScaffoldIdentity(parts.identity);
+  if (parts.validateIdentity !== false) assertScaffoldIdentity(parts.identity);
   parts.assertExtra?.(parts.identity);
 
   const files: Record<string, string> = {};
-  files['README.md'] = parts.readme();
+  if (parts.includeReadme !== false) files['README.md'] = parts.readme();
   for (const [name, text] of Object.entries(parts.extraFiles?.() ?? {})) files[name] = text;
   for (const face of parts.faces) files[`${face.stem}${parts.stubExt}`] = parts.stub(face);
 

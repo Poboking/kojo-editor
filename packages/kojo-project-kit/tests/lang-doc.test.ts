@@ -2,7 +2,7 @@
  * 语言档（起手写法）的共享层判据（NEW-ERB 2026-10-20；P0-5 2026-11-02）。
  *
  * 两件事分开守：
- * ① **行为面**——P0-5 后默认档 = Kojo 2.0（糖档随 kojo1 一起封存、原生档作为老路径留着）、
+ * ① **行为面**——P1-3 后默认档 = 原生（Kojo 2.0 显式可选且保留警示、糖档随 kojo1 封存）、
  *    草稿里的键"没声明就不出现"、落点预览那句随档位现算；
  * ② **边界本身**——扩展名不许在任何向导/供数文件里手抄（手法照 `app/tests/kojo-extension-single-source.test.ts`：
  *   连注释行一起查、按行 + 处数钉死，多一处即红）。
@@ -19,6 +19,7 @@ import {
   DEFAULT_KOJO_LANG_DOC,
   KOJO_LANG_DOC_CHOICES,
   KOJO_LANG_DOC_VALUES,
+  NEW_PROJECT_TEMPLATE_DEFAULTS,
   composeScaffoldDraft,
   draftLangDoc,
   kojo2SwitchChoices,
@@ -46,11 +47,13 @@ const form = {
 };
 
 describe('① 档位与扩展名：只由契约单源派生', () => {
-  it('三档、默认 Kojo 2.0、取值清单就是这三档（糖档随 kojo1 封存）', () => {
-    expect(KOJO_LANG_DOC_VALUES).toEqual(['kojo2', 'native', 'sugar']);
-    expect(DEFAULT_KOJO_LANG_DOC).toBe('kojo2');
+  it('三档、默认原生、取值清单顺序与默认一致（Kojo 2.0 显式可选）', () => {
+    expect(KOJO_LANG_DOC_VALUES).toEqual(['native', 'kojo2', 'sugar']);
+    expect(DEFAULT_KOJO_LANG_DOC).toBe('native');
     expect(KOJO_LANG_DOC_CHOICES.map((c) => c.value)).toEqual([...KOJO_LANG_DOC_VALUES]);
     expect(KOJO_LANG_DOC_CHOICES[0]!.value).toBe(DEFAULT_KOJO_LANG_DOC);
+    expect(kojoLangDocChoice('native').label).toContain('默认');
+    expect(kojoLangDocChoice('kojo2').label).toContain('可选');
   });
 
   it('扩展名取自契约三份清单（2.0 = 主场单源；糖 = 封存层源；原生 = 正文方言第一项的大写形态）', () => {
@@ -89,7 +92,7 @@ describe('① 档位与扩展名：只由契约单源派生', () => {
     expect(normalizeKojoLangDoc(null)).toBe(DEFAULT_KOJO_LANG_DOC);
     expect(normalizeKojoLangDoc('sao' as never)).toBe(DEFAULT_KOJO_LANG_DOC);
     expect(kojoLangDocChoice('bogus' as never).value).toBe(DEFAULT_KOJO_LANG_DOC);
-    expect(kojoLangDocPreviewParenthesis(undefined)).toBe(kojoLangDocPreviewParenthesis('kojo2'));
+    expect(kojoLangDocPreviewParenthesis(undefined)).toBe(kojoLangDocPreviewParenthesis('native'));
   });
 });
 
@@ -138,6 +141,18 @@ describe('② 声明通道：没有声明就没有这一格', () => {
     expect(draftLangDoc(two, 'bogus' as never)).toEqual({ langDoc: DEFAULT_KOJO_LANG_DOC });
   });
 
+  it('显式模板选项默认关闭；旧调用不追加开关键（additive）', () => {
+    expect(NEW_PROJECT_TEMPLATE_DEFAULTS).toEqual({ includeReadme: false, includeCoreFaces: false });
+    const minimal = composeScaffoldDraft(form, two, 'native', NEW_PROJECT_TEMPLATE_DEFAULTS);
+    expect(minimal.includeReadme).toBe(false);
+    expect(minimal.includeCoreFaces).toBe(false);
+    const full = composeScaffoldDraft(form, two, 'native', { includeReadme: true, includeCoreFaces: true });
+    expect(full.includeReadme).toBe(true);
+    expect(full.includeCoreFaces).toBe(true);
+    expect(composeScaffoldDraft(form, [], 'native')).not.toHaveProperty('includeReadme');
+    expect(composeScaffoldDraft(form, [], 'native')).not.toHaveProperty('includeCoreFaces');
+  });
+
   it('键的位置：langDoc 由展开追加在末尾（既有字段次序不动，meta/落盘路径零影响）', () => {
     const keys = Object.keys(composeScaffoldDraft(form, two, 'sugar'));
     expect(keys.slice(0, 7)).toEqual(['workName', 'authorName', 'version', 'charaNo', 'charaName', 'license', 'extra']);
@@ -145,24 +160,29 @@ describe('② 声明通道：没有声明就没有这一格', () => {
   });
 });
 
-describe('③ 落点预览那句：随档位现算（缺省 = Kojo 2.0，糖档写明封存）', () => {
-  const KOJO2_PAREN = `（${kojoLangDocExtension('kojo2')}，Kojo 2.0 写法，带一份能解析的起手正文）`;
+describe('③ 落点预览那句：随档位现算（缺省 = 原生，糖档写明封存）', () => {
   const NATIVE_PAREN = `（${kojoLangDocExtension('native')}，只写原生语法、不经转译）`;
+  const KOJO2_PAREN = `（${kojoLangDocExtension('kojo2')}，Kojo 2.0 写法，带一份能解析的起手正文）`;
   const SUGAR_PAREN = `（${kojoLangDocExtension('sugar')}，kojo1 封存写法，可写糖也可写原生 ERB）`;
 
-  it('缺省 = Kojo 2.0 档那句；糖档由同一骨架换括注', () => {
+  it('缺省 = 原生档那句；完整模板才额外列出 README / 核心面 / LICENSE', () => {
     const args = { fileCount: 9, coreFaceCount: 8, licenseProduces: true, previewNote: '不含四件套，也不含活函数' };
     expect(scaffoldPreviewLine(args)).toBe(
-      `将生成 9 个文件：中文 README + 8 个核心面空壳${KOJO2_PAREN} + LICENSE；不含四件套，也不含活函数`,
+      `将生成 9 个文件：1 个起手文件${NATIVE_PAREN} + LICENSE；不含四件套，也不含活函数`,
     );
-    expect(scaffoldPreviewLine({ ...args, langDoc: 'sugar' })).toBe(
+    expect(scaffoldPreviewLine({
+      ...args,
+      langDoc: 'sugar',
+      includeReadme: true,
+      includeCoreFaces: true,
+    })).toBe(
       `将生成 9 个文件：中文 README + 8 个核心面空壳${SUGAR_PAREN} + LICENSE；不含四件套，也不含活函数`,
     );
   });
 
   it('无 LICENSE / 无补充说明那两段拼接形态照旧', () => {
-    expect(scaffoldPreviewLine({ fileCount: 9, coreFaceCount: 8, licenseProduces: false })).toBe(
-      `将生成 9 个文件：中文 README + 8 个核心面空壳${KOJO2_PAREN}`,
+    expect(scaffoldPreviewLine({ fileCount: 1, coreFaceCount: 8, licenseProduces: false })).toBe(
+      `将生成 1 个文件：1 个起手文件${NATIVE_PAREN}`,
     );
   });
 
@@ -205,7 +225,7 @@ describe('④ 单源守卫：向导与档位文件里一个扩展名字面量都
 
   it('糖档扩展名在本文件里的唯一写法是"取契约常量"（不许退回字面量）', () => {
     const lang = read('packages/kojo-project-kit/src/lang-doc.ts').join('\n');
-    expect(lang).toMatch(/export const DEFAULT_KOJO_LANG_DOC: KojoLangDoc = 'kojo2';/);
+    expect(lang).toMatch(/export const DEFAULT_KOJO_LANG_DOC: KojoLangDoc = 'native';/);
     expect(lang).toMatch(/if \(doc === 'kojo2'\) return KOJO_SOURCE_EXTENSION;/);
     expect(lang).toMatch(/if \(doc === 'sugar'\) return KOJO_LEGACY_SOURCE_EXTENSION;/);
     expect(lang).toMatch(/const body = ERB_BODY_EXTENSIONS\[0\];/);
@@ -223,7 +243,7 @@ describe('④ 单源守卫：向导与档位文件里一个扩展名字面量都
     expect(line, 'FACE_STUB_EXT 的定义行').toBeDefined();
     expect(line).not.toMatch(/['"`]\.kojo['"`]/);
     expect(sc.join('\n')).toMatch(
-      /import \{ kojoLangDocExtension, normalizeKojoLangDoc, type KojoLangDoc \} from '@kojo\/kojo-project-kit';/,
+      /import \{[\s\S]*?kojoLangDocExtension[\s\S]*?type KojoLangDoc[\s\S]*?\} from '@kojo\/kojo-project-kit';/,
     );
   });
 
@@ -239,7 +259,7 @@ describe('④ 单源守卫：向导与档位文件里一个扩展名字面量都
 
 /**
  * 「这一版导出 / 部署链还没接到 2.0」从前只是档位说明行里的一句灰字，而选下去之后
- * 两腿都**报成功**、游戏里却什么都不会多出来——一句灰字拦不住这种成功。
+ * 两腿都**报成功**、游戏里却什么都不会多出来——一句灰字拦不住这种"成功"。
  * 本批把它升级成拦路警示 + 一键切换（渲染面见 `new-project-wizard-tier.test.ts`），
  * 这一组钉的是文案本身与"哪些档该出声、哪些档不该"。
  */
@@ -265,8 +285,8 @@ describe('⑤ 2.0 档拦路警示：说清后果，并给出一键切换的去�
     expect(kojo2TierWarning('sugar')).toBeNull();
   });
 
-  it('认不出的取值回落缺省档 = 2.0 ⇒ 警示跟着出现（不静默当成没风险）', () => {
-    expect(kojo2TierWarning(undefined)).not.toBeNull();
+  it('认不出的取值回落缺省档 = 原生 ⇒ 不误报 2.0 风险', () => {
+    expect(kojo2TierWarning(undefined)).toBeNull();
     expect(kojo2TierWarning('bogus' as never)).toBe(kojo2TierWarning(DEFAULT_KOJO_LANG_DOC));
   });
 

@@ -913,7 +913,8 @@ seg('cli', ['session', 'editor'], async (c) => {
 
   // ⑫c close-project → 无工程相位 → 再开第二个工程（fixtures/mini-game 的副本）。
   //     换工程是"看起来切了、其实还挂在旧根"的高发地（PITFALLS 230 同族假绿），所以判据是
-  //     「相位回 welcome + rootDir 复位 + 文件树消失」三样齐全，再要求新根**逐字**等于副本。
+  //     「相位回 welcome + rootDir 复位 + 文件树不可见」三样齐全，再要求新根**逐字**等于副本。
+  //     ERB-first 工作台在 welcome 相位保留常驻壳层，空树容器可仍在 DOM；判据看实际可见性。
   //
   //     关之前先收脏：⑤c 的 format() 可能真改了正文 ⇒ dirtyPaths>0 ⇒ workbench.closeProject
   //     会先弹「有未保存的修改」确认框（App.requestCloseProject 的既有行为），CLI 只会干等到
@@ -938,19 +939,24 @@ seg('cli', ['session', 'editor'], async (c) => {
   } catch {
     // 不在这里红：下面一次读三样读数，红的时候能直接看出是"相位没退"还是"根没清"
   }
-  stateAfterClose = await cdp.evalJs(`({
-    phase: __kojoDebug.state().phase,
-    rootDir: (__kojoDebug.state().project ?? {}).rootDir ?? null,
-    tree: !!document.querySelector('.file-tree'),
-  })`);
+  stateAfterClose = await cdp.evalJs(`(() => {
+    const tree = document.querySelector('.file-tree');
+    return {
+      phase: __kojoDebug.state().phase,
+      rootDir: (__kojoDebug.state().project ?? {}).rootDir ?? null,
+      treeMounted: tree !== null,
+      treeVisible: tree !== null && getComputedStyle(tree).display !== 'none' && tree.getClientRects().length > 0,
+      treeRows: tree?.querySelectorAll('[role="treeitem"]').length ?? 0,
+    };
+  })()`);
   check(
-    'close-project 回到「无工程」相位（相位/根/文件树三样都复位）',
+    'close-project 回到「无工程」相位（相位/根复位，文件树不可见）',
     closeRes.code === 0 &&
       dirtyCleared &&
       stateAfterClose?.phase === 'welcome' &&
       !stateAfterClose?.rootDir &&
-      stateAfterClose?.tree === false,
-    `exit=${closeRes.code} · 脏=${dirtyBefore ? `先全部保存，清零=${dirtyCleared}` : '无'} · 相位=${stateAfterClose?.phase} · rootDir=${JSON.stringify(stateAfterClose?.rootDir)} · 树=${stateAfterClose?.tree} · ${closeRes.tail}`,
+      stateAfterClose?.treeVisible === false,
+    `exit=${closeRes.code} · 脏=${dirtyBefore ? `先全部保存，清零=${dirtyCleared}` : '无'} · 相位=${stateAfterClose?.phase} · rootDir=${JSON.stringify(stateAfterClose?.rootDir)} · 树挂载=${stateAfterClose?.treeMounted} · 树可见=${stateAfterClose?.treeVisible} · 树行=${stateAfterClose?.treeRows} · ${closeRes.tail}`,
   );
 
   const norm = (p) => {
@@ -1339,8 +1345,8 @@ seg('legs-probes', ['session', 'editor'], async (c) => {
  * ③ **P1 的失败面**：两条入口都不命中时必须**如实红**，且文案带两腿各自的读数
  *    （闸不会红了去猜"是不是树空了"）。
  * ④ **P2 的裁决位**：`open-project` 现在以 state 裁决（`opening`＝`.welcome-open[disabled]`、
- *    `projectOpened`＝`state().project`）。这一条在欢迎相位取一次常态读数：`disabled===false`
- *    （内核已装配、不在 opening）——慢盘的假红就红在把"还在开"读成了"回到欢迎页"，
+ *    `sessionOpened`＝`state().sessionRoot`，兼容旧 `projectOpened`）。这一条在欢迎相位取一次常态读数：
+ *    `disabled===false`（内核已装配、不在 opening）——慢盘的假红就红在把"还在开"读成了"回到欢迎页"，
  *    这枚锚读不到，判据就没有裁决位可用。
  *
  * 段依赖 `editor`（①② 要焦点编辑器）与 `session`（③ 要 CLI 子进程）；④ 收尾时把项目关掉
@@ -1460,6 +1466,7 @@ seg('kw36', ['session', 'editor'], async (c) => {
         // 这两枚就是 cmdOpenProject 第 4 步新读的裁决位（读不到＝判据没有 state 可依）
         opening: !!btn && btn.disabled === true,
         projectOpened: !!(st && st.project),
+        sessionOpened: !!(st && typeof st.sessionRoot === 'string' && st.sessionRoot),
       };
     })()`)
     .catch((err) => ({ evalError: String(err?.message ?? err) }));
@@ -1469,8 +1476,52 @@ seg('kw36', ['session', 'editor'], async (c) => {
       anchor?.hasButton === true &&
       anchor?.phase === 'welcome' &&
       anchor?.opening === false &&
-      anchor?.projectOpened === false,
+      anchor?.projectOpened === false &&
+      anchor?.sessionOpened === false,
     `close-project exit=${closeBack.code} · ${JSON.stringify(anchor)}`,
+  );
+});
+
+
+/* ============ ordinary-folder：普通文件夹也是合法编辑器会话 ============
+ * ERB-first 的硬验收：没有游戏适配器时 open-project 仍应成功，project 保持 null，
+ * 但 sessionRoot / 文件树 / Monaco 都必须就位。旧 CLI 只等 project.rootDir，会把这条真成功钉成超时。
+ * ==================================================================================== */
+seg('ordinary-folder', ['session'], async (c) => {
+  const { cdp, sandbox } = c;
+  const runCli = c.runCli;
+  const dir = path.join(sandbox, 'ordinary-folder');
+  const file = path.join(dir, 'note.erb');
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.writeFile(file, 'PRINTFORM %CSTR("普通文件夹")\n', 'utf8');
+
+  const opened = await runCli(['open-project', dir, '--writable'], 180000);
+  const state = await cdp.evalJs(`(() => {
+    const s = __kojoDebug.state();
+    return {
+      phase: String(s.phase ?? ''),
+      sessionRoot: s.sessionRoot ?? null,
+      project: s.project,
+      tree: !!document.querySelector('.file-tree'),
+    };
+  })()`);
+  const norm = (p) => String(p ?? '').replace(/\\/g, '/').toLowerCase();
+  check(
+    '普通文件夹无游戏项目也能开：sessionRoot 逐字对拍，project 为 null，文件树在场',
+    opened.code === 0 &&
+      state?.phase === 'project' &&
+      norm(state?.sessionRoot) === norm(dir) &&
+      state?.project === null &&
+      state?.tree === true,
+    `exit=${opened.code} · ${JSON.stringify(state)} · ${opened.tail}`,
+  );
+
+  const fileOpened = await runCli(['open-file', 'note.erb'], 120000);
+  const info = await cdp.evalJs('__kojoDebug.editor.info()');
+  check(
+    '普通文件夹里的 ERB 直接进 Monaco，不要求先识别游戏',
+    fileOpened.code === 0 && norm(info?.path) === norm(file) && String(info?.languageId ?? '').includes('erb'),
+    `exit=${fileOpened.code} · editor=${JSON.stringify(info)} · ${fileOpened.tail}`,
   );
 });
 

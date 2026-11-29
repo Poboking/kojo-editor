@@ -45,6 +45,7 @@ function harness(files: Record<string, string>) {
       fake.dispose = () => {
         m.disposed = true;
       };
+      fake.getAlternativeVersionId = () => 1;
       models.push(m);
       return fake;
     }),
@@ -63,6 +64,23 @@ describe('池运行期 · 恢复件基线钉在"建 model 那一刻"', () => {
     expect(h.pool.baseline('a.erb')).toBe(0); // 0 ≠ 任何真实版本号 ⇒ O(1) 脏判定恒"未保存脏"
     expect((h.models[0]! as FakeModel).value).toContain('recovered-draft');
     expect(h.deps.readText).not.toHaveBeenCalled();
+  });
+
+  it('Untitled 恢复快照建脏模型：正文不读盘、基线为 0，关闭后不复活旧稿', async () => {
+    const h = harness({});
+    const path = '__untitled__/1.erb';
+    const recovered = await h.pool.acquire(kernel, path, SNAPSHOT);
+    expect(recovered.fromRecovery).toBe(true);
+    expect(recovered.encoding).toBe('utf-16le');
+    expect(recovered.eol).toBe('CRLF');
+    expect((recovered.model as unknown as FakeModel).value).toContain('recovered-draft');
+    expect(h.pool.baseline(path)).toBe(0);
+    expect(h.deps.readText).not.toHaveBeenCalled();
+    expect(h.pool.release(path)).toBe(0);
+    expect(h.models[0]!.disposed).toBe(true);
+    const fresh = await h.pool.acquire(kernel, path);
+    expect(fresh.fromRecovery).toBe(false);
+    expect((fresh.model as unknown as FakeModel).value).toBe(`${path}::`);
   });
 
   it('cancelled → 对称 release → 同快照重拿：仍从恢复内容重建、基线仍是 0（旧语义在此洗成当前版本号）', async () => {
