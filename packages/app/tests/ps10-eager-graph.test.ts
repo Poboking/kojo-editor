@@ -1821,10 +1821,17 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //         被关规则可见性那条 info 诊断）
     //       · +282 B `plugin-api/diagnostic-copy.ts`（`ERB_GOVERNANCE_SWITCH_ACTIVE` + 中文短名）
     //     `plugin-api/erb-types.ts`（+1,421 B，服务契约扩两个只读方法）是**类型面**、不进图，不计。
+    //   - **ERBDIAG 三路池 · U7 FLOW 不可达代码（2026-11-29，flow 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,531 KB · 3,615,278 B**（+6,311 B；文件数 201 不变）。
+    //     KB 闸 3,524 → **3,531**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +5,652 B `erb-parser/dataflow.ts`（U7 第三收集器：`RETURN` 后同层语句；
+    //         `TRYGOTO` 一族不建边、`GOTO`/`JUMP` 与分支块内 RETURN 整个放行）
+    //       · +414 B `erb-parser/offload.ts`（flow SLOT 第三条腿 + 失败规则名 `dataflow-unreachable`）
+    //       · +245 B `plugin-api/diagnostic-copy.ts`（`ERB_UNREACHABLE_CODE` + 中文短名）
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,524 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,531 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_524);
+    expect(totalKb).toBeLessThanOrEqual(3_531);
     expect(files.length).toBeLessThanOrEqual(201);
   });
 
