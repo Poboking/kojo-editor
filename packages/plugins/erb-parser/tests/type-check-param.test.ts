@@ -1,10 +1,10 @@
 /**
  * ERB 类型诊断（`type-check.ts`）U10「实参↔形参类型对位」单测。
  *
- * 判据红线（BOARD ERBDIAG-TYPE ③）：两侧都必须可证才对位。2026-11-29 开工前事实勘察：
- * `ErbParam` 契约只有 `name` / `hasDefault`，无类型字段；默认值表达式未保留；本腿输入
- * 不带项目索引，跨文件定义侧形参表取不到；作用域事实亦缺（详见 `type-check.ts` 头注
- * U10 段）。⇒ 本腿 **parked**：收集器恒空、不产诊断码。
+ * 判据红线（BOARD ERBDIAG-TYPE ③）：两侧都必须可证才对位。两轮勘察结论（详见
+ * `type-check.ts` 头注 U10 段）：`ARG` / `ARGS` 族前缀类型虽可由槽名归类，但裸名 /
+ * 局部 dim 槽类型缺作用域事实，数值→文字列方向受运行期开关门控；本腿输入也不带项目
+ * 索引。⇒ 本腿 **parked**：收集器恒空、不产诊断码，族前缀槽这一轮同样不判。
  *
  * 本文件钉 parked 口径：可证实参的用户函数调用点、以及各种不可证实参形态，一律零产出；
  * 防未来误把不可证的形参侧当成可证而上屏。本文件不钉 U8（赋值）/ U9（二元运算）。
@@ -25,6 +25,11 @@ describe('U10 · parked：可证实参的用户函数调用点零产出', () => 
   it('表达式形：名字(…) 调用 ⇒ 放行', () => {
     const text = '@FOO(NAME)\nRETURN 0\nK = FOO(1, "x")\n';
     expect(runLeg(text)).toEqual([]);
+  });
+
+  it('族前缀槽（ARG / ARGS）：类型虽可由前缀归类，本轮 parked 同样零产出 ⇒ 放行', () => {
+    expect(runLeg('@FOO(ARG, ARGS)\nRETURN 0\nCALL FOO(1, "x")\n')).toEqual([]);
+    expect(runLeg('@FOO(ARG:0, ARGS:1)\nRETURN 0\nK = FOO(2, "y")\n')).toEqual([]);
   });
 
   it('TRY 系调用面 ⇒ 放行', () => {

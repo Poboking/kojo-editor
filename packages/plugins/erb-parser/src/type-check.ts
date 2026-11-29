@@ -2,9 +2,10 @@
  * ERB **类型**诊断（ERBDIAG-TYPE 车道；U8 赋值 + U9 二元运算 + U10 实参↔形参）。
  *
  * 现状：**U8**（赋值类型不符，BOARD ①）与 **U9**（二元运算两侧，BOARD ②）已落；
- * **U10**（实参↔形参对位）开工前先做事实勘察，结论是 parked：形参类型事实本层不可得，
- * 收集器恒空、不产诊断码（见下 U10 段）。各步在本文件以**独立导出函数**组织，
- * 入口契约不动，各腿在 `offload.ts` 的 `LANE-SLOT: type` 块里各自独立调用、可独立回退。
+ * **U10**（实参↔形参对位）两轮事实勘察后 parked：族前缀类型可由槽名前缀归类（无需新字段），
+ * 裸名 / 局部 dim 槽类型缺作用域事实，收集器恒空、不产诊断码（见下 U10 段）。
+ * 各步在本文件以**独立导出函数**组织，入口契约不动，各腿在 `offload.ts` 的
+ * `LANE-SLOT: type` 块里各自独立调用、可独立回退。
  *
  * ## U8 判定口径（赋值）
  *
@@ -70,31 +71,73 @@
  * 运算符优先级 / 结合律建模；嵌套表达式逐腿推导；`? :` 三元；逻辑运算真值类型；
  * 跨文件、跨函数同名类型合并（同 U8）。
  *
- * ## U10 判定口径（自定义函数实参↔形参类型对位）—— **本步 parked：无可证错误，不产诊断码**
+ * ## U10 判定口径（自定义函数实参↔形参类型对位）—— **parked：契约缺作用域化形参类型事实，不产诊断码**
  *
- * ### 事实勘察结论（2026-11-29，开工前先核事实源，不靠推断）
+ * ### 两轮勘察结论（2026-11-29 第一轮负结果；2026-11-30 第二轮「先扩契约再实现」复核，
+ * 引擎反编译树 `_emuera_src/emuera.em` 与官方文档 `function.zh.md` 出处逐条核过）
  *
- * 1. **形参类型字段在契约里不存在**：`ErbParam` 只有 `name` / `hasDefault`
- *    （plugin-api `erb-types.ts`）；scanner `parseParams` 只切槽名与默认值有无，
- *    默认值表达式本身被丢弃。Emuera 用户函数形参写法（`ARG:0` / 裸私有名 / `ref X`）
- *    声明侧就不带类型标注，引擎动态类型，本层没有可抽的形参类型真源。
- * 2. **本腿拿不到跨文件定义侧形参表**：`TypeCheckDiagnosticsInput` 只有
- *    `path` / `text` / `lines` / `visible`，不带 `ErbIndex` / 目录查询；
- *    arity 腿靠 `catalog(normalizedName)` 经索引回查定义（`arityParamsOf`），
- *    本腿同一通道今天没接。
- * 3. **作用域 / 声明位置事实本层拿不到**（沿用 `arity.ts` U11 已记口径）：
- *    无法把形参槽对到函数体局部 `#DIM` 声明；`ErbDim` 无作用域字段、`ErbFunction`
- *    不挂局部 dim。
+ * **引擎侧：形参槽在运行期有固定 operand 类型，调用边界按类型比对。**
+ *
+ * - `Process.CalledFunction.ConvertArg`（`Runtime/Script/Process.CalledFunction.cs:172-229`）
+ *   逐槽取 `destArg = func.Arg[i]`，按 `GetOperandType()` 比对实参：
+ *   - 文字列 → 数值：硬错（`:211-215` `CanNotConvertStrToInt`，无开关可绕）；
+ *   - 数值 → 文字列：受兼容开关 `CompatiFuncArgAutoConvert` 门控（`:218-226`；
+ *     默认 `false`，`Runtime/Config/ConfigData.cs:114`；开则包 `TOSTR`，
+ *     关则 `CanNotConvertIntToStr` 报错）。
+ * - 族前缀固定类型：`Runtime/Script/Statements/Variable/VariableCode.cs:92`
+ *   `ARG = 0x3E | __INTEGER__`；`:106` `ARGS = 0x04 | __STRING__`。
+ *   官方文档 `docs/Emuera/function.zh.md:36`「参数为数值时使用 ARG，为字符串时使用
+ *   ARGS」；`:48` ver1.808 起两侧类型不同直接出错不转换；`:49` 数值传文字列参数需
+ *   改配置或用 `TOSTR`；`:37` / `:53` 函数中 `#DIM` / `#DIMS` 定义的私有变量也可作形参。
+ * - 裸私有名槽类型由函数体局部 `#DIM` / `#DIMS` 声明决定：`Runtime/Script/Data/
+ *   UserDefinedVariable.cs:32-38` `TypeIsStr`；私有变量 per-function 注册
+ *   `Runtime/Script/Statements/LogicalLine.cs:287-303`；`Runtime/Script/Data/
+ *   IdentifierDictionary.cs:367-388` 私有名登记只记名、不记类型。
+ * - 加载期：未写 `= 值` 时默认容器跟随标识符类型合成（`Runtime/Script/Loader/
+ *   ErbLoader.cs:636-644`，long → `SingleLongTerm(0)` / string → `SingleStrTerm("")`）；
+ *   显式默认值类型不匹配抛 `NotMatchTypeArgAndInitialValue`（`:655-656`）。
+ *
+ * ### 本层可得性分层（决定扩不扩契约）
+ *
+ * **可得，但不需要新契约字段**：`ARG:X` / 裸 `ARG` ⇒ 数值；`ARGS:X` / 裸 `ARGS`
+ * ⇒ 文字列。族前缀本身就是真源事实，已留在 `ErbParam.name` 整串里；消费方按前缀
+ * 归类即可，再存一枚 `type?` 只是同一份事实的派生投影重复存放——不为凑功能造字段。
+ *
+ * **本层不可得（沿用既有缺口，严禁猜）**：
+ *
+ * 1. **裸私有名 / 私有数组槽**：类型在函数体局部 `#DIM` / `#DIMS`；`ErbDim` 无作用域
+ *    字段、`ErbFunction` 不挂局部 dim（`erb-types.ts:89-91` 自陈），跨函数同名局部
+ *    变量会互串。真语料实证：`M_KOJO_K69_1_拡張.ERB` 同文件两个函数——行 23 函数内
+ *    `#DIM TRANSBEFORE`（数值，行 24）；行 463 `@K69_TRANSFORM(TRANSBEFORE,TRANSAFTER)`
+ *    体内 `#DIMS TRANSBEFORE`（文字列，行 464）。文件级合并表会把行 91 调用点的数值
+ *    实参误判成文字列（已人工复核为误报形态）。
+ * 2. **全局数组元素槽**（`STR:0` / `A:1`）：全局 / 私有区分与数组声明位置事实缺。
+ * 3. **`ref` 引用槽**：类型随目标变量，需引用目标匹配（引擎 `MatchType`，
+ *    `CalledFunction.cs:192`）。
+ * 4. **数值 → 文字列方向的裁决**：依赖运行期兼容开关 `CompatiFuncArgAutoConvert`，
+ *    编辑器侧没有项目配置面读这枚开关；静态层不可证。
+ *
+ * ### 真语料粗扫读数（2026-11-30，4,258 文件 / 261,743 调用点；临时尺子，非生产判据）
+ *
+ * - 目录命中形参槽 460,456：ARG 129,338 / ARGS 85,961 / 裸名等 245,157；可证实参
+ *   （字面量 + 本文件 dim 名）52,162。
+ * - 文字列 → 数值（引擎硬错方向）：字面量 0；变量 1 例，人工复核为作用域缺口造成的
+ *   误报（见上 1）。
+ * - 数值 → 文字列（开关门方向）：206 例，集中在 mod 自有 helper（`FIRSTTIME` /
+ *   `SET_UPDATECHECK`），静态不可裁决。
  *
  * ### 为什么不扩（fail-open 硬线）
  *
- * - 严禁自造「名字 → 类型」推断；严禁从默认值字面量猜类型；
- * - 两侧都必须可证才判：形参侧恒不可证 ⇒ 整条对位放行，不产诊断码；
+ * - 唯一静态可证的族前缀类型，真源已在 `name` 里；加 `type?` 是派生投影，不是新事实；
+ * - 真正需要新字段的裸名槽类型，缺的是作用域化局部 dim 事实；在那之前接对位判据，
+ *   变量侧必出跨函数串类型误报（已有实证一例）；
+ * - 数值 → 文字列受运行期开关门控，不可证即不报；
+ * - 严禁自造「名字 → 类型」推断；严禁从默认值字面量猜类型；两侧都必须可证才判；
  * - 名 / 位次对位已由 `arity.ts` 的 `ERB_ARITY_MISMATCH` 腿 owning，type 车道不重复判。
  *
  * ### U10 放行清单（未来启用时逐条对应分支；当前 parked 收集器恒空）
  *
- * 1. **形参类型不可证**（契约无字段 / 默认值表达式未保留）⇒ 整腿不判；
+ * 1. **形参类型不可证**（裸名 / 局部 dim / 全局数组槽 / `ref`；族前缀槽本腿也暂不判）⇒ 整腿不判；
  * 2. **实参是表达式 / 函数调用 / 拼接 / `%变量%` / 下标 / 宏展开** ⇒ 该位放行；
  * 3. **目录不认识被调名 / 索引缺席 / 定义体裁剪** ⇒ 不猜；
  * 4. **多处定义形参表不一致** ⇒ 不猜（沿用 `agreedParamsOf` 一致性口径）；
@@ -102,11 +145,20 @@
  * 6. **`TRYCALLLIST` 族 / `CALLFORM` / `FORM` 动态拼接 / 成员访问占槽** ⇒ 不判；
  * 7. **控制流块头 / 条件行**不判（沿用 U8 清单 14）。
  *
- * ### 启用前置（回本单再做时）
+ * ### 启用前置（回本单再做时，缺哪格、归谁）
  *
- * 契约补出形参类型事实（声明侧类型标注 / 目录可查形参类型），并把项目索引（或目录
- * 查询）接进本腿输入；届时复用 U8/U9 的 `buildDeclMap` / `provenOperandType`，
- * 按槽位逐位判，任一侧不可证即该位放行。
+ * 1. **作用域化局部 dim**（scanner / snapshot 车道）：`ErbDim` 加所属函数行号 / 作用域
+ *    标记（或 `ErbFunction` 挂局部 dim 表），解析时按函数边界归位；裸名 / 私有数组槽
+ *    类型由此可绑。
+ * 2. **全局 / 私有区分与数组槽类型**：随上一条作用域事实一起补。
+ * 3. **`ref` 槽类型**：引用目标类型匹配，归变量类型解析（dataflow 既有缺口）。
+ * 4. **数值 → 文字列裁决**：需项目配置面暴露 `CompatiFuncArgAutoConvert`（宿主 /
+ *    设置层）；即使暴露也只作影子档。
+ * 5. **目录通道**：本腿输入今天不带索引；启用时按 arity 腿既有 `catalog(normalizedName)`
+ *    口径 additive 传入（`arityParamsOf` / `agreedParamsOf` 一致性口径复用）。
+ *
+ * 届时复用 U8/U9 的 `buildDeclMap` / `provenOperandType`，按槽位逐位判，任一侧不可证
+ * 即该位放行。
  *
  * ## 纪律（写实现前必读，判据在 `docs/BOARD.md` ERBDIAG-TYPE）
  *
@@ -651,10 +703,11 @@ export function collectBinaryOpDiagnostics(input: TypeCheckDiagnosticsInput): Li
 /**
  * U10 收集器：自定义函数调用点实参↔形参类型对位。
  *
- * **parked（2026-11-29）**：开工前事实勘察确认形参侧类型不可得（缺哪格事实、为什么
- * 不扩，见模块头 U10 段）。两侧可证硬线下形参侧恒不可证 ⇒ 本收集器恒返回空数组，
- * 不登记诊断码；名 / 位次对位归 `arity.ts` 腿。契约补齐形参类型事实后再填判据支路，
- * 届时复用 `buildDeclMap` / `provenOperandType`，输入契约不变。
+ * **parked（2026-11-30 二轮复核）**：族前缀类型可由槽名前缀归类（无需新字段），
+ * 裸名 / 局部 dim 槽类型缺作用域事实；数值→文字列方向受运行期开关门控（缺哪格事实、
+ * 为什么不扩，见模块头 U10 段）。两侧可证硬线下形参侧恒不可证 ⇒ 本收集器恒返回
+ * 空数组，不登记诊断码；名 / 位次对位归 `arity.ts` 腿。契约补齐形参类型事实后再填
+ * 判据支路，届时复用 `buildDeclMap` / `provenOperandType`，输入契约不变。
  */
 export function collectParamTypeDiagnostics(input: TypeCheckDiagnosticsInput): LineDecoration[] {
   const { path, text } = input;
