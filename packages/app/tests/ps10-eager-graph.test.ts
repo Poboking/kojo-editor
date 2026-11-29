@@ -1828,10 +1828,17 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //         `TRYGOTO` 一族不建边、`GOTO`/`JUMP` 与分支块内 RETURN 整个放行）
     //       · +414 B `erb-parser/offload.ts`（flow SLOT 第三条腿 + 失败规则名 `dataflow-unreachable`）
     //       · +245 B `plugin-api/diagnostic-copy.ts`（`ERB_UNREACHABLE_CODE` + 中文短名）
+    //   - **ERBDIAG 三路池 · U8 TYPE 赋值类型不符（2026-11-29，type 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,545 KB · 3,629,862 B**（+14,584 B；文件数 201 不变）。
+    //     KB 闸 3,531 → **3,545**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +14,076 B `erb-parser/type-check.ts`（1,999 → 16,076：U8 本体，`#DIM` 族声明真源 +
+    //         右值可证常量对账 + 14 条 fail-open 头注；两码全部 `shadow: true`，宿主上屏 0 条）
+    //       · +508 B `plugin-api/diagnostic-copy.ts`（`ERB_ASSIGN_STR_FROM_NUMBER` /
+    //         `ERB_ASSIGN_NUM_FROM_STRING` + 中文短名）
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,531 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,545 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_531);
+    expect(totalKb).toBeLessThanOrEqual(3_545);
     expect(files.length).toBeLessThanOrEqual(201);
   });
 
