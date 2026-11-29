@@ -1859,11 +1859,22 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     不进图的两项：`app/ui/CallHierarchyOverlay.tsx`（+1,452 B，浮层懒链）、
     //     `plugin-api/slots-types.ts`（+590 B，`unprovable?: readonly string[]` 类型面）。
     //     只读视图：零写盘、零诊断产出，本单不进 `diagnostic-copy.ts` 码表。
+    //   - **ERBDIAG 三路池 · U12 REFAC 提取到新函数（2026-11-29，refac 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,579 KB · 3,665,300 B**（+18,079 B，**文件数 201 → 202**）。
+    //     文件闸 201 → **202**、KB 闸 3,562 → **3,579**（余量各 0）。逐文件归因（git blob，
+    //     进图两项之和与总增量逐字相等）：
+    //       · **+16,477 B `erb-parser/src/extract-function.ts`（新文件，进图）**——纯计划器，
+    //         零 IO / 零 Monaco / 零诊断；codeAction 契约是同步提供 edits、无异步计划通道，
+    //         只能被 `plugin.ts` 静态 import，走不了懒面（这是本单唯一新进图文件）
+    //       · +1,602 B `erb-parser/plugin.ts`（order 32 `erb-extract-function` 注册段）
+    //     不进图的三项（+1,372 B，与差额逐字相等）：`app/ui/editor-global-providers.ts`
+    //     +863 B（选区放行 / 缓存键）、`app/monaco/kojo-code-action.ts` +149 B（选区透传）、
+    //     `plugin-api/slots-types.ts` +360 B（`selection?` 类型面）。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,562 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,579 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_562);
-    expect(files.length).toBeLessThanOrEqual(201);
+    expect(totalKb).toBeLessThanOrEqual(3_579);
+    expect(files.length).toBeLessThanOrEqual(202);
   });
 
   /**
