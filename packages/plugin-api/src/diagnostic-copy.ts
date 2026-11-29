@@ -152,7 +152,6 @@ export const NATIVE_SEMANTIC_CODES = [
   'ERB_LABEL_TARGET_MISSING',
   /* --- LANE: flow --- */
   'ERB_UNUSED_LOCAL_DIM',
-  'ERB_READ_BEFORE_ASSIGN',
   'ERB_UNREACHABLE_CODE',
   /* --- LANE: type --- */
   'ERB_ASSIGN_STR_FROM_NUMBER',
@@ -357,10 +356,6 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   'ERB_UNUSED_LOCAL_DIM': {
     name: '局部变量没被读取',
     detail: '这个函数内声明的局部 #DIM 变量一直没有被读取；别名、动态数组等间接写入形态本检查不判。',
-  },
-  'ERB_READ_BEFORE_ASSIGN': {
-    name: '变量可能没赋值就被读',
-    detail: '这个局部变量在被读取前，本函数体内没有一条必经的赋值路径；分支、循环、异常、跳转等汇合点本检查不猜。',
   },
   'ERB_UNREACHABLE_CODE': {
     name: 'RETURN 之后的不可达语句',
