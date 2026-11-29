@@ -47,9 +47,12 @@ export {
   ERB_DIAGNOSTICS_RULE_FAILED,
   UNDEFINED_NAME_DIAGNOSTICS_ENABLED,
   collectErbSemanticDiagnostics,
+  parseSuppressDirectives,
   type ErbDiagnosticsRuleFailure,
   type ErbSemanticDiagnosticsOptions,
   type ErbSemanticDiagnosticsResult,
+  type SuppressionDirective,
+  type SuppressionParseResult,
 } from './offload';
 // 引擎指令名全集（A3；出处 = Emuera `enum FunctionCode`，静态数据，不进索引契约）
 export {

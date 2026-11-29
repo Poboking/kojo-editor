@@ -1394,9 +1394,24 @@ export function App(): ReactElement {
           import('./problem-fix-apply').then((mm) => mm.applyPlannedLineEdits(path, planned)),
       });
     });
+    // 治理读数座（ERBDIAG-GOV 面板接线批）：面板只读服务快照与打开文本，写动作一条不走
+    // 这座；与 problem-fix 座同法走动态 import，不给开机图添边。
+    void import('./problem-store').then((ps) => {
+      if (disposed) return;
+      ps.setGovernanceHost({
+        snapshot: () =>
+          kernel.services.tryGet<ErbParserService>('erb.parser')?.governanceSnapshot?.() ?? null,
+        documentOf: (path) => {
+          const model = openModelAcrossGroups(path);
+          if (!model || model.isDisposed()) return null;
+          return { text: model.getValue() };
+        },
+      });
+    });
     return () => {
       disposed = true;
       void import('./problem-fix').then((m) => m.setProblemFixHost(null));
+      void import('./problem-store').then((ps) => ps.setGovernanceHost(null));
     };
   }, [kernel]);
 

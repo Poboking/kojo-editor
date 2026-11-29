@@ -912,3 +912,85 @@ describe('erb-parser 插件 · 引擎保留名接线（LAU-D2）', () => {
     expect(found).toEqual([]);
   });
 });
+
+/* ============ 治理改态 ⇒ 装饰失效广播（ERBDIAG-GOV 面板接线批） ============ */
+
+/**
+ * 开关 / 基线 / 影子档翻转改的是插件内存态，缓冲区文本版本没变 ⇒ 既有
+ * `file.changed` 刷新链不会自然触发。这里钉：五类改态之后必须逐文件发
+ * `editor.decorationsInvalidated`（既有事件，宿主收到后按路径重算波浪线），
+ * 让关掉的码消失、其余码一字不变。索引未构建时不发、不猜路径。
+ */
+describe('治理改态：翻转后逐文件发 editor.decorationsInvalidated', () => {
+  const FILE_A = '/root/a.ERB';
+  const FILE_B = '/root/sub/b.ERB';
+
+  async function setupGovernance() {
+    const activated = activatePlugin(
+      fakeIO({
+        [FILE_A]: '@ALPHA\nPRINTL 1\n',
+        [FILE_B]: '@BETA\nPRINTL 2\n',
+      }),
+    );
+    const parser = activated.services.get('erb.parser') as ErbParserService;
+    await parser.buildIndex(['/root']);
+    const invalidated: string[] = [];
+    activated.bus.on('editor.decorationsInvalidated', (ev) => {
+      invalidated.push((ev as { filePath: string }).filePath);
+    });
+    return { ...activated, parser, invalidated };
+  }
+
+  it('按码关闭 ⇒ 已索引两份文件各失效一次；恢复时再广播一轮', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.setDiagnosticCodeDisabled!('ERB_ARITY_MISMATCH', true);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    expect(parser.governanceSnapshot!().disabledCodes).toContain('ERB_ARITY_MISMATCH');
+    invalidated.length = 0;
+    await parser.setDiagnosticCodeDisabled!('ERB_ARITY_MISMATCH', false);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+  });
+
+  it('按规则关闭 ⇒ 两份文件各失效一次；快照跟随名单', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.setDiagnosticRuleDisabled!('arity', true);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    expect(parser.governanceSnapshot!().disabledRules).toContain('arity');
+  });
+
+  it('影子档放行 / 收回 ⇒ 两份文件各失效一次，快照跟随', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.setMissingRequiredEnabled!(true);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    expect(parser.governanceSnapshot!().missingRequiredEnabled).toBe(true);
+    invalidated.length = 0;
+    await parser.setMissingRequiredEnabled!(false);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+  });
+
+  it('冻结 / 清空基线 ⇒ 两份文件各失效一次', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.freezeDiagnosticBaseline!([
+      { path: FILE_A, code: 'ERB_UNDEFINED_NAME', line: 2, message: '用了没定义的名字' },
+    ]);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    invalidated.length = 0;
+    await parser.clearDiagnosticBaseline!();
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+  });
+
+  it('索引未构建 ⇒ 改态不发失效事件（不炸、不猜路径）', async () => {
+    const activated = activatePlugin(fakeIO({}));
+    const parser = activated.services.get('erb.parser') as ErbParserService;
+    const invalidated: string[] = [];
+    activated.bus.on('editor.decorationsInvalidated', (ev) => {
+      invalidated.push((ev as { filePath: string }).filePath);
+    });
+    await parser.setDiagnosticCodeDisabled!('ERB_ARITY_MISMATCH', true);
+    await parser.setDiagnosticRuleDisabled!('arity', true);
+    await parser.setMissingRequiredEnabled!(true);
+    await parser.freezeDiagnosticBaseline!([]);
+    await parser.clearDiagnosticBaseline!();
+    expect(invalidated).toEqual([]);
+  });
+});

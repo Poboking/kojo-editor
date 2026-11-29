@@ -510,6 +510,21 @@ export function createErbParserPlugin(): Plugin {
       let generation = 0;
 
       /**
+       * 治理改态 ⇒ 逐文件装饰失效广播（ERBDIAG-GOV 面板接线批）。
+       *
+       * 开关 / 基线 / 影子档翻转改的是插件内存态，缓冲区文本版本没变，既有
+       * `file.changed` 刷新链不会自然触发；这里对已索引的每份文件发既有事件
+       * `editor.decorationsInvalidated`（宿主按路径重算波浪线与问题面板）。
+       * 索引未构建 ⇒ 不发、不猜路径。
+       */
+      function invalidateGovernanceDecorations(): void {
+        if (index === null) return;
+        for (const path of index.files.keys()) {
+          ctx.bus.emit('editor.decorationsInvalidated', { filePath: path });
+        }
+      }
+
+      /**
        * 作者工作区全部根（IDX-ROOT）。**每次现读、绝不缓存**：`roots()` 同步读内存数组、
        * 零 IO，缓存一次就把"本会话刚经目录对话框授权的那个落点根"永久排除在外——
        * 而那正是作品真正住着的地方。
@@ -1799,6 +1814,7 @@ export function createErbParserPlugin(): Plugin {
             missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
           };
           await persistGovernance();
+          invalidateGovernanceDecorations();
         },
 
         /** 按规则关闭 / 恢复一整条规则；未登记的规则名直接忽略（不造第二份名单） */
@@ -1814,6 +1830,7 @@ export function createErbParserPlugin(): Plugin {
             missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
           };
           await persistGovernance();
+          invalidateGovernanceDecorations();
         },
 
         /**
@@ -1825,6 +1842,7 @@ export function createErbParserPlugin(): Plugin {
           governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), { baseline });
           governanceBaseline = baselineOfRecord(governanceProjectOf(governanceRecord, pathKey(currentRoot)));
           await persistGovernance();
+          invalidateGovernanceDecorations();
         },
 
         /** 清空当前项目基线（回到全部新红；开关名单不动） */
@@ -1832,6 +1850,7 @@ export function createErbParserPlugin(): Plugin {
           governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), { baseline: {} });
           governanceBaseline = baselineOfRecord(governanceProjectOf(governanceRecord, pathKey(currentRoot)));
           await persistGovernance();
+          invalidateGovernanceDecorations();
         },
 
         /**
@@ -1849,6 +1868,7 @@ export function createErbParserPlugin(): Plugin {
             missingRequiredEnabled: enabled,
           });
           await persistGovernance();
+          invalidateGovernanceDecorations();
         },
       };
 
