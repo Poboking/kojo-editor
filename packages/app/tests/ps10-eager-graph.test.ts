@@ -1795,11 +1795,21 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     `app/ui/problem-menu.ts`（+1,193 B，「忽略此条」菜单项）**不在开机图内**（面板懒 chunk），
     //     故不占闸；上表三项之和 15,723 B 与总增量逐字相等。
     //     抑制是**源头过滤**（不发波浪线、不进面板、MCP 读到的也不含），不是宿主画时跳过。
+    //   - **ERBDIAG 三路池 · U4 FMT 跳转标签目标（2026-11-29，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,492 KB · 3,575,347 B**（+9,684 B / **+1 文件**）。逐文件归因：
+    //       · +8,148 B `erb-parser/label-targets.ts`（U4 本体，**新进图**：`GOTO`/`JUMP`/`TRYJUMP`
+    //         的 `$标签` 目标存在性；全部 `shadow: true`，宿主上屏 0 条）
+    //       · +1,266 B `erb-parser/offload.ts`（fmt SLOT 第二条腿 + `options.labelNames` 覆盖位 +
+    //         失败规则名 `label-targets`）
+    //       · +272 B `plugin-api/diagnostic-copy.ts`（`ERB_LABEL_TARGET_MISSING` + 中文短名）
+    //     **文件闸 200 → 201**（本批是本轮唯一一枚确有必要的进图文件：跳转目标检查是独立判据腿，
+    //     与占位符对账不共语言；折进 `offload.ts` 会把两条腿的解析搅在一起，得不偿失）。
+    //     KB 闸 3,482 → **3,492**（余量 0 B——再进图必须先出图）。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,482 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,492 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_482);
-    expect(files.length).toBeLessThanOrEqual(200);
+    expect(totalKb).toBeLessThanOrEqual(3_492);
+    expect(files.length).toBeLessThanOrEqual(201);
   });
 
   /**
