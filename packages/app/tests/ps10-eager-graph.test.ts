@@ -1850,10 +1850,19 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //         `provenOperandType`；两码 `ERB_ARITHMETIC_WITH_STRING` / `ERB_COMPARE_CROSS_TYPE`
     //         全部 `shadow: true`；`+` 同类可加可拼、跨类放行）
     //       · +479 B `plugin-api/diagnostic-copy.ts`（两枚新码 + 中文短名）
+    //   - **ERBDIAG 三路池 · U14 REFAC 调用层级不可证边（2026-11-29，refac 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,562 KB · 3,647,221 B**（+3,935 B；文件数 201 不变）。
+    //     KB 闸 3,558 → **3,562**（余量 0 B）。逐文件归因（git blob 字节，三项之和与总增量逐字相等）：
+    //       · +3,275 B `erb-parser/symbols.ts`（入边 / 出边两枚 `unprovable` 收集器 + fail-open 头注）
+    //       · +616 B `erb-parser/plugin.ts`（`provideErbCallHierarchy` 带 `unprovable`，非空才带）
+    //       · +44 B `erb-parser/index.ts`（barrel 再导出两枚收集器）
+    //     不进图的两项：`app/ui/CallHierarchyOverlay.tsx`（+1,452 B，浮层懒链）、
+    //     `plugin-api/slots-types.ts`（+590 B，`unprovable?: readonly string[]` 类型面）。
+    //     只读视图：零写盘、零诊断产出，本单不进 `diagnostic-copy.ts` 码表。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,558 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,562 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_558);
+    expect(totalKb).toBeLessThanOrEqual(3_562);
     expect(files.length).toBeLessThanOrEqual(201);
   });
 
