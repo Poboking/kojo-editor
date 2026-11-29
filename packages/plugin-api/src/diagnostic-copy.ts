@@ -142,6 +142,7 @@ export const NATIVE_SEMANTIC_CODES = [
   'ERB_DIAGNOSTICS_RULE_FAILED',
   /* --- LANE: fmt --- */
   /* --- LANE: flow --- */
+  'ERB_UNUSED_LOCAL_DIM',
   /* --- LANE: type --- */
 ] as const;
 
@@ -318,6 +319,10 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   /* --- LANE: fmt --- */
 
   /* --- LANE: flow --- */
+  'ERB_UNUSED_LOCAL_DIM': {
+    name: '局部变量没被读取',
+    detail: '这个函数内声明的局部 #DIM 变量一直没有被读取；别名、动态数组等间接写入形态本检查不判。',
+  },
 
   /* --- LANE: type --- */
 
