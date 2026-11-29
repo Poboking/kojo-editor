@@ -1843,10 +1843,17 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //       · +933 B `erb-parser/arity.ts`（影子档标识 `arity/missing-required` + 收窄判断的头注台账）
     //     `plugin-api/erb-types.ts`（+542 B，服务契约再扩一个 additive 可选方法）是类型面、不进图。
     //     本档**默认仍为关**：收窄所需的「基础名作用域」事实不在本层契约里，没有真语料读数就不翻默认值。
+    //   - **ERBDIAG 三路池 · U9 TYPE 二元运算两侧（2026-11-29，type 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,558 KB · 3,643,286 B**（+9,809 B；文件数 201 不变）。
+    //     KB 闸 3,548 → **3,558**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +9,330 B `erb-parser/type-check.ts`（U9 收集器 + 与 U8 共用的 `buildDeclMap` /
+    //         `provenOperandType`；两码 `ERB_ARITHMETIC_WITH_STRING` / `ERB_COMPARE_CROSS_TYPE`
+    //         全部 `shadow: true`；`+` 同类可加可拼、跨类放行）
+    //       · +479 B `plugin-api/diagnostic-copy.ts`（两枚新码 + 中文短名）
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,548 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,558 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_548);
+    expect(totalKb).toBeLessThanOrEqual(3_558);
     expect(files.length).toBeLessThanOrEqual(201);
   });
 
