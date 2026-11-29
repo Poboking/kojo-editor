@@ -6,11 +6,14 @@
  * - 无标签集（索引缺席 / 文件不在索引 / 标签事实缺席）→ 整条腿不出声（缺数据 ≠ 目标不存在）；
  * - 动态目标（括号 / 花括号 / 引号 / 成员访问 / 调用 / 纯数字行号）→ 不报；
  * - 标签函数局部作用域：别函数的同名标签不算命中；
+ * - 命名空间：`GOTO` / `TRYGOTO` / `TRYCGOTO` 打 `$标签`；`JUMP` / `TRYJUMP` / `TRYCJUMP`
+ *   打 `@函数`（函数命名空间），本腿不判；
  * - 产出一律 `shadow: true`。
  */
 import { describe, expect, it } from 'vitest';
 import type { ErbFile, ErbFunction, ErbLabel } from '@kojo/plugin-api';
 import { ERB_LABEL_TARGET_MISSING, collectLabelTargetDiagnostics, type LabelTargetsDiagnosticsInput } from '../src/label-targets';
+import { parseErbText } from '../src/scanner';
 
 const fn = (startLine: number, endLine: number, name = 'F'): ErbFunction => ({
   name,
@@ -51,11 +54,14 @@ describe('有集 · 正例（目标不存在要报）', () => {
     expect(out[0]!.endColumn).toBe(10);
   });
 
-  it('跳转四族逐一覆盖：JUMP / GOTO / TRYJUMP / TRYGOTO 缺标签都报', () => {
-    for (const kw of ['JUMP', 'GOTO', 'TRYJUMP', 'TRYGOTO']) {
+  it('标签命名空间：GOTO / TRYGOTO / TRYCGOTO 缺标签 → MISSING；JUMP / TRYJUMP / TRYCJUMP 走函数命名空间，标签腿不判 → 零诊断', () => {
+    for (const kw of ['GOTO', 'TRYGOTO', 'TRYCGOTO']) {
       const out = run(`${kw} NOPE\n`, { file: oneFnFile('LOOP') });
       expect(out, kw).toHaveLength(1);
       expect(out[0]!.code).toBe(ERB_LABEL_TARGET_MISSING);
+    }
+    for (const kw of ['JUMP', 'TRYJUMP', 'TRYCJUMP']) {
+      expect(run(`${kw} NOPE\n`, { file: oneFnFile('LOOP') }), kw).toEqual([]);
     }
   });
 
@@ -83,7 +89,15 @@ describe('有集 · 正例（目标不存在要报）', () => {
 describe('有集 · 反例（命中 / 合法形态零诊断）', () => {
   it('本函数内同名标签命中（大小写不敏感）→ 不报', () => {
     expect(run('GOTO LOOP\n', { file: oneFnFile('loop') })).toEqual([]);
+    // JUMP 走函数命名空间：标签腿不判，标签集里有没有都不出声
     expect(run('jump loop\n', { file: oneFnFile('LOOP') })).toEqual([]);
+  });
+
+  it('定义侧容忍 `$ 名`（`$` 后空白）：同函数 GOTO 按收集到的标签命中 → 不报', () => {
+    const text = '@F\nGOTO GOOUT\n$ GOOUT\n';
+    const file = parseErbText(text, 'A.ERB');
+    expect(file.labels?.map((l) => l.name)).toEqual(['GOOUT']);
+    expect(run(text, { file })).toEqual([]);
   });
 
   it('快照覆盖位 labelNames 命中 → 不报', () => {

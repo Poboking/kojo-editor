@@ -3,18 +3,26 @@
  *
  * ## 对账口径
  *
- * 跳转家族（与补全标签槽同源，`completion.ts` 的 `ERB_JUMP_KEYWORDS`）：`JUMP` / `GOTO` /
- * `TRYJUMP` / `TRYGOTO`。行首关键字之后第一个裸标识符记号是标签目标；在**当前函数**的
- * 标签集里查不到同名（大小写不敏感）⇒ 报 `ERB_LABEL_TARGET_MISSING`。
+ * **两个命名空间，不许混判**（引擎分流见 `FunctionIdentifier.cs` / erbcc 编译器
+ * `STATIC_LABEL_CODES` / 静态函数名支）：
+ * - **标签命名空间**（本腿判据）：`GOTO` / `TRYGOTO` / `TRYCGOTO`，目标是当前函数内的
+ *   `$标签`；动态档 `GOTOFORM` / `TRYGOTOFORM` / `TRYCGOTOFORM` 目标是表达式，裸名守卫
+ *   本来就放行不了，不另列。
+ * - **函数命名空间**：`JUMP` / `TRYJUMP` / `TRYCJUMP` 及其 FORM 变体，目标是 `@函数`
+ *   （`CALL` 路径尾跳，bit30 jumpInto）——归调用腿判名，本腿见到这类语句直接放行，不报。
+ *
+ * 行首关键字之后第一个裸标识符记号是标签目标；在**当前函数**的标签集里查不到同名
+ * （大小写不敏感）⇒ 报 `ERB_LABEL_TARGET_MISSING`。
  *
  * 名字尺与定义侧同一份：非空白、非 `;`（`completion.ts` 的 `LABEL_NAME_CHAR_RE`，与
  * `parseLabelDefinition` 正向对齐）。标签名可合法含全角 `＿` / `「」` / `！` 等标点；
  * 不借用色 / 改名那条 `MODEL_TOKEN_CLASS` 记号尺——它在 `＿` 处下刀，两侧尺子不一致会把
  * 全名截成前缀假红。匹配仍是**精确名**（大小写不敏感），没有"相似标签就放行"的兜底。
  *
- * 标签是**函数局部作用域**：集归属由解析器事实（`ErbFile.functions` 行区间 ∩
- * `ErbLabel.functionStartLine`）判定，与补全 facts 的 `labelNames` 同一口径；别函数的同名
- * 标签不算命中。
+ * 标签是**函数局部作用域**（引擎口径：`CurrentCalled.CallLabel` 按当前被调函数的定义实例
+ * 查标签表，同名标签跨函数 / 跨文件永不互串）：集归属由解析器事实（`ErbFile.functions`
+ * 行区间 ∩ `ErbLabel.functionStartLine`）判定，与补全 facts 的 `labelNames` 同一口径；
+ * 别函数 / 别文件的同名标签不算命中。
  *
  * ## 影子先行
  *
@@ -30,7 +38,8 @@
  * 4. **动态 / 拼接目标**：括号 `(X)`、花括号 `{X}`、引号串、成员访问 `FLAG:X`、调用 `FOO()`、
  *    纯数字（行号目标）、`%X%` / `@X` 等表达式形状，以及目标第一位就是 `@` / `%` / 引号 /
  *    括号记号的形态一律不猜；
- * 5. **非跳转族语句**：`CALL` 系、PRINT 系等其它指令不进本判据；
+ * 5. **非标签命名空间语句**：`JUMP` / `TRYJUMP` / `TRYCJUMP` 系打 `@函数`，`CALL` 系、
+ *    PRINT 系等其它指令不进本判据；
  * 6. 非 ERB 方言路径、整行注释 / `#` / `$` 定义行 / `@` 定义行 / `[SKIPSTART]` 死区——由
  *    `visibleCodeLines` 先滤掉；
  * 7. **worker / 批量快照路径**：快照上下文暂未携带标签集（`options.labelNames` 缺席）⇒ 与
@@ -47,7 +56,7 @@
 import type { ErbFile, LineDecoration } from '@kojo/plugin-api';
 import { isErbDialectPath } from '@kojo/plugin-api';
 import { visibleCodeLines, type VisibleCodeLine } from './references';
-import { ERB_JUMP_KEYWORDS, LABEL_NAME_CHAR_RE } from './completion';
+import { LABEL_NAME_CHAR_RE } from './completion';
 import { functionInFile } from './symbols';
 
 /** 诊断码（问题面板 / 工具提示分组；稳定标识，不许带来源限定词） */
@@ -67,8 +76,11 @@ export interface LabelTargetsDiagnosticsInput {
   readonly labelNames?: readonly string[];
 }
 
-/** 跳转家族（大写归一比对；与 `ERB_JUMP_KEYWORDS` 同一张表）。 */
-const JUMP_FAMILY: ReadonlySet<string> = new Set(ERB_JUMP_KEYWORDS.map((kw) => kw.toUpperCase()));
+/**
+ * 标签命名空间语句（大写归一比对）：`$标签` 目标。`JUMP` / `TRYJUMP` / `TRYCJUMP` 打
+ * `@函数`（函数命名空间），不在本表——本腿不替调用腿判函数存在性。
+ */
+const LABEL_JUMP_FAMILY: ReadonlySet<string> = new Set(['GOTO', 'TRYGOTO', 'TRYCGOTO']);
 
 /** 行首语句关键字（与 `form-placeholders.ts` 同形）。 */
 const LEADING_KEYWORD_RE = /^[\t \u3000]*([A-Za-z_]+)/;
@@ -102,7 +114,7 @@ function jumpTargetOf(line: string): JumpTarget | null {
   const lead = LEADING_KEYWORD_RE.exec(line);
   if (lead === null) return null;
   const keyword = lead[1]!.toUpperCase();
-  if (!JUMP_FAMILY.has(keyword)) return null;
+  if (!LABEL_JUMP_FAMILY.has(keyword)) return null;
 
   let i = lead[0]!.length;
   while (i < line.length && (line[i] === ' ' || line[i] === '\t' || line[i] === '\u3000')) i++;
