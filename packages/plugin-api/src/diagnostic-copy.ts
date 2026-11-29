@@ -141,6 +141,10 @@ export const NATIVE_SEMANTIC_CODES = [
   'ERB_BUILTIN_ARG_RANGE',
   'ERB_DIAGNOSTICS_RULE_FAILED',
   /* --- LANE: fmt --- */
+  'ERB_FORM_PLACEHOLDER_MISSING',
+  'ERB_FORM_PLACEHOLDER_EXTRA',
+  'ERB_FORM_PLACEHOLDER_GAP',
+  'ERB_FORM_PLACEHOLDER_INDEX',
   /* --- LANE: flow --- */
   'ERB_UNUSED_LOCAL_DIM',
   /* --- LANE: type --- */
@@ -317,6 +321,22 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   },
 
   /* --- LANE: fmt --- */
+  'ERB_FORM_PLACEHOLDER_MISSING': {
+    name: '格式占位符缺实参',
+    detail: '格式串里的第 N 个占位符没有对应的实参，这一位运行时补默认空值；在格式串后面按序号补上实参。',
+  },
+  'ERB_FORM_PLACEHOLDER_EXTRA': {
+    name: '实参没有被占位符引用',
+    detail: '格式串用到的最大序号比实参个数少，多出的实参不会被任何 `%N%` 读到；核对占位符序号或删掉多余实参。',
+  },
+  'ERB_FORM_PLACEHOLDER_GAP': {
+    name: '占位符序号断号',
+    detail: '格式串引用了第 1 位和第 N 位，中间某一位没有被任何占位符引用；核对是不是漏写了占位符或实参错位。',
+  },
+  'ERB_FORM_PLACEHOLDER_INDEX': {
+    name: '占位符序号非法',
+    detail: '占位符序号从 1 开始（如 `%1%`）；写 0 或非数字序号引擎读不到对应实参。',
+  },
 
   /* --- LANE: flow --- */
   'ERB_UNUSED_LOCAL_DIM': {
