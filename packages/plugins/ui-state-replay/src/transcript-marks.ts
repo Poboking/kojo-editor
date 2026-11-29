@@ -138,13 +138,13 @@ export function transcriptMarkMessage(line: TranscriptLine, basis: TranscriptBas
     case 'hidden':
       return (
         `${TRANSCRIPT_TIER_LABEL.hidden}：这个状态下这句不会出现。` +
-        `为什么：${line.reason ? line.reason.message : '推演这次没给出具体原因（降级：仍按"不会说"呈现，别当成会显示）'}。` +
+        `为什么：${line.reason ? line.reason.message : '推演这次没给出具体原因，先按"不会说"给你看，别当成会显示'}。` +
         `${basisNote(basis)}。` +
         `该怎么办：想让它出现就去改${guard}那条守卫，或者换个状态在回放面板再推一次。${unresolvedNote(line)}`
       );
     case 'undecidable':
       return (
-        `${TRANSCRIPT_TIER_LABEL.undecidable}：这句的守卫撞上真随机，静态快照本来就没有唯一答案。` +
+        `${TRANSCRIPT_TIER_LABEL.undecidable}：这句的守卫撞上真随机，这一次推演本来就没有唯一答案。` +
         `为什么：${line.reason ? line.reason.message : '未知原因没给出'}（机器码：${line.reason?.code ?? 'other'}）。` +
         `${basisNote(basis)}。` +
         `该怎么办：这不是编辑器判错，也不是能力缺口——要看实际走向只能在游戏里跑这一次。${unresolvedNote(line)}`
@@ -152,7 +152,7 @@ export function transcriptMarkMessage(line: TranscriptLine, basis: TranscriptBas
     case 'conditional':
       return (
         `${TRANSCRIPT_TIER_LABEL.conditional}：这句可能出现也可能不出现。` +
-        `为什么：${line.reason ? line.reason.message : '有条件判不出，但这次没给出原因（降级：按"看情况"呈现）'}（机器码：${line.reason?.code ?? 'other'}——这条条件这次算不出来，不代表这句会说）。` +
+        `为什么：${line.reason ? line.reason.message : '有条件判不出，但这次没给出原因，先按"看情况"给你看'}（机器码：${line.reason?.code ?? 'other'}——这条条件这次算不出来，不代表这句会说）。` +
         `${basisNote(basis)}。` +
         `该怎么办：在回放面板把场景参数补全、或换一个能判定这条条件的存档再推一次；补不上就是能力缺口，别当它"会显示"。${unresolvedNote(line)}`
       );

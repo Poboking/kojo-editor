@@ -385,7 +385,19 @@ describe('台词行内标注：确实接在既有装饰通道上', () => {
       inject: <T = unknown,>(key: string): T => {
         if (key === KernelServices.Project) return { current: () => null } as unknown as T;
         if (key === KernelServices.Slots) return slots as unknown as T;
-        if (key === WellKnownServices.SnapshotSource) return { scan: async () => ({ entries: [] }) } as unknown as T;
+        // P4（2026-11-05）起 activation 还订阅 snapshots.subscribe（立即回调一次 +
+        // 返回退订函数，契约见 sav-parser engine.ts）。夹具补上这条腿，否则
+        // 11-03 的旧桩会让 activate() 当场 TypeError。
+        if (key === WellKnownServices.SnapshotSource) {
+          return {
+            scan: async () => ({ entries: [] }),
+            current: () => null,
+            subscribe: (listener: (scan: unknown) => void) => {
+              listener(null);
+              return () => {};
+            },
+          } as unknown as T;
+        }
         return {} as unknown as T;
       },
       tryInject: <T = unknown,>(): T | undefined => undefined,
