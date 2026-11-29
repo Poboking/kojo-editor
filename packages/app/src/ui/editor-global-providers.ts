@@ -1656,6 +1656,9 @@ interface CodeActionRegistration {
 /** 💡 那条腿的缓存键：文档身份四项 + 这一次的行 + 面上这几条波浪线的身份 */
 interface CodeActionsMemoKey extends DocumentMemoKey {
   readonly line: number;
+  /** 选区起止行（0 = 空选区；REFAC 提取函数批进键：换选区必须重算） */
+  readonly selFrom: number;
+  readonly selTo: number;
   readonly markers: string;
 }
 
@@ -1714,8 +1717,14 @@ export function provideCodeActionsFor(
   const path = ctx.filePathRef.current;
   if (!path) return { actions: [], dispose: () => undefined };
   const diagnostics = markersToDecorations(monaco, context.markers ?? []);
+  // 非空选区：重构族动作不依赖波浪线（REFAC 提取函数批），零诊断也照常问槽；
+  // 纯光标位置（空选区）仍走下面那道零诊断短路闸，既有 quickfix 口径逐字不变。
+  const hasSelection =
+    range !== undefined &&
+    (range.startLineNumber !== range.endLineNumber || range.startColumn !== range.endColumn);
   if (
     diagnostics.length === 0 &&
+    !hasSelection &&
     descriptorForLanguageId(model.getLanguageId())?.languageServices === true
   ) {
     return { actions: [], dispose: () => undefined };
@@ -1725,9 +1734,12 @@ export function provideCodeActionsFor(
   if (pending.size > 500) pending.clear();
   const contributions = kernel.slots.query('ui.editor.codeAction');
   const line = range?.startLineNumber;
+  const selection = hasSelection && range ? { startLine: range.startLineNumber, endLine: range.endLineNumber } : undefined;
   const key: CodeActionsMemoKey = {
     ...documentMemoKey(model, path, kernel, contributions.length),
     line: line ?? 0,
+    selFrom: selection?.startLine ?? 0,
+    selTo: selection?.endLine ?? 0,
     markers: markersDigest(diagnostics),
   };
   const hit = codeActionsMemo.get(model);
@@ -1735,6 +1747,8 @@ export function provideCodeActionsFor(
     hit &&
     sameDocumentKey(hit, key) &&
     hit.line === key.line &&
+    hit.selFrom === key.selFrom &&
+    hit.selTo === key.selTo &&
     hit.markers === key.markers
   ) {
     for (const { actionId, action } of hit.registrations) pending.set(actionId, action);
@@ -1749,6 +1763,7 @@ export function provideCodeActionsFor(
       project: kernel.project.current(),
       lineCount: model.getLineCount(),
       ...(line !== undefined ? { line } : {}),
+      ...(selection !== undefined ? { selection } : {}),
       // B9：本次请求对应的**当前波浪线**（Monaco 的 standalone 包装层已按区间求交填好
       // `context.markers`）⇒ 贡献方按 `code` 精确应答，零 marker = 这个区间本来就没红线
       diagnostics,

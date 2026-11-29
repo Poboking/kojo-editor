@@ -271,6 +271,12 @@ export interface EditorCodeActionContribution extends ContributionBase {
      */
     scope?: 'range' | 'document';
     /**
+     * 当前编辑器选区（1 基，含两端行号；additive，REFAC 提取函数批 2026-11-29）。
+     * 缺省 / 空选区 = 只有光标位置（`line`），没有跨行选中；重构族动作据此判定，
+     * 既有位置类供方忽略本字段，行为逐字不变。
+     */
+    selection?: { startLine: number; endLine: number };
+    /**
      * 当前**落在请求区间内的波浪线**（additive，B9 2026-10-15 快速修复批）：
      * 宿主把**面上正画着的那些 marker**（来源是 `ui.editor.decorator` 各贡献的
      * `LineDecoration`）按请求区间求交后原样递回来。
