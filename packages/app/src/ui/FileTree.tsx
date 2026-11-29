@@ -2779,7 +2779,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
     >
       {/* 文件系统视图不放过滤框：按名过滤要递归走全树，与惰性加载天然打架（没展开的层根本没数据）
           ——与其给一个「看着在、但只滤已展开层」的鬼状态，不如不显示；找文件靠打开文件时的自动定位。 */}
-      {view === 'kojo' && groups.length > 0 ? (
+      {view === 'kojo' && (project !== null || groups.length > 0) ? (
         <input
           className="tree-filter"
           placeholder={`过滤 ${groups.length} 个角色目录…`}

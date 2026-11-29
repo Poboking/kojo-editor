@@ -1753,10 +1753,13 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     （批次分支上曾据 rebase 前读数 3,432 KB 抬到 3,433；合流后对面 ERB-first 工作台重构
     //     把开机图净减约 11 KB，该抬闸已撤回。）文件顶仍顶格 197。口径同前：**预算闸不为合流
     //     放宽**，也不给装得下的批次留白余量。
+    //   - **ERB-first 补账批（2026-11-29）**：普通文件夹会话 / Untitled / 工作流休眠等
+    //     首屏真消费进图，净 +10,713 B（3,503,348 → 3,514,061 B）。文件顶仍 197；
+    //     KB 闸 **3,430 → 3,433**（余量 1,331 B），不为批次留白。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤197 文件 / ≤3,430 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤197 文件 / ≤3,433 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_430);
+    expect(totalKb).toBeLessThanOrEqual(3_433);
     expect(files.length).toBeLessThanOrEqual(197);
   });
 

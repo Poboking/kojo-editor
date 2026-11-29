@@ -289,7 +289,7 @@ describe('④ 面板归属与欢迎页回路（同一道闸的屏上形态）', 
     expect(welcome).toContain("r.rootDir === '' ? '独立文件' : pathBaseName(r.rootDir)");
     expect(welcome).toContain('（独立文件，将按所在文件夹打开）');
     const tree = read('ui/FileTree.tsx');
-    expect(tree).toContain("view === 'kojo' && groups.length > 0");
+    expect(tree).toContain("view === 'kojo' && (project !== null || groups.length > 0)");
   });
 
   it('通用文件命令与欢迎期兜底都读取有效键位，不硬编码 Ctrl+N/O', () => {
