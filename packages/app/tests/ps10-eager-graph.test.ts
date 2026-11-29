@@ -1914,6 +1914,13 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     `UNUSED_LOCAL_DIM` 880/390 → **773/340**（`名:下标` 读位计已读）；
     //     `READ_BEFORE_ASSIGN` 459/141 → **0/0**，判据前提被证不成立（引擎装载期给未写初值的
     //     形参槽合成 0 / 空串，读到默认值是合法惯用法），**退役、永久零产出、永不翻闸**。
+    //   - **U17 标签跳转槽对齐 + 全量跑三红销账（2026-11-30）**：现读数 **202 文件 / 3,594 KB ·
+    //     3,679,858 B**（**闸不动**，≤202 / ≤3,598 KB，余量 4 KB）。归因：`erb-parser/symbols.ts`
+    //     **+1,814 B**（跳转槽切分改跟 `LABEL_NAME_CHAR_RE`，全角 `＿` 标签的可解析引用 **0 → 18 处**）、
+    //     `plugin-api/diagnostic-copy.ts` −约 40 B（`ERB_UNREACHABLE_CODE` 短名 15 字 → 11 字，
+    //     过 12 字闸）、`app/ui/icons.tsx` +294 B（补注册 `eye-off`，表体 45 → 46 枚）。
+    //     三处都是**全量池才暴露**的红：两条定向测试没覆盖到（`diagnostic-copy` 短名闸 /
+    //     `icons-registry-closure` 图标册），一处是跨批文档漂移（MCP README 缺口账）。
     console.log(
       `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,598 KB）`,
     );
