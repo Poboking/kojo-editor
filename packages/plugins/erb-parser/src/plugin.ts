@@ -65,6 +65,7 @@ import {
 import { parseErbText, scanControlFlow } from './scanner';
 import { checkStructure, erbDocumentSymbols } from './structure';
 import { buildStructureFixes } from './structure-fix';
+import { planExtractFunction } from './extract-function';
 import { provideErbCompletion, provideErbHover, type ErbHoverAdapterFacts } from './completion';
 import { erbFoldingRanges } from './folding';
 import { buildDimReferenceIndex, buildReferenceIndex, dimNameShapesOf, erbCallTargetDecorations, erbReferenceLocationsAt, referencesOf, scanFileNames, splitErbLines, visibleCodeLineList, type FileDimRefs, type FileRefs } from './references';
@@ -2106,6 +2107,35 @@ export function createErbParserPlugin(): Plugin {
             edits: action.edits,
             run: () => undefined,
           }));
+        },
+      });
+
+      /* ---------------- 💡 提取到新函数（ERBDIAG-REFAC 卡 ①；重构族，不产诊断） ----------------
+
+       选中若干行 → 计划把选区替换成对新函数的调用，并在文末追加 `@NEW_FUNC(形参…)`
+       函数体。纯计划器见 `extract-function.ts` 头注（fail-open 拒绝清单 / 可逆 / 预览=落地）。
+       - 只对**非空选区**的区间请求供；`scope:'document'` 批量口径下不答（重构按选区走）；
+       - 只对能写的路径供（与上面两条 quickfix 同一道只读闸）；
+       - 计划被拒绝（跨边界 / 含声明 / 块未闭合 / 自由变量搬不动 …）⇒ 本次不出动作，不留痕；
+       - 动作不带 `diagnostics`：它是编辑动作，不复用诊断码体系。 */
+      ctx.slots.register('ui.editor.codeAction', {
+        id: 'erb-extract-function',
+        order: 32,
+        provideActions: ({ path, text, selection, scope }) => {
+          if (!isDialect(path) || text.length === 0) return [];
+          if (scope === 'document') return [];
+          if (!selection || selection.startLine < 1 || selection.endLine < selection.startLine) return [];
+          if (!io.isWritable(path)) return [];
+          const plan = planExtractFunction(text, selection);
+          if (!plan.ok) return [];
+          return [
+            {
+              title: plan.title,
+              kind: 'refactor' as const,
+              edits: plan.edits,
+              run: () => undefined,
+            },
+          ];
         },
       });
 
