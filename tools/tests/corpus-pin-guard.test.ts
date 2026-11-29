@@ -183,11 +183,6 @@ const EXEMPT: readonly { rel: string; maxPins: number; reason: string }[] = [
     reason: '15 枚含与 call-slot 闸同源的 `36`（本轮只登记了 call-slot 那一枚）与 `scan.entries 6` 等回放基线；integration 冒烟归组长栈，登记留给下一批',
   },
   {
-    rel: 'packages/plugins/erb-parser/tests/arity.corpus.test.ts',
-    maxPins: 1,
-    reason: '`counts.extra 111` 是按盘钉数；arity 车道在飞（src/arity.ts 正被改），测试文件不越界代登',
-  },
-  {
     rel: 'packages/plugins/eratw-adapter/tests/name-table-source.test.ts',
     maxPins: 18,
     reason: '名字表索引值（`MAXBASE=15` 一类）取自真盘 CSV/ERH；属 names 车道，本轮未复测登记',
@@ -270,7 +265,7 @@ describe('语料钉数守卫（按盘钉数必须登记指纹）', () => {
     expect(offenders, `未登记指纹的按盘钉数闸（逐个点名）：\n${offenders.map((s) => `  - ${s}`).join('\n') || '  （无）'}`).toEqual([]);
   });
 
-  it('登记表不是空壳：本轮改造的五枚闸都在登记面上', () => {
+  it('登记表不是空壳：已登记的六枚闸都在登记面上', () => {
     const registered = files
       .filter((f) => f.rel !== 'tools/tests/corpus-pin-guard.test.ts') // 守卫自身不算闸（它 import 指纹模块只是为了自测）
       .filter((f) => registration(f.src).registered)
@@ -279,6 +274,7 @@ describe('语料钉数守卫（按盘钉数必须登记指纹）', () => {
     expect(registered).toEqual([
       'packages/kernel/tests/sugar-projection.corpus.test.ts',
       'packages/plugins/eratw-adapter/tests/call-slot-coverage.corpus.test.ts',
+      'packages/plugins/erb-parser/tests/arity.corpus.test.ts',
       'packages/plugins/erb-parser/tests/preproc-dead-range.test.ts',
       'packages/plugins/sav-parser/tests/engine-crosscheck.test.ts',
       'packages/plugins/sav-parser/tests/golden-roundtrip.test.ts',
