@@ -45,6 +45,7 @@ import {
   visibleCodeLines,
 } from './references';
 import { dimDeclarationSitesOf, localDimShadowSpansOf } from './dim-index';
+import { LABEL_NAME_CHAR_RE } from './completion';
 
 /**
  * 位置 → 符号（B0，2026-10-15 语言服务批）。
@@ -132,11 +133,25 @@ function jumpKeywordEndOf(lineText: string): number {
   return indent + lead[0]!.length;
 }
 
-/** 标签记号字符集（与反向索引同一枚 Unicode 集：真实标签名允许 CJK） */
-const LABEL_TOKEN_RUN = new RegExp(`^${MODEL_TOKEN_CLASS}+`, 'u');
+/**
+ * 标签槽名字尺：与定义侧（`parseLabelDefinition`）/ 补全标签槽同一枚真源
+ * （`completion.ts` 的 `LABEL_NAME_CHAR_RE`，非空白、非 `;`）。**不**用契约
+ * `MODEL_TOKEN_CLASS` 记号尺——它在全角 `＿` / `「」` / `！` 等标签合法字符处下刀，
+ * 把全名截成前缀（转定义落空、引用计数 0）。`LABEL_NAME_FULL`（下方）仍记号尺，
+ * 只服务改名判据（着色 / 改名腿不动）。
+ *
+ * 懒构造：`completion.ts` 反向引用本模块（`dimDeclarationOf` 等），存在模块循环；
+ * 顶层就读 `LABEL_NAME_CHAR_RE` 会在初始化序上拿到未绑定值，故跑名正则在调用时现造。
+ */
+const labelNameRunRe = (): RegExp => new RegExp(`^${LABEL_NAME_CHAR_RE.source}+`, 'u');
+/** 改名新名字形校验（记号尺：字母 / 数字 / 半角下划线；改名腿口径本批不动） */
 const LABEL_NAME_FULL = new RegExp(`^${MODEL_TOKEN_CLASS}+$`, 'u');
 /** 纯数字名字不认：`GOTO 123` 在引擎里与行号目标有歧义，不替作者裁决 */
 const LABEL_NAME_DIGITS = /^\p{N}+$/u;
+/** 前导动态记号：目标第一位就是表达式 / 调用 / 串记号 ⇒ 不是裸标签名，不猜（与 `label-targets.ts` 同口径） */
+const LABEL_LEADING_DYNAMIC_RE = /^[@%"'({[]/u;
+/** 跑名内部的动态边界记号：成员访问冒号、调用 / 花括号 / 方括号、串 / 插值记号；切到记号前交 after 守卫。 */
+const LABEL_DYNAMIC_BOUNDARY_RE = /[(){[\]"%@:：]/u;
 
 /** 行内一段裸标识符（0 基半开区间） */
 interface LineToken {
@@ -146,24 +161,37 @@ interface LineToken {
 }
 
 /**
- * 跳转系语句的**裸标签目标**（行内 0 基区间）：关键字之后只许空白，目标必须是整段标识符。
+ * 关键字结束偏移之后的**裸标签目标**（行内 0 基区间）：之后只许空白，目标必须是整段标签名。
  * 动态形态（`(X)` / `{X}` / `%X%` / `"X"`）与成员访问（`FLAG:X`）一律 `null`——不猜。
+ * 切分尺 = 标签槽真源 `LABEL_NAME_CHAR_RE`（与 `label-targets.ts` 同一套边界守卫）。
  */
-function jumpSlotOf(lineText: string): LineToken | null {
-  const keywordEnd = jumpKeywordEndOf(lineText);
-  if (keywordEnd < 0) return null;
+function labelSlotTokenAt(lineText: string, keywordEnd: number): LineToken | null {
   let i = keywordEnd;
   while (i < lineText.length) {
     const ch = lineText[i]!;
     if (ch !== ' ' && ch !== '\t' && ch !== '\u3000') break;
     i++;
   }
-  const run = LABEL_TOKEN_RUN.exec(lineText.slice(i));
+  const run = labelNameRunRe().exec(lineText.slice(i));
   if (!run) return null;
-  const end = i + run[0].length;
+  const boundaryRel = run[0]!.search(LABEL_DYNAMIC_BOUNDARY_RE);
+  const end = i + (boundaryRel >= 0 ? boundaryRel : run[0]!.length);
+  const name = lineText.slice(i, end);
+  if (LABEL_LEADING_DYNAMIC_RE.test(name)) return null;
   const after = lineText[end];
   if (after === ':' || after === '：') return null;
-  return { text: lineText.slice(i, end), start: i, end };
+  if (after === '(' || after === ')' || after === '{' || after === '}' || after === '[' || after === ']' || after === '"' || after === '%' || after === '@') return null;
+  return { text: name, start: i, end };
+}
+
+/**
+ * 跳转系语句的**裸标签目标**（行内 0 基区间）。
+ * 动态形态（`(X)` / `{X}` / `%X%` / `"X"`）与成员访问（`FLAG:X`）一律 `null`——不猜。
+ */
+function jumpSlotOf(lineText: string): LineToken | null {
+  const keywordEnd = jumpKeywordEndOf(lineText);
+  if (keywordEnd < 0) return null;
+  return labelSlotTokenAt(lineText, keywordEnd);
 }
 
 /** 光标是否落在跳转槽的目标记号上（含词尾后一格） */
@@ -270,8 +298,15 @@ export function labelScopeAt(
   if (lineText === undefined) return null;
   const entry = labelDefinitionAt(lineText, column) ?? jumpSlotAt(lineText, column);
   if (!entry) return null;
-  // 形状不整的名字（含标点）与裸数字（引擎里与行号目标有歧义）无从证明跳转，也不该改：不认
-  if (!LABEL_NAME_FULL.test(entry.text) || LABEL_NAME_DIGITS.test(entry.text)) return null;
+  // 形状不整的名字（前导 / 内含动态边界记号）与裸数字（引擎里与行号目标有歧义）无从证明跳转，
+  // 也不该改：不认。标签槽切分跟定义侧标签尺（含全角 `＿` / `「」` / `！`），不借记号尺。
+  if (
+    LABEL_NAME_DIGITS.test(entry.text) ||
+    LABEL_LEADING_DYNAMIC_RE.test(entry.text) ||
+    LABEL_DYNAMIC_BOUNDARY_RE.test(entry.text)
+  ) {
+    return null;
+  }
   const upper = entry.text.toUpperCase();
   const file = parseErbText(text, path);
   const fn = functionInFile(file, n);
@@ -1675,17 +1710,10 @@ export function labelLenses(file: ErbFile, text: string): EditorCodeLens[] {
     const keywordEnd = indent + lead[0]!.length;
     // 代码视野是惰性方法（2026-10-16 LS-R6 批）：只在确定是跳转行时才付这趟钱
     const code = codeView();
-    // 槽位 = 关键字后的第一个记号，且与关键字之间只许空白（裸名；动态形态不猜）
-    const tokenRe = /[\p{L}\p{N}_]+/gu;
-    tokenRe.lastIndex = keywordEnd;
-    const m = tokenRe.exec(code);
-    if (m === null) continue;
-    if (!/^[\t \u3000]*$/.test(code.slice(keywordEnd, m.index))) continue;
-    // 成员访问占槽：`:` 紧邻的记号是变量世界，不是标签名
-    const prev = code[m.index - 1];
-    const next = code[m.index + m[0]!.length];
-    if (prev === ':' || prev === '：' || next === ':' || next === '：') continue;
-    const key = labelKey(currentFuncStart, m[0]!.toUpperCase());
+    // 槽位切分与 `jumpSlotOf` 同一张表（标签尺 + 动态 / 成员访问守卫；裸名，动态形态不猜）
+    const slot = labelSlotTokenAt(code, keywordEnd);
+    if (slot === null) continue;
+    const key = labelKey(currentFuncStart, slot.text.toUpperCase());
     const label = defined.get(key);
     if (label === undefined) continue; // 跳向未定义标签 / 跨函数同名：不归本条管
     if (currentFuncStart !== label.functionStartLine) continue; // 防御：函数区间外不归
@@ -1697,7 +1725,7 @@ export function labelLenses(file: ErbFile, text: string): EditorCodeLens[] {
     if (agg.seenLines.has(line)) continue;
     agg.seenLines.add(line);
     agg.count++;
-    agg.first ??= { filePath: file.path, line, column: m.index + 1 };
+    agg.first ??= { filePath: file.path, line, column: slot.start + 1 };
   }
 
   const out: EditorCodeLens[] = [];
