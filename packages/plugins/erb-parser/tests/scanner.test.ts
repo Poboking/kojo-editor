@@ -5,6 +5,7 @@ import {
   parseDimDeclaration,
   parseErbText,
   parseFunctionDefinition,
+  parseLabelDefinition,
   parseParams,
   scanControlFlow,
   splitTopLevel,
@@ -103,6 +104,23 @@ describe('parseFunctionDefinition', () => {
     expect(parseFunctionDefinition('@ \t"%UNICODE(0x2660)%",')).toBeNull();
     const file = parseErbText('@"第一行"\n\t@"第二行"\n');
     expect(file.functions).toEqual([]);
+  });
+});
+
+describe('parseLabelDefinition', () => {
+  it('`$名` 直连形态', () => {
+    expect(parseLabelDefinition('$LOOP')).toBe('LOOP');
+  });
+
+  it('`$ 名` 容忍 $ 后空白（引擎词法 ShiftNext 跳空白后取标识符）', () => {
+    expect(parseLabelDefinition('$ GOOUT')).toBe('GOOUT');
+    expect(parseLabelDefinition('$\tGOOUT')).toBe('GOOUT');
+  });
+
+  it('到空白 / 制表 / `;` 止；空名 / 裸 `$` 不收', () => {
+    expect(parseLabelDefinition('$A_B;tail')).toBe('A_B');
+    expect(parseLabelDefinition('$')).toBeUndefined();
+    expect(parseLabelDefinition('$ ; comment')).toBeUndefined();
   });
 });
 
