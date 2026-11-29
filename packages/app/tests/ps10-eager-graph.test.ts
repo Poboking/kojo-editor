@@ -1768,10 +1768,17 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     `plugin-api/slots-types.ts` 的 `LineDecoration.shadow`（+653 B）是**类型面**、不进图，
     //     故不计入上表（类型经 `import type` 擦除）。三枚桩现在恒返回 `[]` ⇒ 行为零变化；
     //     车道填实现时的字节增量由组长逐批再归因，**不许车道自己改这一格**。
+    //   - **ERBDIAG 三路池 · U5 FLOW 未使用局部 `#DIM`（2026-11-29，flow 车道落 dev，组长抬闸）**：
+    //     现读数 **200 文件 / 3,454 KB · 3,537,072 B**（+13,873 B；文件数 200 不变，无新进图文件）。
+    //     KB 闸 3,441 → **3,454**（余量 0 B——再进图必须先出图）。逐文件归因：
+    //       · +13,634 B `erb-parser/dataflow.ts`（U5 本体：39 行恒 `[]` 桩 → 函数域归集 + 读侧扫描；
+    //         全部产出 `shadow: true`，宿主上屏 0 条 ⇒ 行为零变化）
+    //       · +239 B `plugin-api/diagnostic-copy.ts`（`ERB_UNUSED_LOCAL_DIM` 码 + 中文短名）
+    //     真语料误报读数**未实测**（本机语料不在盘）：翻闸（治理 U1/U2 落地后）前须补真语料对拍。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,441 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,454 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_441);
+    expect(totalKb).toBeLessThanOrEqual(3_454);
     expect(files.length).toBeLessThanOrEqual(200);
   });
 
