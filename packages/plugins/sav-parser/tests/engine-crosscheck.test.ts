@@ -32,7 +32,9 @@ import {
   corpusFingerprint,
   discoverCorpusFingerprints,
   formatFingerprint,
+  resolvePinnedRow,
   savCandidatesReadout,
+  type PinnedRow,
 } from '../../../../tools/corpus-fingerprint.mjs';
 
 const SMOKE_DIR = process.env.KOJO_SMOKE_PROJECT;
@@ -60,6 +62,56 @@ const ENGINE_ACCOUNTED: Readonly<Record<string, number>> = {
 const ENGINE_UNIQUE_CODE = '7153';
 const ENGINE_CHAR_COUNT = 168;
 
+/** 按盘登记的引擎真值（`fp` = 那份盘的内容指纹；读数 = 引擎探针在同一批字节上的实跑结果） */
+interface EngineTruth {
+  readonly containerVersion: number;
+  readonly uniqueCode: string;
+  readonly globalVars: number;
+  readonly charCount: number;
+  readonly accounted: Readonly<Record<string, number>>;
+  readonly day: Readonly<Record<string, number>>;
+}
+
+/**
+ * 登记表（每枚盘一行；`fp` 是那份盘的内容指纹，`label` 只是人话注记、不参与匹配）。
+ * 与 `golden-roundtrip.test.ts` 是**同一组六档**（同一枚 `savDigest bc399efd264c`：
+ * 2026-10-12 复测那批 PC 实机档），本闸的 `expect` 换成 2026-11-28 引擎探针的实跑读数。
+ * 换了新盘 ⇒ 未登记一律红，红消息带该盘 sav 实测数供新增一行（工具 `tools/corpus-fingerprint.mjs`）。
+ */
+const GOLDEN_SAV_PINNED: readonly PinnedRow<EngineTruth>[] = [
+  {
+    label: 'savDigest bc399efd264c（6 件 / 344,989B）= 六档金样本（global + save00–03 + save1000）',
+    fp: { savFiles: 6, savBytes: 344989, savDigest: 'bc399efd264c' },
+    expect: {
+      containerVersion: 1808,
+      uniqueCode: ENGINE_UNIQUE_CODE,
+      globalVars: 25,
+      charCount: ENGINE_CHAR_COUNT,
+      accounted: ENGINE_ACCOUNTED,
+      day: ENGINE_DAY,
+    },
+  },
+];
+
+interface GoldenSavRoot {
+  readonly dir: string;
+  readonly truth: EngineTruth;
+}
+
+/** 定位成功后按**盘指纹**取期望；登记表外的盘 ⇒ 红（红消息带这份盘的 sav 实测数）。 */
+function pinGolden(savDir: string): GoldenSavRoot {
+  const fp = corpusFingerprint(nodeJoin(savDir, '..'));
+  const gate = resolvePinnedRow(
+    `sav 跨实现对拍：六档金样本引擎读数（engine-crosscheck.test.ts · sav=${savDir}）`,
+    GOLDEN_SAV_PINNED,
+    fp,
+    { savFiles: fp.savFiles, savBytes: fp.savBytes, savNames: fp.savNames.join('/') },
+    () => discoverCorpusFingerprints(),
+  );
+  if (!gate.ok || !gate.row) throw new Error(gate.message);
+  return { dir: savDir, truth: gate.row.expect };
+}
+
 function savNames(dir: string): string[] {
   try {
     return readdirSync(dir).filter((n) => n.endsWith('.sav'));
@@ -82,7 +134,7 @@ const HAS_SAV_ANYWHERE = (() => {
   }
 })();
 
-function requireGoldenSavRoot(): string {
+function requireGoldenSavRoot(): GoldenSavRoot {
   const pools: string[] = [];
   const explicit = (process.env[GOLDEN_SAV_ENV] ?? '').trim();
   if (explicit) pools.push(explicit);
@@ -94,10 +146,10 @@ function requireGoldenSavRoot(): string {
     return scanned;
   };
   for (const dir of pools) {
-    if (missingFrom(dir, GOLDEN_ARCHIVES).length === 0) return dir;
+    if (missingFrom(dir, GOLDEN_ARCHIVES).length === 0) return pinGolden(dir);
   }
   for (const cand of scanAll()) {
-    if (missingFrom(cand.dir, GOLDEN_ARCHIVES).length === 0) return cand.dir;
+    if (missingFrom(cand.dir, GOLDEN_ARCHIVES).length === 0) return pinGolden(cand.dir);
   }
   const lines = [
     `【金样本六档定位失败】没有一份 sav 含齐 ${GOLDEN_ARCHIVES.join(' / ')}`,
@@ -120,34 +172,34 @@ describe('P2-8 · sav 跨实现对拍（kojo sav-parser ⇄ eratw 引擎真值�
     '六档金样本：容器/总量/DAY 三层真值逐档对拍',
     { timeout: 120_000 },
     async () => {
-      const dir = requireGoldenSavRoot();
+      const { dir, truth } = requireGoldenSavRoot();
       for (const name of GOLDEN_ARCHIVES) {
         const bytes = readFileSync(nodeJoin(dir, name));
         const a = await parseArchive(bytes, name);
         const label = `${name}（${dir}）`;
 
-        // ① 容器/头部：与引擎探针同读数
-        expect(a.version, `${label} 容器版本`).toBe(1808);
-        expect(a.uniqueCode, `${label} 唯一码`).toBe(ENGINE_UNIQUE_CODE);
+        // ① 容器/头部：与引擎探针同读数（期望值取登记行，不写字面量）
+        expect(a.version, `${label} 容器版本`).toBe(truth.containerVersion);
+        expect(a.uniqueCode, `${label} 唯一码`).toBe(truth.uniqueCode);
         if (name === 'global.sav') {
           expect(a.fileType, `${label} 类别`).toBe('global');
           expect(a.charCount, `${label} 角色数`).toBe(0);
-          expect(a.globalVars, `${label} 全局变量区条目`).toHaveLength(25);
+          expect(a.globalVars, `${label} 全局变量区条目`).toHaveLength(truth.globalVars);
           expect(a.chars, `${label} 不应带角色块`).toBeUndefined();
         } else {
           expect(a.fileType, `${label} 类别`).toBe('normal');
-          expect(a.charCount, `${label} 角色数（引擎 chars=168）`).toBe(ENGINE_CHAR_COUNT);
-          expect(a.chars, `${label} 角色块数`).toHaveLength(ENGINE_CHAR_COUNT);
+          expect(a.charCount, `${label} 角色数（引擎 chars=${truth.charCount}）`).toBe(truth.charCount);
+          expect(a.chars, `${label} 角色块数`).toHaveLength(truth.charCount);
 
           // ② 总量不变式：kojo 条目总数 == 引擎 applied+skipped（两侧各自记账到同一总数）
           const top = (a.vars?.length ?? 0) + (a.globalVars?.length ?? 0) + (a.emVars?.length ?? 0);
           const chara = (a.chars ?? []).reduce((s, c) => s + (c.vars?.length ?? 0), 0);
-          expect(top + chara, `${label} 条目总数（引擎 applied+skipped）`).toBe(ENGINE_ACCOUNTED[name]);
+          expect(top + chara, `${label} 条目总数（引擎 applied+skipped）`).toBe(truth.accounted[name]!);
 
           // ③ DAY 语义读回：档备注「第 N 日」⇒ DAY:0 必须等于 N（引擎同判据的 kojo 侧复刻）
           const dayOfMes = parseDayOf(a.saveMes);
           expect(dayOfMes, `${label} 档备注应带「第 N 日」`).not.toBeNull();
-          expect(dayOfMes, `${label} 档备注天数（引擎探针读数）`).toBe(ENGINE_DAY[name]);
+          expect(dayOfMes, `${label} 档备注天数（引擎探针读数）`).toBe(truth.day[name]!);
           const day = (a.vars ?? []).find((v) => v.key.toUpperCase() === 'DAY');
           expect(day, `${label} DAY 变量在档`).toBeDefined();
           const cell0 = day && 'cells' in day ? day.cells?.find((c) => JSON.stringify(c.index) === '[0]') : undefined;
@@ -160,7 +212,7 @@ describe('P2-8 · sav 跨实现对拍（kojo sav-parser ⇄ eratw 引擎真值�
 
   it.skipIf(skipReason !== undefined)('金样本档定位失败的报错会逐盘打出 sav 实测清单', () => {
     // 定位失败的报错文本本身就是判据的一部分：不静默、逐盘给证据（golden-roundtrip 同款）。
-    const dir = requireGoldenSavRoot();
+    const { dir } = requireGoldenSavRoot();
     const fp = corpusFingerprint(nodeJoin(dir, '..'));
     expect(formatFingerprint(fp).length).toBeGreaterThan(0);
   });

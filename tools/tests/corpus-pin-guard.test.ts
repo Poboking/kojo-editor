@@ -232,6 +232,11 @@ const EXEMPT: readonly { rel: string; maxPins: number; reason: string }[] = [
     maxPins: 5,
     reason: '5 枚是工具合成样本的着色分因计数；audit-language 邻近车道在飞，未代登',
   },
+  {
+    rel: 'packages/plugins/eratw-adapter/tests/audit-findings.test.ts',
+    maxPins: 3,
+    reason: '3 枚是契约/合成判据（`AUDIT_FINDING_KINDS` 规模 8、7 error / 1 info 严重度分档、0 基→1 基换行 42），不是按盘读数；本文件唯一的真语料段（`KOJO_SMOKE_PROJECT` 守门的端到端）逐条对着 TSV 快照的正文哈希与条数（快照 sha 钉在 `audit-findings.data.ts`）、期望值全部派生自快照，盘不对即条数不符当场红——没有「按盘钉数」可登记。新增第 4 枚仍会红',
+  },
 ];
 
 describe('语料钉数守卫（按盘钉数必须登记指纹）', () => {
@@ -265,7 +270,7 @@ describe('语料钉数守卫（按盘钉数必须登记指纹）', () => {
     expect(offenders, `未登记指纹的按盘钉数闸（逐个点名）：\n${offenders.map((s) => `  - ${s}`).join('\n') || '  （无）'}`).toEqual([]);
   });
 
-  it('登记表不是空壳：本轮改造的四枚闸都在登记面上', () => {
+  it('登记表不是空壳：本轮改造的五枚闸都在登记面上', () => {
     const registered = files
       .filter((f) => f.rel !== 'tools/tests/corpus-pin-guard.test.ts') // 守卫自身不算闸（它 import 指纹模块只是为了自测）
       .filter((f) => registration(f.src).registered)
@@ -275,6 +280,7 @@ describe('语料钉数守卫（按盘钉数必须登记指纹）', () => {
       'packages/kernel/tests/sugar-projection.corpus.test.ts',
       'packages/plugins/eratw-adapter/tests/call-slot-coverage.corpus.test.ts',
       'packages/plugins/erb-parser/tests/preproc-dead-range.test.ts',
+      'packages/plugins/sav-parser/tests/engine-crosscheck.test.ts',
       'packages/plugins/sav-parser/tests/golden-roundtrip.test.ts',
     ]);
   });

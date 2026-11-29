@@ -340,6 +340,11 @@ const BOM_EMIT_SITES: ReadonlyArray<{ readonly file: string; readonly count: num
     why: '读侧剥 BOM（`^\\uFEFF`）：本盘 907/907 带 BOM 且 **39 份首行就是 `@` 定义**，`[SKIPSTART]` 遮蔽段的差集判据必须先剥 BOM 才数得到定义（PITFALLS 231）；不产出字节',
   },
   {
+    file: 'packages/plugins/eratw-adapter/src/variable-bounds-impl.ts',
+    count: 1,
+    why: '读侧剥 BOM（`^\\uFEFF`）：`parseVariableSizeCsv` 读 `CSV/VariableSize.csv` 时先剥首码元才认首行 `NAME,size`（BOM 留着会让第一行整行不匹配、尺寸覆盖静默失效）；只读不写、不产出字节',
+  },
+  {
     file: 'packages/plugins/erafl-adapter/src/scaffold.ts',
     count: 2,
     why: '新角色脚手架两份产物（`KOJO_DEFINE_K{n}.ERB` + 口上 XML）各带一枚 BOM，与真盘既有文件同形',

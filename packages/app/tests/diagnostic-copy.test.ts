@@ -91,6 +91,16 @@ const CONVENTION_RULE_IDS: readonly string[] = [
   SUGAR_STATIC_CONVENTIONS_RULE_ID,
 ];
 
+/**
+ * 插件（适配器）规则 id：不在 `@kojo/plugin-api` 的闭集里（宿主 UI 不持有游戏知识，闭集里也不该有），
+ * 但显示名表给了中文名。存在性**不靠手抄自证**：逐条回到生产方源码对账（文本级，照本文件既有
+ * 「拼法出处」闸的口径）——适配器改名/删码 ⇒ 这里红，而不是留一枚再也对不上的孤儿名。
+ */
+const PLUGIN_RULE_ID_SOURCES: readonly { readonly id: string; readonly source: readonly string[] }[] = [
+  { id: 'erb.variable-bounds', source: ['packages', 'plugins', 'eratw-adapter', 'src', 'conventions.ts'] },
+  { id: 'erb.engine-line-checks', source: ['packages', 'plugins', 'eratw-adapter', 'src', 'conventions.ts'] },
+];
+
 /** 全部闭集码（去重后即为「必须有条目」的清单；D04a 起含 ERB 结构层与工具链失败码） */
 const ALL_CODES: readonly string[] = [
   ...SUGAR_DIAGNOSTIC_CODES,
@@ -102,6 +112,7 @@ const ALL_CODES: readonly string[] = [
   ...ERB_STRUCTURE_DIAGNOSTIC_CODES,
   ...APP_FAILURE_CODES,
   ...CONVENTION_RULE_IDS,
+  ...PLUGIN_RULE_ID_SOURCES.map((x) => x.id),
 ];
 
 const hasChinese = (s: string): boolean => /[\u4e00-\u9fa5]/.test(s);
@@ -178,6 +189,12 @@ describe('诊断码中文显示名：无孤儿条目', () => {
   it('表里每一条都对应真实存在的码', () => {
     const orphans = Object.keys(DIAGNOSTIC_LABELS).filter((c) => !ALL_CODES.includes(c));
     expect(orphans, `这些条目对应的码已不存在（口径分叉）：${orphans.join(', ')}`).toEqual([]);
+  });
+
+  it('插件的规则 id 逐条在生产方源码里真实存在（改名即红，不靠手抄自证）', () => {
+    for (const { id, source } of PLUGIN_RULE_ID_SOURCES) {
+      expect(read(...source), `${id} 在 ${source.join('/')} 里找不到 —— 适配器改名就得同步这张表`).toContain(`'${id}'`);
+    }
   });
 
   it('结构类闭集与 erb.ts 的 kind 联合逐一对账（多一枚登记在案的截断通知码）', () => {
