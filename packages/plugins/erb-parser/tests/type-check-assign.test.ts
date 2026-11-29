@@ -141,6 +141,11 @@ describe('U8 · 假阳性防线：同类型 / 不可证形态 → 不报', () =>
     expect(run('@FOO\n#DIMS S\nS = UNKNOWN\nRETURN 0\n')).toEqual([]);
   });
 
+  it('控制流条件行 / 循环头不按赋值句判 → 放行', () => {
+    expect(run('@FOO\n#DIMS S\nIF S == 1\nENDIF\nRETURN 0\n')).toEqual([]);
+    expect(run('@FOO\n#DIM I\nFOR I = 0 TO 9\nNEXT\nRETURN 0\n')).toEqual([]);
+  });
+
   it('非方言路径 / 空文本 ⇒ 空数组', () => {
     expect(run('@FOO\n#DIMS S\nS = 1\nRETURN 0\n', 'README.md')).toEqual([]);
     expect(run('')).toEqual([]);

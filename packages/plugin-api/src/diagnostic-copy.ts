@@ -155,6 +155,8 @@ export const NATIVE_SEMANTIC_CODES = [
   'ERB_READ_BEFORE_ASSIGN',
   'ERB_UNREACHABLE_CODE',
   /* --- LANE: type --- */
+  'ERB_ASSIGN_STR_FROM_NUMBER',
+  'ERB_ASSIGN_NUM_FROM_STRING',
 ] as const;
 
 /**
@@ -364,6 +366,14 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   },
 
   /* --- LANE: type --- */
+  'ERB_ASSIGN_STR_FROM_NUMBER': {
+    name: '文字列变量赋了数值',
+    detail: '声明为文字列的变量右边是整 / 浮点数值或数值变量；类型对不上，运行期不会再自动转换。',
+  },
+  'ERB_ASSIGN_NUM_FROM_STRING': {
+    name: '数值变量赋了文字列',
+    detail: '声明为数值的变量右边是闭合字符串字面量或文字列变量；类型对不上，运行期不会再自动转换。',
+  },
 
   /* --- `.kojo` 结构层（CST 错误恢复）诊断（TSIT2-D；波浪线，不进问题面板） --- */
   'kojo.unclosed-block': { name: '块没有收盘', detail: '这一行开的块一直开到后面，没等到它该有的收束语句。' },
