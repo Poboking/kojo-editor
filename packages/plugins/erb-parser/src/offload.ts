@@ -45,6 +45,7 @@ import { projectDeclaredNames } from './dim-index';
 import {
   collectDataflowDiagnostics,
   collectDefiniteAssignmentDiagnostics,
+  collectUnreachableCodeDiagnostics,
 } from './dataflow';
 import { collectFormPlaceholderDiagnostics } from './form-placeholders';
 import { collectLabelTargetDiagnostics } from './label-targets';
@@ -574,6 +575,7 @@ export interface ErbDiagnosticsRuleFailure {
     | 'label-targets'
     | 'dataflow'
     | 'dataflow-assign'
+    | 'dataflow-unreachable'
     | 'type-check';
   readonly message: string;
 }
@@ -823,6 +825,15 @@ export function collectErbSemanticDiagnostics(
     );
   } catch (err) {
     failedRules.push({ rule: 'dataflow-assign', message: String(err) });
+  }
+
+  // U7 不可达代码：与 U5/U6 同模块、独立腿；炸了只跳这一类，失败账单列 rule 名。
+  try {
+    decorations.push(
+      ...collectUnreachableCodeDiagnostics({ path: file.path, text: file.text, lines, visible }),
+    );
+  } catch (err) {
+    failedRules.push({ rule: 'dataflow-unreachable', message: String(err) });
   }
 
   // 车道块的顺序不是优先级：三块互不依赖，产出最终由 sortAndDedupe 统一排序。

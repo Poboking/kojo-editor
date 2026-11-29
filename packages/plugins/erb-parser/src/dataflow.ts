@@ -94,6 +94,9 @@ export const ERB_UNUSED_LOCAL_DIM = 'ERB_UNUSED_LOCAL_DIM' as const;
 /** U6：函数内局部标量在被读取前没有一条必经赋值路径 */
 export const ERB_READ_BEFORE_ASSIGN = 'ERB_READ_BEFORE_ASSIGN' as const;
 
+/** U7：同层 RETURN 之后仍有可执行语句（直线执行到不了） */
+export const ERB_UNREACHABLE_CODE = 'ERB_UNREACHABLE_CODE' as const;
+
 /** 本车道吃的东西：与 `offload.ts` 已算好的扫描产物同一份（不重复切行）。 */
 export interface DataflowDiagnosticsInput {
   readonly path: string;
@@ -599,6 +602,129 @@ export function collectDefiniteAssignmentDiagnostics(input: DataflowDiagnosticsI
 
       // 赋值左值在右侧读取判过之后提升为已赋值
       if (lhsUpper !== null && candidateSet.has(lhsUpper)) assigned.add(lhsUpper);
+    }
+  }
+
+  out.sort((a, b) => a.line - b.line || (a.startColumn ?? 0) - (b.startColumn ?? 0));
+  return out;
+}
+
+/* ============================== U7：不可达代码（同层 RETURN 之后） ============================== */
+
+/** RETURN 族：函数正常返回出口（RETURNF / RETURNFORM 同语义） */
+const RETURN_FAMILY = new Set(['RETURN', 'RETURNF', 'RETURNFORM']);
+
+/**
+ * 不建边族：出现即整函数放行——跨层跳转 / TRY 异常跳转与清单族让「直线执行」假设失效。
+ * 沿用既有保守口径：TRYGOTO / TRYJUMP / TRYCCALL 一族不建控制流边。
+ */
+const NON_LINEAR_FAMILY = new Set([
+  'GOTO', 'GOTOFORM', 'JUMP', 'JUMPFORM', 'JUMPSTR',
+  'TRYGOTO', 'TRYGOTOFORM', 'TRYJUMP', 'TRYJUMPFORM', 'TRYJUMPSTR',
+  'TRYCGOTO', 'TRYCJUMP', 'TRYCJUMPFORM', 'TRYCJUMPSTR',
+  'TRYCCALL', 'TRYCCALLFORM', 'TRYCCALLSTR',
+  'TRYCALLLIST', 'TRYGOTOLIST', 'TRYJUMPLIST',
+]);
+
+/** 行内首枚记号的 1 基半开列区间；取不到记号则整行兜底 */
+function firstTokenColumns(code: string): { start: number; end: number } {
+  const holder: { cols: { start: number; end: number } | null } = { cols: null };
+  forEachDimNameRun(code, (s, e) => {
+    if (holder.cols === null) holder.cols = { start: s + 1, end: e + 1 };
+  });
+  if (holder.cols !== null) return holder.cols;
+  const trimmed = code.trimEnd();
+  return { start: 1, end: Math.max(1, trimmed.length) };
+}
+
+/**
+ * U7 收集器：同一块（同层）内 RETURN 之后仍有可执行语句 → 报不可达。
+ *
+ * 与 U5/U6 同一套函数域归集与可见行扫描，不另起第二份；第三条腿在 `offload.ts` 的 flow
+ * 块里独立 `try/catch`。本入口只产 U7 语义，不复用 `ERB_UNUSED_LOCAL_DIM` /
+ * `ERB_READ_BEFORE_ASSIGN`。
+ *
+ * ### 口径
+ * - 只报**同层直线可证**一类：同一块（同层）内 RETURN 之后还有非空、非注释、非块收束
+ *   （`ENDIF`/`NEXT`/`LOOP`/`WEND`/`ENDCATCH` 等）的语句；
+ * - 块深度按 `classifyControlFlow` 的 open/branch/close 角色维护；RETURN 记录所在深度，
+ *   深度回落过该深度即重置；分支词（ELSEIF/ELSE/CASE/CATCH）与收束词不算不可达语句。
+ *
+ * ### fail-open 放行面（不可证即不报，逐条对应下面分支）
+ * 1. **TRY 一族不建边**：`TRYGOTO`/`TRYJUMP`/`TRYCCALL` 及 FORM/STR/清单档——异常跳转
+ *    让直线执行假设失效，函数内出现即整函数放行；
+ * 2. **GOTO/JUMP 直跳**：跳转不是返回，本单不判，出现即放行；
+ * 3. **RETURN 在分支块内**：IF 支里的 RETURN 不影响块外语句（深度模型自然隔离，不另报）；
+ * 4. **SELECTCASE/CASE 分支族**：分支汇合不可证，整函数放行；
+ * 5. **解析不成确定语句的行**：关键字取不到，不替作者猜；
+ * 6. **`[SKIPSTART]` 死区**：由可见行扫描整体剔除，不进本收集器。
+ *
+ * ### 明记不做
+ * 跨函数可达性、未使用函数、循环回边后的不可达、`GOTO` 标签反查、返回值语义。
+ */
+export function collectUnreachableCodeDiagnostics(input: DataflowDiagnosticsInput): LineDecoration[] {
+  const { path, text } = input;
+  if (text.length === 0) return [];
+  if (path !== undefined && !isErbDialectPath(path)) return [];
+
+  const lines = input.lines ?? splitErbLines(text);
+  const visible = input.visible ?? visibleCodeLineList(lines);
+  const parsed = parseErbText(text, path ?? '<memory>', lines);
+  if (parsed.functions.length === 0) return [];
+
+  const out: LineDecoration[] = [];
+
+  for (const fn of parsed.functions) {
+    let depth = 0;
+    /** 最近一枚 RETURN 所在深度；-1 = 尚未出现 RETURN */
+    let returnDepth = -1;
+    /** 被 fail-open 汇合点放行：后续不再判本函数 */
+    let released = false;
+
+    for (const lineInfo of visible) {
+      if (lineInfo.line < fn.startLine || lineInfo.line > fn.endLine) continue;
+      if (lineInfo.isDefinition) continue;
+
+      const kind = leadingKeyword(lineInfo.raw);
+      const flow = classifyControlFlow(kind);
+
+      // 解析不成确定语句的行：不猜，整函数放行
+      if (kind === '') { released = true; continue; }
+      // 跨层跳转 / TRY 一族：直线假设失效，整函数放行
+      if (NON_LINEAR_FAMILY.has(kind)) { released = true; continue; }
+      // SELECTCASE / CASE 分支族：分支汇合不可证，整函数放行
+      if (flow !== null && flow.pair === 'select') { released = true; continue; }
+
+      if (flow?.role === 'open') {
+        depth++;
+      } else if (flow?.role === 'close') {
+        depth = Math.max(0, depth - 1);
+        if (depth < returnDepth) returnDepth = -1;
+      }
+
+      if (released) continue;
+
+      // 同层 RETURN 之后：分支词、收束词与下一枚 RETURN 出口本身不算不可达语句
+      if (
+        returnDepth >= 0 &&
+        depth === returnDepth &&
+        flow?.role !== 'branch' &&
+        flow?.role !== 'close' &&
+        !RETURN_FAMILY.has(kind)
+      ) {
+        const cols = firstTokenColumns(lineInfo.codeView());
+        out.push({
+          line: lineInfo.line,
+          severity: 'warning',
+          message: '这条语句位于同层 RETURN 之后，直线执行到不了这里；若是预留的跳转 / 异常分支，请核对控制流写法。',
+          startColumn: cols.start,
+          endColumn: cols.end,
+          code: ERB_UNREACHABLE_CODE,
+          shadow: true,
+        });
+      }
+
+      if (RETURN_FAMILY.has(kind)) returnDepth = depth;
     }
   }
 
