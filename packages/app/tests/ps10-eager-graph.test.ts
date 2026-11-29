@@ -1921,10 +1921,21 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     过 12 字闸）、`app/ui/icons.tsx` +294 B（补注册 `eye-off`，表体 45 → 46 枚）。
     //     三处都是**全量池才暴露**的红：两条定向测试没覆盖到（`diagnostic-copy` 短名闸 /
     //     `icons-registry-closure` 图标册），一处是跨批文档漂移（MCP README 缺口账）。
+    //   - **ERBDIAG 三个遗留单（2026-11-30，type + gov 两格落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,601 KB · 3,687,699 B**（+7,841 B；文件数 202 不变）。
+    //     KB 闸 3,598 → **3,601**（余量 0）。逐文件归因（git blob，五项之和 = 总增量，逐字相等）：
+    //       · +4,221 B `erb-parser/src/type-check.ts`（U10 二次复核**负结果**：形参类型真源分层
+    //         记账——`ARG`/`ARGS` 前缀本身已编码类型、裸私有名类型在函数体局部 `#DIM` 但契约无
+    //         作用域字段；字节几乎全是带引擎出处的头注，**不扩契约、不加字段**）
+    //       · +1,862 B `app/ui/problem-store.ts`（治理宿主座 seam：类型 + 注册/读取）
+    //       · +940 B `erb-parser/src/plugin.ts`（五类改态后广播 `editor.decorationsInvalidated`）
+    //       · +731 B `app/ui/App.tsx`（既有 effect 内动态 import 接线，静态边未增）
+    //       · +87 B `erb-parser/src/index.ts`（barrel 补导出抑制解析器 + 两类型）
+    //     不进图：`ProblemPanel.tsx` +3,223 / `problem-filter.ts` +3,658（均在懒 chunk）。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,598 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,601 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_598);
+    expect(totalKb).toBeLessThanOrEqual(3_601);
     expect(files.length).toBeLessThanOrEqual(202);
   });
 
