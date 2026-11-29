@@ -485,7 +485,11 @@ export function createErbParserPlugin(): Plugin {
        * 默认打开任何一项）。记录落插件存储域（`storage`），按项目根键归一；读盘 /
        * 写盘调度见下方 `loadGovernance` / `persistGovernance`。
        */
-      let governancePolicy: RuleSwitchPolicy = { disabledCodes: new Set(), disabledRules: new Set() };
+      let governancePolicy: RuleSwitchPolicy = {
+        disabledCodes: new Set(),
+        disabledRules: new Set(),
+        missingRequiredEnabled: false,
+      };
       let governanceBaseline = baselineOfRecord(governanceProjectOf(emptyGovernanceRecord(), ''));
       let governanceRecord: GovernanceRecord = emptyGovernanceRecord();
       /** 代际号：项目切换 / 扫描根变更时作废过期构建的结果 */
@@ -1667,6 +1671,7 @@ export function createErbParserPlugin(): Plugin {
               disabledCodes: [...governancePolicy.disabledCodes],
               disabledRules: [...governancePolicy.disabledRules],
               baseline: Object.fromEntries(governanceBaseline.entries),
+              missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
             },
           },
         };
@@ -1760,11 +1765,12 @@ export function createErbParserPlugin(): Plugin {
         /* ---------------- 诊断治理（ERBDIAG-GOV U2：规则开关 + baseline） ----------------
            纯读内存态 / 经存储域落盘；不碰游戏目录、不开任意写路径。 */
 
-        /** 治理读数：当前项目被关闭的码 / 规则名单 + 基线条目数（面板治理面与命令面读这一份） */
+        /** 治理读数：当前项目被关闭的码 / 规则名单 + 基线条目数 + 影子档放行态（面板治理面与命令面读这一份） */
         governanceSnapshot: () => ({
           disabledCodes: [...governancePolicy.disabledCodes],
           disabledRules: [...governancePolicy.disabledRules],
           baselineCount: governanceBaseline.entries.size,
+          missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
         }),
 
         /** 按码关闭 / 恢复一枚码；治理账码在纯函数层拒关，这里只做名单翻转 + 落盘 */
@@ -1773,7 +1779,11 @@ export function createErbParserPlugin(): Plugin {
           const nextCodes = new Set(governancePolicy.disabledCodes);
           if (disabled) nextCodes.add(upper);
           else nextCodes.delete(upper);
-          governancePolicy = { disabledCodes: nextCodes, disabledRules: governancePolicy.disabledRules };
+          governancePolicy = {
+            disabledCodes: nextCodes,
+            disabledRules: governancePolicy.disabledRules,
+            missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
+          };
           await persistGovernance();
         },
 
@@ -1784,7 +1794,11 @@ export function createErbParserPlugin(): Plugin {
           const key = rule as DiagnosticRuleKey;
           if (disabled) nextRules.add(key);
           else nextRules.delete(key);
-          governancePolicy = { disabledCodes: governancePolicy.disabledCodes, disabledRules: nextRules };
+          governancePolicy = {
+            disabledCodes: governancePolicy.disabledCodes,
+            disabledRules: nextRules,
+            missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
+          };
           await persistGovernance();
         },
 
@@ -1803,6 +1817,23 @@ export function createErbParserPlugin(): Plugin {
         async clearDiagnosticBaseline(): Promise<void> {
           governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), { baseline: {} });
           governanceBaseline = baselineOfRecord(governanceProjectOf(governanceRecord, pathKey(currentRoot)));
+          await persistGovernance();
+        },
+
+        /**
+         * 显式放行 / 收回影子档 `arity/missing-required`（U11）。
+         * 默认关：这一档现有事实区分不开私有数组形参与真缺参，开启即承担整档假阳风险；
+         * 落插件存储域按项目持久化，不写源文件。
+         */
+        async setMissingRequiredEnabled(enabled: boolean): Promise<void> {
+          governancePolicy = {
+            disabledCodes: governancePolicy.disabledCodes,
+            disabledRules: governancePolicy.disabledRules,
+            missingRequiredEnabled: enabled,
+          };
+          governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), {
+            missingRequiredEnabled: enabled,
+          });
           await persistGovernance();
         },
       };
@@ -1836,8 +1867,12 @@ export function createErbParserPlugin(): Plugin {
           projectRoots = [];
           currentRoot = '';
           activeSignature = '';
-          // 治理态随项目一起退场：不关留下一个项目的开关名单 / 基线给下一个项目
-          governancePolicy = { disabledCodes: new Set(), disabledRules: new Set() };
+          // 治理态随项目一起退场：不关留下一个项目的开关名单 / 基线 / 影子档给下一个项目
+          governancePolicy = {
+            disabledCodes: new Set(),
+            disabledRules: new Set(),
+            missingRequiredEnabled: false,
+          };
           governanceBaseline = baselineOfRecord(governanceProjectOf(emptyGovernanceRecord(), ''));
           governanceRecord = emptyGovernanceRecord();
           generation++;

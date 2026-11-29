@@ -73,6 +73,7 @@ function deco(code: string): LineDecoration {
 const policyWith = (patch: { codes?: readonly string[]; rules?: readonly DiagnosticRuleKey[] }) => ({
   disabledCodes: new Set(patch.codes ?? []),
   disabledRules: new Set(patch.rules ?? []),
+  missingRequiredEnabled: false,
 });
 
 /* ------------------------------ 规则注册表对账 ------------------------------ */

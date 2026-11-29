@@ -713,15 +713,19 @@ export function collectErbSemanticDiagnostics(
     try {
       // D02 之后这里**没有过滤器**：`arity.ts` 只产出引擎真会失败的那一档
       // （`arityOutcomeOf` 的 `missing-required`），接线层拿文案子串筛判据的老机制已删。
+      //
+      // U11 投影闸：显式调用选项 > 项目治理显式放行（影子档 `arity/missing-required`）>
+      // 编译期缺省（false）。判据分档不受影响——开关只决定这一档上不上屏，不按文案筛。
+      const missingRequiredOptIn =
+        options.diagnoseMissingRequired ??
+        (options.governance?.policy ?? EMPTY_RULE_SWITCH_POLICY).missingRequiredEnabled;
       decorations.push(
         ...collectArityDiagnostics({
           path: file.path,
           text: file.text,
           catalog,
           visible,
-          ...(options.diagnoseMissingRequired === undefined
-            ? {}
-            : { diagnoseMissingRequired: options.diagnoseMissingRequired }),
+          ...(missingRequiredOptIn === undefined ? {} : { diagnoseMissingRequired: missingRequiredOptIn }),
         }),
       );
     } catch (err) {
@@ -1284,12 +1288,21 @@ export interface RuleSwitchPolicy {
   readonly disabledCodes: ReadonlySet<string>;
   /** 被按规则关闭的规则集合 */
   readonly disabledRules: ReadonlySet<DiagnosticRuleKey>;
+  /**
+   * 影子档位 `arity/missing-required` 是否被项目治理显式打开（U11）。
+   *
+   * 这一档默认不上屏（编译期常量 {@link MISSING_REQUIRED_DIAGNOSABLE_BY_DEFAULT} = false）：
+   * 现有事实区分不开「函数体私有数组当形参」与「真全局数组元素」两类，开启前整档不可证。
+   * 与关闭名单方向相反：这里是**显式放行**一个默认关的影子档，缺省 false。
+   */
+  readonly missingRequiredEnabled: boolean;
 }
 
 /** 空策略：与改动前逐字同形（开关只提供能力，不为先上屏默认打开任何一项） */
 export const EMPTY_RULE_SWITCH_POLICY: RuleSwitchPolicy = {
   disabledCodes: new Set<string>(),
   disabledRules: new Set<DiagnosticRuleKey>(),
+  missingRequiredEnabled: false,
 };
 
 /**
@@ -1387,11 +1400,13 @@ export function buildBaselineFrom(problems: readonly BaselineProblem[]): Record<
 /** 插件存储域里这份治理记录的键（版本嵌在键内，换代新键必然不存在） */
 export const GOVERNANCE_STORAGE_KEY = 'diagnostic-governance-v1';
 
-/** 单个项目的治理记录（开关名单 + 基线快照） */
+/** 单个项目的治理记录（开关名单 + 基线快照 + 影子档位放行） */
 export interface GovernanceProjectRecord {
   readonly disabledCodes: readonly string[];
   readonly disabledRules: readonly DiagnosticRuleKey[];
   readonly baseline: Readonly<Record<string, number>>;
+  /** 影子档 `arity/missing-required` 显式放行；缺省 / 非布尔 ⇒ false */
+  readonly missingRequiredEnabled?: boolean;
 }
 
 /** 整份治理记录：键 = `pathKey(rootDir)`，与会话恢复记录同一把归一尺 */
@@ -1453,12 +1468,13 @@ export function sanitizeGovernanceRecord(raw: unknown): GovernanceRecord {
       disabledCodes: sanitizeCodeList(t.disabledCodes),
       disabledRules: sanitizeRuleList(t.disabledRules),
       baseline: sanitizeBaselineMap(t.baseline),
+      missingRequiredEnabled: t.missingRequiredEnabled === true,
     };
   }
   return { v: 1, projects };
 }
 
-/** 取某项目的治理记录；缺席 = 空记录（不关闭、无基线） */
+/** 取某项目的治理记录；缺席 = 空记录（不关闭、无基线、影子档全关） */
 export function governanceProjectOf(record: GovernanceRecord, rootKey: string): GovernanceProjectRecord {
   return record.projects[rootKey] ?? { disabledCodes: [], disabledRules: [], baseline: {} };
 }
@@ -1468,6 +1484,7 @@ export function policyOfRecord(record: GovernanceProjectRecord): RuleSwitchPolic
   return {
     disabledCodes: new Set(record.disabledCodes),
     disabledRules: new Set(record.disabledRules),
+    missingRequiredEnabled: record.missingRequiredEnabled === true,
   };
 }
 
@@ -1487,6 +1504,7 @@ export function upsertGovernanceRecord(
     readonly disabledCodes?: readonly string[];
     readonly disabledRules?: readonly DiagnosticRuleKey[];
     readonly baseline?: Readonly<Record<string, number>>;
+    readonly missingRequiredEnabled?: boolean;
   },
 ): GovernanceRecord {
   const prev = governanceProjectOf(record, rootKey);
@@ -1494,6 +1512,7 @@ export function upsertGovernanceRecord(
     disabledCodes: patch.disabledCodes ?? prev.disabledCodes,
     disabledRules: patch.disabledRules ?? prev.disabledRules,
     baseline: patch.baseline ?? prev.baseline,
+    missingRequiredEnabled: patch.missingRequiredEnabled ?? prev.missingRequiredEnabled === true,
   };
   return { v: 1, projects: { ...record.projects, [rootKey]: next } };
 }

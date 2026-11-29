@@ -375,10 +375,24 @@ function omissibleSlot(param: ErbParam): boolean {
  * 显式开开关直接覆盖那条支路（不是走不到的死支）。关的是"定罪"这一步——
  * 语料 473 处命中全长在 `@F(X, ARR:0, ARR:1)` + 函数体内 `#DIM ARR, 2` 这种
  * 私有数组形态上，引擎替作者把默认值补了，上屏就是 473 条假红。
- * 补齐"基础名声明在函数体内"这一格事实（`scanner.ts` / `snapshot.ts` 的活）之后
- * 把这个常量抬成 `true`，或调用点显式传 `diagnoseMissingRequired: true` 复核。
+ *
+ * ## U11（2026-11-29）收窄判断与治理通道
+ *
+ * 本层事实（形参名 + 有无默认值）**区分不开**「函数体私有数组当形参」与「真全局
+ * 数组元素」：两者结构都是 `BASE:0` 这种带下标、非 ARG 家族的槽。要排除私有数组
+ * 那一族，需要第三格事实——基础名的声明位置 / 作用域（`ErbDim` 无作用域字段、
+ * `ErbFunction` 不挂局部 dim，见 plugin-api 契约注），那是 scanner / snapshot 层
+ * 的活，本单不扩契约。
+ *
+ * 因此这一档走**治理通道**而非翻默认值：编译期常量仍是 `false`；项目治理可显式放行
+ * 影子档 `arity/missing-required`（记录字段 `missingRequiredEnabled`，经插件存储域
+ * 按项目持久化）。开启后整档上屏——私有数组那一族的假阳风险随之打开，故默认关、
+ * 由作者在项目治理里显式决定。补齐第三格事实后再议抬默认值。
  */
 export const MISSING_REQUIRED_DIAGNOSABLE_BY_DEFAULT = false;
+
+/** 影子档标识（治理读数 / 开关点名用）：用户函数「少给必需」实参档 */
+export const MISSING_REQUIRED_TIER = 'arity/missing-required' as const;
 
 /** 必填下界：**最后一个引擎不会补默认值的形参**序号 + 1（默认值可写在中间，不能只数个数） */
 function requiredCount(params: readonly ErbParam[]): number {

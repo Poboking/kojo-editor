@@ -486,6 +486,8 @@ export interface ErbParserService {
     readonly disabledCodes: readonly string[];
     readonly disabledRules: readonly string[];
     readonly baselineCount: number;
+    /** 影子档 `arity/missing-required` 是否被项目治理显式放行（U11；缺省 false） */
+    readonly missingRequiredEnabled: boolean;
   };
   /** 按码关闭 / 恢复一枚诊断码（项目级；落插件存储域，不写进源文件） */
   setDiagnosticCodeDisabled?(code: string, disabled: boolean): Promise<void>;
@@ -504,6 +506,12 @@ export interface ErbParserService {
   ): Promise<void>;
   /** 清空当前项目基线（回到全部新红；开关名单不动） */
   clearDiagnosticBaseline?(): Promise<void>;
+  /**
+   * 显式放行 / 收回影子档 `arity/missing-required`（U11，**additive 可选**）。
+   * 该档默认关：现有事实区分不开私有数组形参与真缺参；开启即承担整档假阳风险，
+   * 由作者在项目治理里显式决定。落插件存储域按项目持久化，不写源文件。
+   */
+  setMissingRequiredEnabled?(enabled: boolean): Promise<void>;
 }
 
 /* ---------------- 反向引用索引（2026-10-15 批，全部 additive） ---------------- */
