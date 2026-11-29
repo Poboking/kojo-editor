@@ -42,7 +42,10 @@ import type { ArityCatalog } from './arity';
 import { agreedParamsOf, arityParamsOf, collectArityDiagnostics } from './arity';
 import { BUILTIN_FUNCTION_NAMES, collectBuiltinArgDiagnostics } from './builtins';
 import { projectDeclaredNames } from './dim-index';
-import { collectDataflowDiagnostics } from './dataflow';
+import {
+  collectDataflowDiagnostics,
+  collectDefiniteAssignmentDiagnostics,
+} from './dataflow';
 import { collectFormPlaceholderDiagnostics } from './form-placeholders';
 import { collectLabelTargetDiagnostics } from './label-targets';
 import { collectTypeCheckDiagnostics } from './type-check';
@@ -570,6 +573,7 @@ export interface ErbDiagnosticsRuleFailure {
     | 'form-placeholders'
     | 'label-targets'
     | 'dataflow'
+    | 'dataflow-assign'
     | 'type-check';
   readonly message: string;
 }
@@ -787,6 +791,15 @@ export function collectErbSemanticDiagnostics(
     );
   } catch (err) {
     failedRules.push({ rule: 'dataflow', message: String(err) });
+  }
+
+  // U6 未赋值先读：与 U5 同模块、独立腿；炸了只跳这一类，失败账单列 rule 名。
+  try {
+    decorations.push(
+      ...collectDefiniteAssignmentDiagnostics({ path: file.path, text: file.text, lines, visible }),
+    );
+  } catch (err) {
+    failedRules.push({ rule: 'dataflow-assign', message: String(err) });
   }
 
   // 车道块的顺序不是优先级：三块互不依赖，产出最终由 sortAndDedupe 统一排序。

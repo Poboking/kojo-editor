@@ -1,8 +1,9 @@
 /**
  * ERB **数据流**诊断（ERBDIAG-FLOW 车道；U5 未使用局部 + U6 未赋值先读 + U7 不可达代码）。
  *
- * 本单只做 **U5：未使用局部 `#DIM`**（BOARD ERBDIAG-FLOW ①）。U6 / U7 是后续单；
- * 模块结构按"同一文件内独立导出函数"留位，不把设计钉成只能跑 U5。
+ * 现状：**U5**（未使用局部 `#DIM`，BOARD ①）与 **U6**（未赋值先读，BOARD ②）已落；
+ * U7（不可达代码）是后续单。两条腿在 `offload.ts` 的 flow 块里各自独立 `try/catch`，
+ * 本模块按"同一文件内独立导出函数"组织，不为某一条规则钉死结构。
  *
  * ## U5 判定口径
  *
@@ -10,6 +11,29 @@
  * - 函数体外（顶层 / 全局）声明的一律不报（全局变量不归局部规则管）；
  * - 同名变量在别的函数里有读时**不猜**、不救本函数——只读所属函数体，不跨文件、不跨函数合并；
  * - 与 `#FUNCTION` 形参同名 ⇒ 形参遮蔽，局部声明不独立成立，不报。
+ *
+ * ## U6 判定口径（definite assignment）
+ *
+ * 候选只限「函数内 `#DIM` 纯标量、声明行**无初值**」；形参、带初值声明、全局 / 函数外声明
+ * 视为已赋值。只报**读发生在本函数内、且此前没有任何必经赋值路径**的位置。
+ *
+ * ### U6 fail-open 汇合点（不可证即放行，逐条对应 `collectDefiniteAssignmentDiagnostics` 分支）
+ * 1. **分支汇合**：`IF/ELSEIF/ELSE`、`SELECTCASE/CASE`——只在某一支赋过值，块出口不外溢为
+ *    必经赋值，后续读到一律放行；
+ * 2. **循环体**：`FOR/NEXT`、`WHILE/WEND`、`REPEAT/REND`、`DO/LOOP`——可能零次迭代或中途
+ *    退出，块内赋值不外溢；
+ * 3. **TRY/CATCH 一族**：异常支可能在 TRY 体未跑完时接管，汇合点放行；
+ * 4. **跳转 / 退出**：`GOTO`/`JUMP` 及其 FORM/STR 动态档、`TRYGOTO`/`TRYJUMP` 族、`BREAK`/
+ *    `CONTINUE`/`RETURN`/`RESTART`/`THROW`——跨层跳转后路径不可证，整体放行；
+ * 5. **间接调用**：`CALLFORM` 族、`CALLSTR`、`TRYCALL`/`TRYCCALL` 族等——别名 / 全局侧效
+ *    改写本层无法证伪，命中即放行；
+ * 6. **存档装载族**：`SAVEDATA`/`LOADDATA`/`SAVEGLOBAL`/`LOADGLOBAL`/`LOADVAR`/`LOADCHARA`/
+ *    `SAVECHARA`——列名可能被引擎按别名持久化改写，命中即放行；
+ * 7. **`%NAME%` 成对展开 / 插值串 `@"…%NAME%…"`**：表达式段里的引用按放行处理；
+ * 8. **解析不成确定语句的行**：关键字取不到的行，记号命中即放行，不替作者猜。
+ *
+ * ### U6 明记不做
+ * 跨函数数据流、返回值语义、数组元素级、`REF`/`DYNAMIC` 别名形态。
  *
  * ## 路径可证才报，不可证即不报（fail-open 清单，逐条对应下面分支）
  *
@@ -62,10 +86,13 @@ import {
   forEachDimNameRun,
   erbCodePrefixLength,
 } from './scanner';
-import { DIM_MODIFIERS, DIM_RE } from '@kojo/erb-vocab/control-flow';
+import { DIM_MODIFIERS, DIM_RE, classifyControlFlow } from '@kojo/erb-vocab/control-flow';
 
 /** 诊断码（问题面板 / 工具提示分组；稳定标识，不许带来源限定词） */
 export const ERB_UNUSED_LOCAL_DIM = 'ERB_UNUSED_LOCAL_DIM' as const;
+
+/** U6：函数内局部标量在被读取前没有一条必经赋值路径 */
+export const ERB_READ_BEFORE_ASSIGN = 'ERB_READ_BEFORE_ASSIGN' as const;
 
 /** 本车道吃的东西：与 `offload.ts` 已算好的扫描产物同一份（不重复切行）。 */
 export interface DataflowDiagnosticsInput {
@@ -97,34 +124,46 @@ const BACKSLASH = 0x5c;
 const SEMICOLON = 0x3b;
 const PERCENT = 0x25;
 
+/** 一枚声明的形态判据（U5 / U6 共用一份，不另起第二份解析） */
+interface DeclShape {
+  /** 可判：纯标量局部声明，未落入声明侧 fail-open 形态 */
+  readonly reportable: boolean;
+  /** 声明行带初值（`#DIM X = …`）；U6 视为已赋值 */
+  readonly hasInit: boolean;
+  /** 声明名（归一化前原文写法） */
+  readonly name: string;
+}
+
 /**
- * 声明形态是否可判（U5 声明侧 fail-open 总闸）。
+ * 声明形态判据（U5 声明侧 fail-open 总闸，U6 候选筛选复用）。
  *
- * 返回 `false` = 这条声明带别名 / 间接写入 / 数组 / 常量等本层不可证的形态，整条不判。
+ * `reportable = false` = 这条声明带别名 / 间接写入 / 数组 / 常量等本层不可证的形态，整条不判。
  * 判据与头注「声明侧」清单逐条对应；放宽一条都要先回头改那份清单。
  */
-function declarationReportable(rawLine: string): boolean {
+function inspectDecl(rawLine: string): DeclShape {
+  const skip: DeclShape = { reportable: false, hasInit: false, name: '' };
   const outer = rawLine.trim();
   const prefixLen = erbCodePrefixLength(outer);
   const trimmed = prefixLen === 0 ? outer : outer.slice(prefixLen);
   const matched = DIM_RE.exec(trimmed);
-  if (matched === null) return false;
+  if (matched === null) return skip;
   // 清单 1：非 `#DIM` 族指令整族不判
-  if (matched[1]!.toUpperCase() !== 'DIM') return false;
+  if (matched[1]!.toUpperCase() !== 'DIM') return skip;
 
   const rest = matched[2]!.trim();
   // 清单 2：带修饰词（REF / DYNAMIC / OUT / CHARA / …）即 fail-open
-  if (DIM_MODIFIERS.test(rest)) return false;
+  if (DIM_MODIFIERS.test(rest)) return skip;
 
   const parsed = parseDimDeclaration(trimmed);
-  if (parsed === null) return false;
+  if (parsed === null) return skip;
   const name = parsed.name;
   const nameIdx = rest.indexOf(name);
-  if (nameIdx < 0) return false;
+  if (nameIdx < 0) return skip;
   // 清单 3：名字头之后紧跟 `[` / `:` / `,`（数组下标 / 多维尺寸 / 逗号尺寸槽）
   const after = rest.slice(nameIdx + name.length);
-  if (/^\s*[\[:，,]/.test(after)) return false;
-  return true;
+  if (/^\s*[\[:，,]/.test(after)) return skip;
+  const initEq = after.search(/=(?![=])/);
+  return { reportable: true, hasInit: initEq >= 0, name };
 }
 
 /**
@@ -306,7 +345,7 @@ export function collectDataflowDiagnostics(input: DataflowDiagnosticsInput): Lin
     const owner = ownerOf(dim.line);
     if (owner === undefined) continue; // 清单 4：顶层 / 全局不报
     const raw = lines[dim.line - 1] ?? '';
-    if (!declarationReportable(raw)) continue; // 清单 1–3：fail-open 形态
+    if (!inspectDecl(raw).reportable) continue; // 清单 1–3：fail-open 形态
     const upper = dim.name.toUpperCase();
     if (paramsByFn.get(owner.startLine)?.has(upper)) continue; // 清单 5：形参遮蔽
     const list = localsByFn.get(owner.startLine) ?? [];
@@ -371,6 +410,195 @@ export function collectDataflowDiagnostics(input: DataflowDiagnosticsInput): Lin
         code: ERB_UNUSED_LOCAL_DIM,
         shadow: true,
       });
+    }
+  }
+
+  out.sort((a, b) => a.line - b.line || (a.startColumn ?? 0) - (b.startColumn ?? 0));
+  return out;
+}
+
+/* ============================== U6：未赋值先读（definite assignment） ============================== */
+
+/**
+ * 跨层跳转 / 退出语句：之后的赋值路径本层不可证，命中即把未赋值候选整体放行。
+ * 名单口径：`symbols.ts` 的 `JUMP_FAMILY` 为底，补 FORM/STR 动态档与循环 / 函数退出词；
+ * 不收 `TRYCCALL` 等开块异常语句（走块汇合快照，见下）。
+ */
+const JUMP_EXIT = new Set([
+  'GOTO', 'GOTOFORM', 'JUMP', 'JUMPFORM', 'JUMPSTR',
+  'TRYGOTO', 'TRYGOTOFORM', 'TRYJUMP', 'TRYJUMPFORM', 'TRYJUMPSTR',
+  'TRYCGOTO', 'TRYCJUMP', 'TRYCJUMPFORM', 'TRYCJUMPSTR',
+  'BREAK', 'CONTINUE', 'RETURN', 'RETURNF', 'RETURNFORM', 'RESTART', 'THROW',
+]);
+
+/** 间接调用族：调用方 / 被调方通过别名或全局侧效改写，本层无法证伪，命中即放行 */
+const INDIRECT_CALL = new Set([
+  'CALLFORM', 'CALLFORML', 'CALLFORMS', 'CALLFORMF', 'CALLFORMC', 'CALLSTR', 'CALLTRAIN',
+  'TRYCALL', 'TRYCALLFORM', 'TRYCALLSTR', 'TRYCALLF',
+  'TRYCCALL', 'TRYCCALLFORM', 'TRYCCALLSTR',
+  'CALLEVENT', 'CALLSHARP',
+]);
+
+/** 存档 / 装载族：列名可能被引擎按别名持久化改写，命中即放行 */
+const STORAGE_FAMILY = new Set([
+  'SAVEDATA', 'LOADDATA', 'SAVEGLOBAL', 'LOADGLOBAL', 'LOADVAR', 'LOADCHARA', 'SAVECHARA',
+]);
+
+/** 行首 ASCII 语句关键字（大写归一；取不到 = 解析不成确定语句的行） */
+function leadingKeyword(raw: string): string {
+  const indent = raw.length - raw.trimStart().length;
+  const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(raw.slice(indent));
+  return m === null ? '' : m[0]!.toUpperCase();
+}
+
+/**
+ * U6 收集器：函数内「无初值局部标量，被读取前没有一条必经赋值路径」。
+ *
+ * 与 U5 同一套函数域归集与记号扫描，不另起第二份；两条腿在 `offload.ts` 的 flow 块里
+ * 各自独立 `try/catch`。本入口只产 U6 语义，不复用 `ERB_UNUSED_LOCAL_DIM`。
+ *
+ * ### 口径
+ * - 候选：函数内 `#DIM` 纯标量、声明行**无初值**；形参、带初值声明、全局 / 函数外声明视为已赋值；
+ * - 直线路径上，赋值左值在右侧读取判过之后才提升为「已赋值」；
+ * - 块汇合（IF/ELSE、SELECTCASE、FOR/WHILE/REPEAT/DO、TRY/CATCH）按快照保守处理：
+ *   块内赋值不外溢到块外；分支之间互不继承；块出口取不到必经赋值 ⇒ 放行；
+ * - 跳转 / 退出、间接调用、存档族、`%NAME%` 成对展开 / 插值串、解析不成句的行：
+ *   候选记号命中即放行（fail-open，不猜）。
+ *
+ * ### 明记不做
+ * 跨函数数据流、返回值语义、数组元素级、`REF` / `DYNAMIC` 别名形态。
+ */
+export function collectDefiniteAssignmentDiagnostics(input: DataflowDiagnosticsInput): LineDecoration[] {
+  const { path, text } = input;
+  if (text.length === 0) return [];
+  if (path !== undefined && !isErbDialectPath(path)) return [];
+
+  const lines = input.lines ?? splitErbLines(text);
+  const visible = input.visible ?? visibleCodeLineList(lines);
+  const parsed = parseErbText(text, path ?? '<memory>', lines);
+
+  if (parsed.functions.length === 0) return [];
+
+  const paramsByFn = new Map<number, Set<string>>();
+  for (const fn of parsed.functions) {
+    const set = new Set<string>();
+    for (const param of fn.params) set.add(param.name.toUpperCase());
+    paramsByFn.set(fn.startLine, set);
+  }
+
+  const ownerOf = (line: number) =>
+    parsed.functions.find((fn) => fn.startLine <= line && line <= fn.endLine);
+
+  // U6 候选按函数归集：可判标量且无初值、不与形参撞名
+  const candidatesByFn = new Map<number, LocalDecl[]>();
+  for (const dim of parsed.dims) {
+    const owner = ownerOf(dim.line);
+    if (owner === undefined) continue;
+    const raw = lines[dim.line - 1] ?? '';
+    const shape = inspectDecl(raw);
+    if (!shape.reportable || shape.hasInit) continue;
+    const upper = dim.name.toUpperCase();
+    if (paramsByFn.get(owner.startLine)?.has(upper)) continue;
+    const list = candidatesByFn.get(owner.startLine) ?? [];
+    list.push({ upper, display: dim.name, line: dim.line, raw });
+    candidatesByFn.set(owner.startLine, list);
+  }
+
+  const out: LineDecoration[] = [];
+
+  for (const fn of parsed.functions) {
+    const candidates = candidatesByFn.get(fn.startLine);
+    if (candidates === undefined || candidates.length === 0) continue;
+
+    const candidateSet = new Set(candidates.map((decl) => decl.upper));
+    const displayByUpper = new Map(candidates.map((decl) => [decl.upper, decl.display]));
+    /** 本路径上已被必经赋值的候选 */
+    let assigned = new Set<string>();
+    /** 被 fail-open 汇合点放行的候选：后续不再判 */
+    const released = new Set<string>();
+    /** 块快照栈：开块时存进入口赋值集，分支 / 块出口按快照保守回滚 */
+    const blockStack: Array<Set<string>> = [];
+
+    const releaseUnassigned = () => {
+      for (const decl of candidates) {
+        if (!assigned.has(decl.upper)) released.add(decl.upper);
+      }
+    };
+
+    for (const lineInfo of visible) {
+      if (lineInfo.line < fn.startLine || lineInfo.line > fn.endLine) continue;
+      if (lineInfo.isDefinition) continue;
+
+      const kind = leadingKeyword(lineInfo.raw);
+      const role = classifyControlFlow(kind)?.role;
+      if (role === 'open') {
+        blockStack.push(new Set(assigned));
+      } else if (role === 'branch') {
+        const snap = blockStack[blockStack.length - 1];
+        assigned = snap !== undefined ? new Set(snap) : new Set();
+      } else if (role === 'close') {
+        blockStack.pop();
+        // 块汇合点：只在块内赋过值的候选不外溢为「必经赋值」，后续读到一律放行
+        releaseUnassigned();
+      }
+
+      // 跳转 / 退出：之后路径不可证 ⇒ 整体放行，本行不再继续判读
+      if (JUMP_EXIT.has(kind)) {
+        releaseUnassigned();
+        continue;
+      }
+      // 间接调用 / 存档族：候选命中即放行
+      if (INDIRECT_CALL.has(kind) || STORAGE_FAMILY.has(kind)) releaseUnassigned();
+
+      const code = maskInterpolationLiterals(lineInfo.raw) ?? lineInfo.codeView();
+      const lhsUpper = leadingAssignBaseUpper(code);
+      let callSlotTaken = !lineInfo.isCallLine;
+      forEachDimNameRun(code, (s, e, _exact, needsFold) => {
+        if (lineInfo.isCallLine && s < lineInfo.keywordEnd) return;
+        if (!callSlotTaken) {
+          callSlotTaken = true;
+          return;
+        }
+        if (s > 0) {
+          const prev = code.charCodeAt(s - 1);
+          if (prev === AT_SIGN || prev === COLON_HALF || prev === COLON_FULL) return;
+        }
+        const upper = normalizedUpper(code.slice(s, e), needsFold);
+        if (!candidateSet.has(upper)) return;
+        if (lhsUpper === upper) return; // 写位，不算读
+        if (released.has(upper)) return;
+
+        const prevCh = s > 0 ? code.charCodeAt(s - 1) : 0;
+        const nextCh = e < code.length ? code.charCodeAt(e) : 0;
+        // `%NAME%` 成对展开 / 插值段：放行
+        if (prevCh === PERCENT || nextCh === PERCENT) {
+          released.add(upper);
+          return;
+        }
+        // 解析不成确定语句的行：不猜，放行
+        if (kind === '') {
+          released.add(upper);
+          return;
+        }
+        if (INDIRECT_CALL.has(kind) || STORAGE_FAMILY.has(kind)) {
+          released.add(upper);
+          return;
+        }
+        if (!assigned.has(upper)) {
+          out.push({
+            line: lineInfo.line,
+            severity: 'warning',
+            message: `局部变量「${displayByUpper.get(upper) ?? upper}」在被读取前，本函数体内没有一条必经的赋值路径；分支 / 循环 / 异常 / 跳转等汇合点本检查不猜，若确有赋值请核对写法。`,
+            startColumn: s + 1,
+            endColumn: e + 1,
+            code: ERB_READ_BEFORE_ASSIGN,
+            shadow: true,
+          });
+        }
+      });
+
+      // 赋值左值在右侧读取判过之后提升为已赋值
+      if (lhsUpper !== null && candidateSet.has(lhsUpper)) assigned.add(lhsUpper);
     }
   }
 
