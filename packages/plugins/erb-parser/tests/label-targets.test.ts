@@ -71,6 +71,13 @@ describe('有集 · 正例（目标不存在要报）', () => {
     expect(out).toHaveLength(1);
     expect(out[0]!.code).toBe(ERB_LABEL_TARGET_MISSING);
   });
+
+  it('全角 `＿` 形态目标真不存在 → 仍按全名报（不放宽成相似兜底）', () => {
+    const out = run('GOTO INPUT＿LOOP＿NOPE\n', { file: oneFnFile('INPUT＿LOOP＿KISS') });
+    expect(out).toHaveLength(1);
+    expect(out[0]!.code).toBe(ERB_LABEL_TARGET_MISSING);
+    expect(out[0]!.message).toContain('INPUT＿LOOP＿NOPE');
+  });
 });
 
 describe('有集 · 反例（命中 / 合法形态零诊断）', () => {
@@ -85,6 +92,10 @@ describe('有集 · 反例（命中 / 合法形态零诊断）', () => {
 
   it('可选 `$` 前缀不影响命中与查表', () => {
     expect(run('GOTO $LOOP\n', { file: oneFnFile('LOOP') })).toEqual([]);
+  });
+
+  it('全角 `＿` 标签名：目标与定义按全名同尺匹配 → 不报（尺子不在 `＿` 处截断出前缀）', () => {
+    expect(run('GOTO INPUT＿LOOP＿KISS\n', { file: oneFnFile('INPUT＿LOOP＿KISS') })).toEqual([]);
   });
 });
 
