@@ -1775,10 +1775,18 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //         全部产出 `shadow: true`，宿主上屏 0 条 ⇒ 行为零变化）
     //       · +239 B `plugin-api/diagnostic-copy.ts`（`ERB_UNUSED_LOCAL_DIM` 码 + 中文短名）
     //     真语料误报读数**未实测**（本机语料不在盘）：翻闸（治理 U1/U2 落地后）前须补真语料对拍。
+    //   - **ERBDIAG 三路池 · U3 FMT 占位符对账（2026-11-29，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **200 文件 / 3,467 KB · 3,549,940 B**（+12,868 B；文件数 200 不变，无新进图文件）。
+    //     KB 闸 3,454 → **3,467**（余量 0 B——再进图必须先出图）。逐文件归因（git blob 字节）：
+    //       · +11,851 B `erb-parser/form-placeholders.ts`（2,089 → 13,940：U3 本体，PRINTFORM 族
+    //         单行解析 + 序号对账；四码全部 `shadow: true`，宿主上屏 0 条 ⇒ 行为零变化）
+    //       · +1,017 B `plugin-api/diagnostic-copy.ts`（四枚 `ERB_FORM_PLACEHOLDER_*` + 中文短名；
+    //         本文件自 86c46c22 累计 +1,256，其中 239 B 已计入上一格 flow 车道）
+    //     真语料误报读数**未实测**（本机语料不在盘）：BOARD 判据要求误报压到个位数才许翻闸。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,454 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤200 文件 / ≤3,467 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_454);
+    expect(totalKb).toBeLessThanOrEqual(3_467);
     expect(files.length).toBeLessThanOrEqual(200);
   });
 
