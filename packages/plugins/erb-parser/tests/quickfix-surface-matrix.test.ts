@@ -45,7 +45,24 @@ import { erbReferenceDecorations, tryCallTargetDecorations, UNDEFINED_CALL_CODE,
 import { collectArityDiagnostics, ARITY_MISMATCH_CODE } from '../src/arity';
 import { collectUndefinedNameDiagnostics, ERB_UNDEFINED_NAME } from '../src/undefined-name';
 import { BUILTIN_FUNCTION_NAMES, builtinSignatureOf, collectBuiltinArgDiagnostics, BUILTIN_ARGS_CODE, BUILTIN_ARG_TYPE_CODE } from '../src/builtins';
-import type { ErbStructureIssue } from '@kojo/plugin-api';
+import {
+  ERB_FORM_PLACEHOLDER_EXTRA,
+  ERB_FORM_PLACEHOLDER_GAP,
+  ERB_FORM_PLACEHOLDER_INDEX,
+  ERB_FORM_PLACEHOLDER_MISSING,
+  collectFormPlaceholderDiagnostics,
+} from '../src/form-placeholders';
+import { ERB_LABEL_TARGET_MISSING, collectLabelTargetDiagnostics } from '../src/label-targets';
+import {
+  ERB_READ_BEFORE_ASSIGN,
+  ERB_UNREACHABLE_CODE,
+  ERB_UNUSED_LOCAL_DIM,
+  collectDataflowDiagnostics,
+  collectDefiniteAssignmentDiagnostics,
+  collectUnreachableCodeDiagnostics,
+} from '../src/dataflow';
+import { buildSemanticFixes, applySemanticFix } from '../src/structure-fix';
+import type { ErbStructureIssue, ErbFile, ErbFunction } from '@kojo/plugin-api';
 
 /** 一条矩阵行：码位 + 今天真的有没有供方 + 供方按什么匹配 + 修的是什么动作 */
 interface MatrixRow {
@@ -59,7 +76,9 @@ interface MatrixRow {
   /** 无供方 / 动作受限的判据（一句话，进交付读数） */
   readonly reason?: string;
   /** 这一行的波浪线怎么来的（fixture 生产趟要能对上） */
-  readonly producedBy: 'structure' | 'declaration' | 'header' | 'reference' | 'try-info' | 'arity' | 'undefined-name' | 'builtin-args' | 'builtin-type';
+  readonly producedBy:
+    | 'structure' | 'declaration' | 'header' | 'reference' | 'try-info' | 'arity'
+    | 'undefined-name' | 'builtin-args' | 'builtin-type' | 'form' | 'label' | 'flow';
 }
 
 const ROWS: readonly MatrixRow[] = [
@@ -159,6 +178,70 @@ const ROWS: readonly MatrixRow[] = [
     producedBy: 'builtin-type',
   },
   {
+    // U13 · FMT 多余实参：尾部静态原子实参未被任何占位符引用，整批删掉不改变台词
+    code: ERB_FORM_PLACEHOLDER_EXTRA,
+    supplier: 'erb-semantic-fix',
+    match: 'code+line',
+    action: '删掉尾部所有未被占位符引用的实参（同一行一次行级改写；改完复检 EXTRA 归零）',
+    producedBy: 'form',
+  },
+  {
+    // U13 · FLOW 未使用局部：函数内零读纯标量声明，删掉整行；改完复检同码归零
+    code: ERB_UNUSED_LOCAL_DIM,
+    supplier: 'erb-semantic-fix',
+    match: 'code+line',
+    action: '删掉零读的局部 #DIM 声明整行（改完复检同码归零）',
+    producedBy: 'flow',
+  },
+  {
+    code: ERB_FORM_PLACEHOLDER_MISSING,
+    supplier: null,
+    match: 'none',
+    action: null,
+    reason: '缺的实参值/表达式静态层反推不出（补位 = 发明值）；删占位符改玩家可见台词，两条路都动语义',
+    producedBy: 'form',
+  },
+  {
+    code: ERB_FORM_PLACEHOLDER_GAP,
+    supplier: null,
+    match: 'none',
+    action: null,
+    reason: '补占位符文本未知；重排后续序号会整体错位映射，选哪种是作者意图',
+    producedBy: 'form',
+  },
+  {
+    code: ERB_FORM_PLACEHOLDER_INDEX,
+    supplier: null,
+    match: 'none',
+    action: null,
+    reason: '0 号改成 1..N 会与既有实参 / 其他占位符错位；删占位符改台词，不可证等价',
+    producedBy: 'form',
+  },
+  {
+    code: ERB_LABEL_TARGET_MISSING,
+    supplier: null,
+    match: 'none',
+    action: null,
+    reason: '目标名是作者意图：候选标签哪枚语义对应不可证；在跳转点新建 $标签 改的是控制流，不是补错别字',
+    producedBy: 'label',
+  },
+  {
+    code: ERB_READ_BEFORE_ASSIGN,
+    supplier: null,
+    match: 'none',
+    action: null,
+    reason: '初值类型/值不可证（0 还是 ""）；读取前补赋值需要一枚表达式，静态层拿不到量纲',
+    producedBy: 'flow',
+  },
+  {
+    code: ERB_UNREACHABLE_CODE,
+    supplier: null,
+    match: 'none',
+    action: null,
+    reason: '直线到不了证明不了删掉无损：可能是预留分支 / 跳转落点 / 带标签定义的语句，删段改变作者意图',
+    producedBy: 'flow',
+  },
+  {
     // D04b：它不是一条结构发现（`ErbStructureIssue['kind']` 里没有它），而是"这张列表
     // 被显示预算截断了"这件事本身 ⇒ 没有可修的对象，永远不给供方。
     code: STRUCTURE_TRUNCATED_CODE,
@@ -216,6 +299,12 @@ function arityIssues(): LineDecoration[] {
     catalog: (name) => (name === 'QF_GUARD_TWO_ARG' ? [{ name: 'A', hasDefault: false }, { name: 'B', hasDefault: false }] : null),
     diagnoseMissingRequired: true,
   });
+}
+
+function labelMissingIssues(): LineDecoration[] {
+  const fn: ErbFunction = { name: 'F', normalizedName: 'F', params: [], startLine: 1, endLine: 10, filePath: ERB_FILE };
+  const file: ErbFile = { path: ERB_FILE, functions: [fn], dims: [], labels: [], hasFunctionDirective: false, lineCount: 10 };
+  return collectLabelTargetDiagnostics({ path: ERB_FILE, text: 'GOTO NOPE\n', file });
 }
 
 function undefinedNameIssues(): LineDecoration[] {
@@ -301,6 +390,17 @@ function produceAll(): Map<string, { text: string; decorations: LineDecoration[]
   if (argsFx) add(BUILTIN_ARGS_CODE, argsFx.text, collectBuiltinArgDiagnostics({ path: ERB_FILE, text: argsFx.text, isUserFunction: () => false }));
   const typeFx = builtinFixture(BUILTIN_ARG_TYPE_CODE);
   if (typeFx) add(BUILTIN_ARG_TYPE_CODE, typeFx.text, collectBuiltinArgDiagnostics({ path: ERB_FILE, text: typeFx.text, isUserFunction: () => false }));
+  // U13 · FMT 占位符四档
+  add(ERB_FORM_PLACEHOLDER_EXTRA, 'PRINTFORM "%1%", NAME, OTHER\n', collectFormPlaceholderDiagnostics({ path: ERB_FILE, text: 'PRINTFORM "%1%", NAME, OTHER\n' }));
+  add(ERB_FORM_PLACEHOLDER_MISSING, 'PRINTFORM "%1% と %2%", NAME\n', collectFormPlaceholderDiagnostics({ path: ERB_FILE, text: 'PRINTFORM "%1% と %2%", NAME\n' }));
+  add(ERB_FORM_PLACEHOLDER_GAP, 'PRINTFORM "%1% %3%", A, B, C\n', collectFormPlaceholderDiagnostics({ path: ERB_FILE, text: 'PRINTFORM "%1% %3%", A, B, C\n' }));
+  add(ERB_FORM_PLACEHOLDER_INDEX, 'PRINTFORM "%0%", A\n', collectFormPlaceholderDiagnostics({ path: ERB_FILE, text: 'PRINTFORM "%0%", A\n' }));
+  // U13 · FMT 标签目标
+  add(ERB_LABEL_TARGET_MISSING, 'GOTO NOPE\n', labelMissingIssues());
+  // U13 · FLOW 三件套
+  add(ERB_UNUSED_LOCAL_DIM, '@FOO\n#DIM UNUSED\nRETURN 0\n', collectDataflowDiagnostics({ path: ERB_FILE, text: '@FOO\n#DIM UNUSED\nRETURN 0\n' }));
+  add(ERB_READ_BEFORE_ASSIGN, '@FOO\n#DIM X\nPRINT X\nRETURN 0\n', collectDefiniteAssignmentDiagnostics({ path: ERB_FILE, text: '@FOO\n#DIM X\nPRINT X\nRETURN 0\n' }));
+  add(ERB_UNREACHABLE_CODE, '@FOO\nRETURN 0\nPRINT X\nRETURN 0\n', collectUnreachableCodeDiagnostics({ path: ERB_FILE, text: '@FOO\nRETURN 0\nPRINT X\nRETURN 0\n' }));
   return out;
 }
 
@@ -331,37 +431,76 @@ function assertSuppliers(
       bad.push(`${row.code}：fixture 没生产出这条波浪线（码面闭集 / 生产方失效）`);
       continue;
     }
-    const actions = buildStructureFixes(hit.text, hit.decorations[0]!.line, hit.decorations);
+    const line = hit.decorations[0]!.line;
+    const structureActions = buildStructureFixes(hit.text, line, hit.decorations);
+    const semanticActions =
+      row.producedBy === 'form' || row.producedBy === 'label' || row.producedBy === 'flow'
+        ? buildSemanticFixes(hit.text, line, hit.decorations, ERB_FILE)
+        : [];
+
     if (row.supplier === null) {
-      if (actions.length > 0) bad.push(`${row.code}：矩阵登记为无供方，实际给得出 ${actions.length} 条动作`);
+      if (structureActions.length > 0) bad.push(`${row.code}：矩阵登记为无供方，结构供方实际给得出 ${structureActions.length} 条动作`);
+      if (semanticActions.length > 0) bad.push(`${row.code}：矩阵登记为无供方，语义供方实际给得出 ${semanticActions.length} 条动作`);
       continue;
     }
-    if (row.supplier !== 'erb-structure-fix') {
-      bad.push(`${row.code}：供方 ${row.supplier} 不在本守卫覆盖的注册面（ERB 结构腿）内，请另立守卫`);
+    if (row.supplier === 'erb-structure-fix') {
+      const actions = structureActions;
+      if (actions.length === 0) {
+        bad.push(`${row.code}：矩阵登记为有供方，实际一条动作都不给（空壳）`);
+        continue;
+      }
+      for (const fix of actions) {
+        if (fix.edits.length === 0) bad.push(`${row.code}：动作没有编辑（空壳）`);
+        if (fix.diagnostic.code !== row.code) bad.push(`${row.code}：动作挂的波浪线码位是 ${fix.diagnostic.code}`);
+        const repaired = applyStructureFix(hit.text, fix);
+        if (repaired === hit.text) bad.push(`${row.code}：应用后文本没变（空壳）`);
+        // 复检：这一枚码在这份文本上必须消失；**不许修出别的码**（orphan-close 的注释动作会留下"少一个开块"，
+        // 所以逐动作只比同码位，不比全空）
+        const after = checkControlFlowStructure(repaired).map(structureDiagnostic);
+        if (after.some((d) => d.code === row.code && d.line === fix.issueLine)) {
+          bad.push(`${row.code}：应用后同一条波浪线仍在（第 ${fix.issueLine} 行）`);
+        }
+        const afterAll = checkStructure(repaired, ERB_FILE).map(structureDiagnostic);
+        if (afterAll.some((d) => d.code !== row.code)) {
+          bad.push(`${row.code}：修出了别的码位（${afterAll.map((d) => d.code).join(', ')}）`);
+        }
+      }
       continue;
     }
+    if (row.supplier !== 'erb-semantic-fix') {
+      bad.push(`${row.code}：供方 ${row.supplier} 不在本守卫覆盖的注册面内，请另立守卫`);
+      continue;
+    }
+    const actions = semanticActions;
     if (actions.length === 0) {
       bad.push(`${row.code}：矩阵登记为有供方，实际一条动作都不给（空壳）`);
       continue;
     }
+    const recheck = semanticCollectorOf(row);
     for (const fix of actions) {
       if (fix.edits.length === 0) bad.push(`${row.code}：动作没有编辑（空壳）`);
       if (fix.diagnostic.code !== row.code) bad.push(`${row.code}：动作挂的波浪线码位是 ${fix.diagnostic.code}`);
-      const repaired = applyStructureFix(hit.text, fix);
+      const repaired = applySemanticFix(hit.text, fix);
       if (repaired === hit.text) bad.push(`${row.code}：应用后文本没变（空壳）`);
-      // 复检：这一枚码在这份文本上必须消失；**不许修出别的码**（orphan-close 的注释动作会留下"少一个开块"，
-      // 所以逐动作只比同码位，不比全空）
-      const after = checkControlFlowStructure(repaired).map(structureDiagnostic);
-      if (after.some((d) => d.code === row.code && d.line === fix.issueLine)) {
+      // 复检闭环：同一条码在该位置必须归零（与 structure-fix 同口径，不许修完还红）
+      if (recheck(repaired).some((d) => d.code === row.code && d.line === fix.issueLine)) {
         bad.push(`${row.code}：应用后同一条波浪线仍在（第 ${fix.issueLine} 行）`);
-      }
-      const afterAll = checkStructure(repaired, ERB_FILE).map(structureDiagnostic);
-      if (afterAll.some((d) => d.code !== row.code)) {
-        bad.push(`${row.code}：修出了别的码位（${afterAll.map((d) => d.code).join(', ')}）`);
       }
     }
   }
   return bad;
+}
+
+/** 语义快修行的复检收集器（按码位回到产出它的那条腿；结构腿不走这里） */
+function semanticCollectorOf(row: MatrixRow): (t: string) => LineDecoration[] {
+  switch (row.code) {
+    case ERB_FORM_PLACEHOLDER_EXTRA:
+      return (t) => collectFormPlaceholderDiagnostics({ path: ERB_FILE, text: t });
+    case ERB_UNUSED_LOCAL_DIM:
+      return (t) => collectDataflowDiagnostics({ path: ERB_FILE, text: t });
+    default:
+      return () => [];
+  }
 }
 
 describe('ERB 快修面矩阵（QF-1）', () => {
@@ -395,7 +534,12 @@ describe('ERB 快修面矩阵（QF-1）', () => {
   });
 
   it('(b) 供方行为闸：有供方的真修得动、复检干净；无供方的一条不给', () => {
-    expect([...SUPPLIED].sort(), '今天有快修的 ERB 码位').toEqual(['erb.orphan-close', 'erb.unclosed-open']);
+    expect([...SUPPLIED].sort(), '今天有快修的 ERB 码位').toEqual([
+      ERB_FORM_PLACEHOLDER_EXTRA,
+      ERB_UNUSED_LOCAL_DIM,
+      'erb.orphan-close',
+      'erb.unclosed-open',
+    ].sort());
     expect(assertSuppliers(ROWS, produced), '矩阵与行为必须逐行一致').toEqual([]);
   });
 
