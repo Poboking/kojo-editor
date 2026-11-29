@@ -44,8 +44,12 @@
  *
  * - 只判**一枚顶层二元运算**、两侧都可证（整 / 浮点字面量、闭合 `"…"` 字面量、类型已知变量）；
  *   任一侧不可证整条放行。类型真源复用 U8 同一本文件声明归集表，不另起第二份。
- * - 算术 `- * / %` 与位运算 `& | ^ << >>` 只收数值；文字列操作数 ⇒ 报
+ * - 算术 `- / %` 与位运算 `& | ^ << >>` 只收数值；文字列操作数 ⇒ 报
  *   （`ERB_ARITHMETIC_WITH_STRING`）。
+ * - **`*` 跨类是合法的文字列重复**：引擎 `ReduceBinaryTerm` 跨类分支只把
+ *   `OperatorCode.Mult` 派给 `MultStrInt`——文字列 × 数值 / 数值 × 文字列按次数
+ *   拼接（负值 / ≥10000 才抛错，运行期事实本层不判）；两侧同类文字列的 `*` 引擎无算子，
+ *   仍按错报。
  * - 比较 `== != < > <= >=` 同类放行；两侧跨类（数值 ↔ 文字列）⇒ 报
  *   （`ERB_COMPARE_CROSS_TYPE`）。
  * - `+` 同类可加可拼；**跨类**（数值 ↔ 文字列）引擎口径不可证 ⇒ 放行。
@@ -56,9 +60,11 @@
  * 3. **格式化串 `@"…"`、`%NAME%` 成对展开 / 插值段、宏展开** ⇒ 放行；
  * 4. **函数调用 `NAME(…)`、成员 `:…`、下标 `[…]`** ⇒ 放行；
  * 5. **`+` 跨类**：数值 ↔ 文字列的拼接 / 转换口径本层不可证 ⇒ 放行；同类 `+` 不报；
- * 6. **控制流块头 / 条件行**（沿用 U8 清单 14）⇒ 不判；
- * 7. **非方言路径 / 空文本** ⇒ 空数组；解析不成确定表达式的行 ⇒ 跳过；
- * 8. **跨文件同名不猜；`REF` / `DYNAMIC` / 数组不入表**（沿用 U8 声明闸）。
+ * 6. **`*` 跨类 = 文字列重复**：文字列 ↔ 数值的 `*` 是引擎合法重复算子（`MultStrInt`，
+ *     两侧顺序都收）⇒ 放行；`*` 两侧同类文字列仍报（引擎无 str×str 算子）；
+ * 7. **控制流块头 / 条件行**（沿用 U8 清单 14）⇒ 不判；
+ * 8. **非方言路径 / 空文本** ⇒ 空数组；解析不成确定表达式的行 ⇒ 跳过；
+ * 9. **跨文件同名不猜；`REF` / `DYNAMIC` / 数组不入表**（沿用 U8 声明闸）。
  *
  * ### U9 明记不做
  * 运算符优先级 / 结合律建模；嵌套表达式逐腿推导；`? :` 三元；逻辑运算真值类型；
@@ -598,7 +604,10 @@ export function collectBinaryOpDiagnostics(input: TypeCheckDiagnosticsInput): Li
 
     let arithmetic = false;
     let mark: RhsType | null = null;
-    if (NUMERIC_OP.has(site.op) && (left.type === 'str' || right.type === 'str')) {
+    // 清单 6：`*` 跨类（文字列 ↔ 数值）是引擎文字列重复（MultStrInt）⇒ 放行；
+    // 两侧同类文字列的 `*` 引擎无算子，仍按错报。
+    const repetitionMult = site.op === '*' && left.type !== right.type;
+    if (NUMERIC_OP.has(site.op) && (left.type === 'str' || right.type === 'str') && !repetitionMult) {
       arithmetic = true;
       mark = left.type === 'str' ? left : right;
     } else if (COMPARE_OP.has(site.op) && left.type !== right.type) {
