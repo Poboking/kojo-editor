@@ -8,9 +8,15 @@
  *
  * ## 没做的项（无既有通道）
  *
- * - 「忽略此问题」：`problem-store` 只有"整份发布诊断"，没有忽略清单/抑制规则这种持久
- *   通道；菜单里摆一个按了不生效的项，比没有更糟（铁律 4）；
  * - 「在侧边打开」类动作：全仓没有"开进新编辑器组"的通道（同 `search-menu` 的说明）。
+ *
+ * ## 忽略此条（ERBDIAG-GOV U1）
+ *
+ * 抑制清单随文件走：行尾 `; kojo:ignore` 指令写进源文件自身注释，不落外部配置。
+ * 行内 💡 通道由 `erb-suppress` code action 应答；本菜单预留同一入口（`ignore` 项）。
+ * 项的可见性由 `canIgnore` 闸死：宿主落地通道（主机文档回查 + 编辑）尚未在面板注入位
+ * 接线前，`canIgnore = false` ⇒ 项不画（不留死按钮，铁律 4）；接线那一板补 `ignoreAvailable`
+ * 上下文钩子即可，纯函数层不用返工。
  *
  * ## 复用既有能力，不另造
  *
@@ -39,12 +45,15 @@ export interface ProblemMenuCapabilities {
   readonly canQuickFix: boolean;
   /** 诊断码（有码才给「按规则过滤」；没码的条目这条规则无从谈起） */
   readonly code: string | null;
+  /** 这一条能不能忽略（治理账码不可忽略；宿主落地通道未接时整体 false，缺省同 false） */
+  readonly canIgnore?: boolean;
 }
 
 /* ══════════════════════════ ② 菜单项 id ══════════════════════════ */
 
 export const PROBLEM_MENU_IDS = {
   quickFix: 'problems.quickFix',
+  ignore: 'problems.ignore',
   reveal: 'problems.reveal',
   copyMessage: 'problems.copyMessage',
   filterByCode: 'problems.filterByCode',
@@ -68,6 +77,9 @@ export function buildProblemRowMenu(caps: ProblemMenuCapabilities): ContextMenuI
   const items: ContextMenuItem[] = [];
   if (caps.canQuickFix) {
     items.push({ id: PROBLEM_MENU_IDS.quickFix, label: '快速修复', icon: 'wand' });
+  }
+  if (caps.canIgnore) {
+    items.push({ id: PROBLEM_MENU_IDS.ignore, label: '忽略此条诊断', icon: 'eye-off' });
   }
   items.push({ id: PROBLEM_MENU_IDS.reveal, label: '在编辑器中显示', icon: 'code' });
   if (caps.canCopy) {
@@ -135,6 +147,8 @@ export interface ProblemMenuHandlers {
   readonly reveal: (problem: EditorProblem) => void;
   /** 走既有行内修复落地（唯一解，一次编辑调用 = 一个撤销步） */
   readonly quickFix: (problem: EditorProblem) => void;
+  /** 把这条码写进行尾 `; kojo:ignore` 指令（可选；宿主通道未接时整条不画） */
+  readonly ignore?: (problem: EditorProblem) => void;
   /** 复制这一条的消息（文案真源在面板侧 `problemCopyText`，菜单不另写一份） */
   readonly copyProblem: (problem: EditorProblem) => void;
   /** 把规则码填进过滤框 */
@@ -154,6 +168,10 @@ export function runProblemRowMenuAction(
   switch (id) {
     case PROBLEM_MENU_IDS.quickFix:
       handlers.quickFix(problem);
+      return true;
+    case PROBLEM_MENU_IDS.ignore:
+      if (handlers.ignore === undefined) return false;
+      handlers.ignore(problem);
       return true;
     case PROBLEM_MENU_IDS.reveal:
       handlers.reveal(problem);
@@ -200,6 +218,8 @@ export interface ProblemsMenuContext {
   readonly handlers: ProblemMenuHandlers;
   readonly problemAt: (path: string, line: number, code: string) => EditorProblem | null;
   readonly quickFixAvailable: (problem: EditorProblem) => boolean;
+  /** 可选：这条问题能否忽略（治理账码返回 false；缺省 = 整体不可忽略） */
+  readonly ignoreAvailable?: (problem: EditorProblem) => boolean;
   readonly itemCount: () => number;
   readonly filtering: () => boolean;
 }
@@ -232,6 +252,7 @@ export function buildProblemsSurfaceMenu(target: HTMLElement): ContextSurfaceBui
       items: buildProblemRowMenu({
         canCopy: context.capabilities.canCopy,
         canQuickFix: context.quickFixAvailable(problem),
+        canIgnore: context.ignoreAvailable?.(problem) ?? false,
         code: problem.code ?? null,
       }),
       onSelect: (id) => {

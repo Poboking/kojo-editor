@@ -91,6 +91,7 @@ import { arityParamsOf, collectArityDiagnostics, type ArityCatalog } from './ari
 import { collectBuiltinArgDiagnostics } from './builtins';
 import { collectUndefinedNameDiagnostics, type UndefinedNameDiagnosticsInput } from './undefined-name';
 import {
+  buildSuppressActions,
   collectErbSemanticDiagnostics,
   type ErbSemanticDiagnosticsOptions,
   type ErbSemanticDiagnosticsResult,
@@ -1912,6 +1913,29 @@ export function createErbParserPlugin(): Plugin {
             diagnostics: [fix.diagnostic],
             edits: fix.edits,
             // 有 `edits` 时宿主不调 `run`；仍给以满足契约（并在无改写通道的宿主下无害退化）
+            run: () => undefined,
+          }));
+        },
+      });
+
+      /* ---------------- 💡 忽略此条诊断（行尾 `; kojo:ignore` 指令；ERBDIAG-GOV U1） ----------------
+
+       与结构修复同一门槛：只对能写的路径供；位置闸与 `scope:'document'` 例外口径一致。
+       抑制清单随文件走——写进源文件自身的 ERB 注释，不落外部配置；动作幂等：
+       指令已点名该码就不再出动作，多枚码合并进同一条（细则见 `suppress.ts` 头注）。
+       治理账码（规则失败账 / 非法指令自身）不出忽略动作。 */
+      ctx.slots.register('ui.editor.codeAction', {
+        id: 'erb-suppress',
+        order: 31,
+        provideActions: ({ path, text, line, diagnostics, scope }) => {
+          if (!isDialect(path) || text.length === 0) return [];
+          if (line === undefined && scope !== 'document') return [];
+          if (!io.isWritable(path)) return [];
+          return buildSuppressActions(text, diagnostics ?? [], line).map((action) => ({
+            title: action.title,
+            kind: 'quickfix' as const,
+            diagnostics: [action.diagnostic],
+            edits: action.edits,
             run: () => undefined,
           }));
         },
