@@ -1812,10 +1812,19 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //         + U6 口径与 fail-open 清单头注；全部 `shadow: true`）
     //       · +410 B `erb-parser/offload.ts`（flow SLOT 第二条腿 + 失败规则名 `dataflow-assign`）
     //       · +273 B `plugin-api/diagnostic-copy.ts`（`ERB_READ_BEFORE_ASSIGN` + 中文短名）
+    //   - **ERBDIAG 三路池 · U2 GOV 规则开关 + baseline（2026-11-29，gov 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,524 KB · 3,608,967 B**（+22,136 B；文件数 201 不变，无新进图文件）。
+    //     KB 闸 3,503 → **3,524**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +15,624 B `erb-parser/offload.ts`（治理段：规则/码策略 + 基线棘轮 + 治理态选项与
+    //         结果账 `disabledByPolicy` / `baselineMatched`；空策略缺省 ⇒ 与改动前逐字同形）
+    //       · +6,230 B `erb-parser/plugin.ts`（治理态读写、`governanceSnapshot()` 服务暴露、
+    //         被关规则可见性那条 info 诊断）
+    //       · +282 B `plugin-api/diagnostic-copy.ts`（`ERB_GOVERNANCE_SWITCH_ACTIVE` + 中文短名）
+    //     `plugin-api/erb-types.ts`（+1,421 B，服务契约扩两个只读方法）是**类型面**、不进图，不计。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,503 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤201 文件 / ≤3,524 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_503);
+    expect(totalKb).toBeLessThanOrEqual(3_524);
     expect(files.length).toBeLessThanOrEqual(201);
   });
 
