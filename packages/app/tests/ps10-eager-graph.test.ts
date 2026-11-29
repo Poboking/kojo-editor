@@ -1870,10 +1870,17 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     不进图的三项（+1,372 B，与差额逐字相等）：`app/ui/editor-global-providers.ts`
     //     +863 B（选区放行 / 缓存键）、`app/monaco/kojo-code-action.ts` +149 B（选区透传）、
     //     `plugin-api/slots-types.ts` +360 B（`selection?` 类型面）。
+    //   - **ERBDIAG 三路池 · U10 TYPE 实参↔形参对位（2026-11-29，type 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,583 KB · 3,668,976 B**（+3,676 B；文件数 202 不变）。
+    //     KB 闸 3,579 → **3,583**（余量 0）。归因：`erb-parser/src/type-check.ts` **+3,676 B**，
+    //     `plugin-api/diagnostic-copy.ts` **0 B**（本单零新码）。
+    //     **这一格是负结果落地**：形参类型事实在契约层不可得（`ErbParam` 只有 name/hasDefault、
+    //     默认值表达式被 scanner 丢弃、本腿输入不带索引），故收集器恒空、不产码，只留 seam 与
+    //     头注里那三格缺失事实——字节几乎全是文档。**开机图余量已耗尽的第二笔，记账用。**
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,579 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,583 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_579);
+    expect(totalKb).toBeLessThanOrEqual(3_583);
     expect(files.length).toBeLessThanOrEqual(202);
   });
 
