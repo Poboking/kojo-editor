@@ -91,10 +91,23 @@ import { arityParamsOf, collectArityDiagnostics, type ArityCatalog } from './ari
 import { collectBuiltinArgDiagnostics } from './builtins';
 import { collectUndefinedNameDiagnostics, type UndefinedNameDiagnosticsInput } from './undefined-name';
 import {
+  baselineOfRecord,
+  buildBaselineFrom,
   buildSuppressActions,
   collectErbSemanticDiagnostics,
+  DIAGNOSTIC_RULE_KEYS,
+  emptyGovernanceRecord,
+  GOVERNANCE_STORAGE_KEY,
+  governanceProjectOf,
+  policyOfRecord,
+  sanitizeGovernanceRecord,
+  upsertGovernanceRecord,
+  type BaselineProblem,
+  type DiagnosticRuleKey,
   type ErbSemanticDiagnosticsOptions,
   type ErbSemanticDiagnosticsResult,
+  type GovernanceRecord,
+  type RuleSwitchPolicy,
 } from './offload';
 import {
   dimDeclarationSitesOf,
@@ -465,6 +478,16 @@ export function createErbParserPlugin(): Plugin {
       let lastFailures: readonly ErbIndexFileFailure[] = [];
       /** 当前项目根（事件载荷用） */
       let currentRoot = '';
+      /**
+       * 当前项目的诊断治理态（ERBDIAG-GOV U2）：规则/码开关策略 + 基线棘轮。
+       *
+       * 缺省空 = 全不关闭、基线为空（与改动前逐字同形；开关只提供能力，不为先上屏
+       * 默认打开任何一项）。记录落插件存储域（`storage`），按项目根键归一；读盘 /
+       * 写盘调度见下方 `loadGovernance` / `persistGovernance`。
+       */
+      let governancePolicy: RuleSwitchPolicy = { disabledCodes: new Set(), disabledRules: new Set() };
+      let governanceBaseline = baselineOfRecord(governanceProjectOf(emptyGovernanceRecord(), ''));
+      let governanceRecord: GovernanceRecord = emptyGovernanceRecord();
       /** 代际号：项目切换 / 扫描根变更时作废过期构建的结果 */
       let generation = 0;
 
@@ -1613,6 +1636,44 @@ export function createErbParserPlugin(): Plugin {
         });
       }
 
+      /**
+       * 读当前项目的治理记录进持有态（ERBDIAG-GOV U2）。
+       * 读盘 / 清洗抛错一律回退空记录——治理数据丢了可以重设，不许炸启动（与会话
+       * 记录清洗同一门风）。
+       */
+      async function loadGovernance(): Promise<void> {
+        let record: GovernanceRecord;
+        try {
+          record = sanitizeGovernanceRecord(await storage.get<unknown>(GOVERNANCE_STORAGE_KEY));
+        } catch {
+          record = emptyGovernanceRecord();
+        }
+        governanceRecord = record;
+        const proj = governanceProjectOf(record, pathKey(currentRoot));
+        governancePolicy = policyOfRecord(proj);
+        governanceBaseline = baselineOfRecord(proj);
+      }
+
+      /**
+       * 持有态整份落盘：只写插件存储域这一条法定通道，不开放任意目标路径参数。
+       * 写失败记 warn 不回滚内存态（本次会话治理判定照旧；下次启动重读盘）。
+       */
+      async function persistGovernance(): Promise<void> {
+        const record: GovernanceRecord = {
+          v: 1,
+          projects: {
+            ...governanceRecord.projects,
+            [pathKey(currentRoot)]: {
+              disabledCodes: [...governancePolicy.disabledCodes],
+              disabledRules: [...governancePolicy.disabledRules],
+              baseline: Object.fromEntries(governanceBaseline.entries),
+            },
+          },
+        };
+        governanceRecord = record;
+        await storage.set(GOVERNANCE_STORAGE_KEY, record);
+      }
+
       const service: ErbParserService = {
         async parseFile(path: string): Promise<ErbFile> {
           const tf = await io.readText(path);
@@ -1695,6 +1756,55 @@ export function createErbParserPlugin(): Plugin {
           if (index === null) return [];
           return referencesOf(index, name);
         },
+
+        /* ---------------- 诊断治理（ERBDIAG-GOV U2：规则开关 + baseline） ----------------
+           纯读内存态 / 经存储域落盘；不碰游戏目录、不开任意写路径。 */
+
+        /** 治理读数：当前项目被关闭的码 / 规则名单 + 基线条目数（面板治理面与命令面读这一份） */
+        governanceSnapshot: () => ({
+          disabledCodes: [...governancePolicy.disabledCodes],
+          disabledRules: [...governancePolicy.disabledRules],
+          baselineCount: governanceBaseline.entries.size,
+        }),
+
+        /** 按码关闭 / 恢复一枚码；治理账码在纯函数层拒关，这里只做名单翻转 + 落盘 */
+        async setDiagnosticCodeDisabled(code: string, disabled: boolean): Promise<void> {
+          const upper = code.toUpperCase();
+          const nextCodes = new Set(governancePolicy.disabledCodes);
+          if (disabled) nextCodes.add(upper);
+          else nextCodes.delete(upper);
+          governancePolicy = { disabledCodes: nextCodes, disabledRules: governancePolicy.disabledRules };
+          await persistGovernance();
+        },
+
+        /** 按规则关闭 / 恢复一整条规则；未登记的规则名直接忽略（不造第二份名单） */
+        async setDiagnosticRuleDisabled(rule: string, disabled: boolean): Promise<void> {
+          if (!DIAGNOSTIC_RULE_KEYS.includes(rule as DiagnosticRuleKey)) return;
+          const nextRules = new Set(governancePolicy.disabledRules);
+          const key = rule as DiagnosticRuleKey;
+          if (disabled) nextRules.add(key);
+          else nextRules.delete(key);
+          governancePolicy = { disabledCodes: governancePolicy.disabledCodes, disabledRules: nextRules };
+          await persistGovernance();
+        },
+
+        /**
+         * 把给定的当前诊断冻结成基线（存量零红；传入条目由调用方从问题账汇总）。
+         * 基线按键计数棘轮：之后只拦增长，收敛后由调用方重钉。
+         */
+        async freezeDiagnosticBaseline(problems: readonly BaselineProblem[]): Promise<void> {
+          const baseline = buildBaselineFrom(problems);
+          governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), { baseline });
+          governanceBaseline = baselineOfRecord(governanceProjectOf(governanceRecord, pathKey(currentRoot)));
+          await persistGovernance();
+        },
+
+        /** 清空当前项目基线（回到全部新红；开关名单不动） */
+        async clearDiagnosticBaseline(): Promise<void> {
+          governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), { baseline: {} });
+          governanceBaseline = baselineOfRecord(governanceProjectOf(governanceRecord, pathKey(currentRoot)));
+          await persistGovernance();
+        },
       };
 
       // 响应式：项目打开 → 自动构建（根 = 口上根 ∪ 只读基座库根 ∪ 工作区根，见 startBuild）；项目关闭 → 清空
@@ -1708,6 +1818,10 @@ export function createErbParserPlugin(): Plugin {
           index = null;
           generation++;
           activeSignature = '';
+          // 治理态（规则开关 + 基线）随项目根现取；读盘失败保守回退空记录（不阻塞索引）
+          void loadGovernance().catch((err: unknown) =>
+            ctx.log.warn(`Governance record load failed: ${String(err)}`),
+          );
           ctx.log.info(`Project opened; indexing (project roots: ${projectRoots.length})…`);
           // 不阻塞事件（构建可能数秒）；结果通过 kojo.functionChanged 广播
           void startBuild(generation).catch((err: unknown) => {
@@ -1722,6 +1836,10 @@ export function createErbParserPlugin(): Plugin {
           projectRoots = [];
           currentRoot = '';
           activeSignature = '';
+          // 治理态随项目一起退场：不关留下一个项目的开关名单 / 基线给下一个项目
+          governancePolicy = { disabledCodes: new Set(), disabledRules: new Set() };
+          governanceBaseline = baselineOfRecord(governanceProjectOf(emptyGovernanceRecord(), ''));
+          governanceRecord = emptyGovernanceRecord();
           generation++;
           // 待增量处理的那批路径属于这个项目：一起丢掉（定时器也撤掉，别在关项目后读盘）
           clearPendingFileChanges();
@@ -1870,6 +1988,8 @@ export function createErbParserPlugin(): Plugin {
               // code）逐条不变——`maxSuggestions: 0` 只掐掉 `message` 尾巴那截"你是不是想写"。
               ...(file.bulk === true ? { maxSuggestions: 0 } : {}),
             },
+            // 治理闸（U2）：项目级开关策略 + 基线快照；缺省空态与旧行为逐字同形
+            governance: { policy: governancePolicy, baseline: governanceBaseline },
           });
           for (const failure of result.failedRules) {
             ctx.log.warn(`ERB diagnostic rule '${failure.rule}' failed for ${file.path}: ${failure.message}`);

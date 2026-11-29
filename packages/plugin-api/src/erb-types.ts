@@ -476,6 +476,34 @@ export interface ErbParserService {
    * find-references / rename 的唯一前置；口径（什么算引用）见 {@link ErbReference.kind}。
    */
   referencesTo?(name: string): ErbReference[];
+
+  /**
+   * 诊断治理读数（ERBDIAG-GOV U2，**additive 可选**）：当前项目被关闭的码 / 规则名单 +
+   * 基线快照条目数。纯读内存态、不读盘；供问题面板治理面 / 命令面呈现"关了什么"（铁律四：
+   * 被关掉的检查不许凭空消失）。缺省实现不提供时消费方退化为无治理读数。
+   */
+  governanceSnapshot?(): {
+    readonly disabledCodes: readonly string[];
+    readonly disabledRules: readonly string[];
+    readonly baselineCount: number;
+  };
+  /** 按码关闭 / 恢复一枚诊断码（项目级；落插件存储域，不写进源文件） */
+  setDiagnosticCodeDisabled?(code: string, disabled: boolean): Promise<void>;
+  /** 按规则关闭 / 恢复一整条诊断规则（规则粒度 = 现有诊断腿 rule 键） */
+  setDiagnosticRuleDisabled?(rule: string, disabled: boolean): Promise<void>;
+  /** 把给定的当前诊断冻结成基线（存量零红；之后新增才上屏）。传入条目由调用方从问题账汇总 */
+  freezeDiagnosticBaseline?(
+    problems: readonly {
+      readonly path: string;
+      readonly code?: string;
+      readonly line: number;
+      readonly startColumn?: number;
+      readonly endColumn?: number;
+      readonly message: string;
+    }[],
+  ): Promise<void>;
+  /** 清空当前项目基线（回到全部新红；开关名单不动） */
+  clearDiagnosticBaseline?(): Promise<void>;
 }
 
 /* ---------------- 反向引用索引（2026-10-15 批，全部 additive） ---------------- */

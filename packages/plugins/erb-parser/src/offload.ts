@@ -617,11 +617,32 @@ export interface ErbSemanticDiagnosticsOptions {
    * 快照路径暂未携带标签事实 ⇒ 缺席即 fail-open（缺数据 ≠ 目标不存在），不另起文本扫描兜底。
    */
   readonly labelNames?: readonly string[];
+  /**
+   * 诊断治理态（ERBDIAG-GOV U2，additive）：规则/码开关策略 + 基线棘轮。
+   * 缺省 = 空策略 + 空基线：与改动前逐字同形，开关只提供能力，不为先上屏默认打开任何一项。
+   */
+  readonly governance?: {
+    readonly policy?: RuleSwitchPolicy;
+    readonly baseline?: DiagnosticBaseline;
+  };
 }
 
 export interface ErbSemanticDiagnosticsResult {
   readonly decorations: LineDecoration[];
   readonly failedRules: readonly ErbDiagnosticsRuleFailure[];
+  /**
+   * 被规则 / 码开关关闭的诊断（ERBDIAG-GOV U2，additive）。
+   *
+   * 铁律四：被关掉的检查不许"凭空消失"——这份账把关闭动作到底吃掉了哪几条逐条留在
+   * 结果里，供问题面板治理读数 / MCP / 测试核对。不进上屏波浪线流。
+   */
+  readonly disabledByPolicy: readonly LineDecoration[];
+  /**
+   * 命中基线的诊断（ERBDIAG-GOV U2 baseline，additive）。
+   *
+   * 基线内零红：这些条目不进新红计数；仍整份留在结果里供治理读数，不静默丢弃。
+   */
+  readonly baselineMatched: readonly LineDecoration[];
 }
 
 const SEVERITY_ORDER: Record<LineDecoration['severity'], number> = { error: 0, warning: 1, info: 2 };
@@ -673,7 +694,9 @@ export function collectErbSemanticDiagnostics(
   index: ErbIndex | null,
   options: ErbSemanticDiagnosticsOptions = {},
 ): ErbSemanticDiagnosticsResult {
-  if (!isErbDialectPath(file.path) || file.text.length === 0) return { decorations: [], failedRules: [] };
+  if (!isErbDialectPath(file.path) || file.text.length === 0) {
+    return { decorations: [], failedRules: [], disabledByPolicy: [], baselineMatched: [] };
+  }
 
   // 四家消费方共用一份扫描产物：切行一次、可见行摊平一次（此前各家各扫一遍，24k 行 16.8 ms/遍）
   const lines = splitErbLines(file.text);
@@ -833,8 +856,28 @@ export function collectErbSemanticDiagnostics(
   decorations.push(...suppress.invalid);
   const purgedDecorations = applySuppression(decorations, suppress.directives);
 
+  /* --- GOV-PURGE: 规则/码开关 + baseline（ERBDIAG-GOV U2） ---
+     抑制之后、排序之前再过两道治理闸：开关吃掉被点名的码/规则；基线命中的条目
+     折进 `baselineMatched`（零红、不计新红），其余进新红流。被开关吃掉的条目逐条
+     留在 `disabledByPolicy` 账上（铁律四：不许检查凭空消失），并折成一条 info
+     治理诊断上屏说明本项目关了哪几类。三个 LANE-SLOT 块依旧一字未动。 */
+  const policy = options.governance?.policy ?? EMPTY_RULE_SWITCH_POLICY;
+  const baseline = options.governance?.baseline ?? EMPTY_DIAGNOSTIC_BASELINE;
+  const switchedDecorations = applyRuleSwitch(purgedDecorations, policy);
+  const disabledByPolicy = purgedDecorations.filter((d) => !switchedDecorations.includes(d));
+  const classified = classifyByGovernance(file.path, switchedDecorations, baseline);
+  const switchVisibility = policyVisibilityDecoration(disabledByPolicy);
+
+  const active =
+    switchVisibility === null ? classified.active : [...classified.active, switchVisibility];
+
   // `source` = 本腿在 `plugin.ts` 注册的贡献 id 逐字（三条子腿 + 失败账都在这一格上屏，出处只有一个）
-  return { decorations: sortAndDedupe(purgedDecorations).map((d) => ({ ...d, source: 'erb-semantics' })), failedRules };
+  return {
+    decorations: sortAndDedupe(active).map((d) => ({ ...d, source: 'erb-semantics' })),
+    failedRules,
+    disabledByPolicy,
+    baselineMatched: classified.baseline,
+  };
 }
 
 /* ============================================================================
@@ -1153,4 +1196,314 @@ export function applySuppressAction(text: string, action: SuppressAction): strin
   const from = Math.min(Math.max(1, action.line), lines.length);
   lines.splice(from - 1, 1, action.edits[0]!.newText);
   return lines.join('\n');
+}
+
+/* ============================================================================
+ * 规则开关 + baseline（ERBDIAG-GOV U2，2026-11-29）
+ *
+ * ## 两道治理闸的分工
+ *
+ * 1. **规则 / 码开关**：作者按一枚码、或一整条规则（规则粒度 = 现有诊断腿的 rule 键）
+ *    关闭检查。关闭只影响被点名的那一码 / 那一规则；同文件其余码一字不变（A/B 逐码
+ *    对拍钉死）。治理账码（非法指令自身 / 规则失败账）永不被关闭。
+ * 2. **baseline 棘轮**：存量诊断冻结成基线，基线内零红、基线外新增即红。形态照
+ *    `tools/audit-language.mjs` 的基线机制：键 → 配额计数，只拦增长、放行收敛；
+ *    基线缺失按空基线处理（fail-open 面在判据层，与既有未开项目 fail-open 同向）。
+ *
+ * ## 持久化口径
+ *
+ * 开关与基线是**项目级状态**，不写进任何一份源文件的行尾注释（那是 U1 单条抑制的
+ * 语义：清单随文件走）。记录走插件存储域（`ctx.storage`，kernel 全局 store JSON），
+ * 按 `pathKey(rootDir)` 分项目记账；写盘只经内核存储服务，不开放任意目标路径参数。
+ * 本文件只出纯函数（解析 / 清洗 / 对账 / 折算），落盘调度在 `plugin.ts`。
+ *
+ * ## 可见性（铁律四）
+ *
+ * 被关掉的检查不许凭空消失：`disabledByPolicy` 逐条留在结果账上；本文件确实被关掉
+ * 过的码 / 规则另折成一条 {@link ERB_GOVERNANCE_SWITCH_ACTIVE} info 诊断上屏。
+ * 基线命中条目留在 `baselineMatched`，供面板治理读数，不静默丢弃。
+ * ========================================================================== */
+
+/** 诊断码：项目级开关在生效（本文件有检查被按码 / 按规则关闭） */
+export const ERB_GOVERNANCE_SWITCH_ACTIVE = 'ERB_GOVERNANCE_SWITCH_ACTIVE' as const;
+
+/**
+ * 规则键 = 现有诊断腿在失败账里的 rule 名（与 `ErbDiagnosticsRuleFailure.rule` 同集）。
+ * `type-check` 腿暂无产出码（SLOT 占位），登记空表即可；新腿进码表时在这张表补映射。
+ */
+export const DIAGNOSTIC_RULE_KEYS = [
+  'arity',
+  'undefined-name',
+  'builtin-args',
+  'form-placeholders',
+  'dataflow',
+  'type-check',
+] as const;
+
+export type DiagnosticRuleKey = (typeof DIAGNOSTIC_RULE_KEYS)[number];
+
+/** 规则 → 该规则产出的诊断码（单一真源；码名与各生产方导出常量逐字对账） */
+export const RULE_DIAGNOSTIC_CODES: Readonly<Record<DiagnosticRuleKey, readonly string[]>> = {
+  arity: ['ERB_ARITY_MISMATCH'],
+  'undefined-name': ['ERB_UNDEFINED_NAME'],
+  'builtin-args': ['ERB_BUILTIN_ARGS', 'ERB_BUILTIN_ARG_TYPE', 'ERB_BUILTIN_ARG_RANGE'],
+  'form-placeholders': [
+    'ERB_FORM_PLACEHOLDER_MISSING',
+    'ERB_FORM_PLACEHOLDER_EXTRA',
+    'ERB_FORM_PLACEHOLDER_GAP',
+    'ERB_FORM_PLACEHOLDER_INDEX',
+  ],
+  dataflow: ['ERB_UNUSED_LOCAL_DIM'],
+  'type-check': [],
+};
+
+/** 码 → 规则反向索引（未登记的码：治理账 / 结构码 / 调用目标线等，不归任何语义规则腿） */
+const CODE_TO_RULE: ReadonlyMap<string, DiagnosticRuleKey> = new Map(
+  DIAGNOSTIC_RULE_KEYS.flatMap((rule) => RULE_DIAGNOSTIC_CODES[rule].map((code) => [code, rule] as const)),
+);
+
+/** 一枚码归属哪条规则；未登记 ⇒ undefined */
+export function ruleOfCode(code: string | undefined): DiagnosticRuleKey | undefined {
+  return code === undefined || code === '' ? undefined : CODE_TO_RULE.get(code);
+}
+
+/** 规则开关策略（项目级；缺省 = 全不关闭） */
+export interface RuleSwitchPolicy {
+  /** 被按码关闭的码集合（大写归一） */
+  readonly disabledCodes: ReadonlySet<string>;
+  /** 被按规则关闭的规则集合 */
+  readonly disabledRules: ReadonlySet<DiagnosticRuleKey>;
+}
+
+/** 空策略：与改动前逐字同形（开关只提供能力，不为先上屏默认打开任何一项） */
+export const EMPTY_RULE_SWITCH_POLICY: RuleSwitchPolicy = {
+  disabledCodes: new Set<string>(),
+  disabledRules: new Set<DiagnosticRuleKey>(),
+};
+
+/**
+ * 一枚码是否被策略关闭。
+ *
+ * 治理账码（非法指令自身 / 规则失败账）永不被关闭——与单条抑制同一口径：否则写错
+ * 指令可以自我隐藏、规则失败可以自我抹除。无码诊断不参与按码 / 按规则关闭。
+ */
+export function isCodeDisabledByPolicy(policy: RuleSwitchPolicy, code: string | undefined): boolean {
+  if (code === undefined || code === '') return false;
+  if (NON_SUPPRESSIBLE_CODES.has(code)) return false;
+  if (policy.disabledCodes.has(code)) return true;
+  const rule = ruleOfCode(code);
+  return rule !== undefined && policy.disabledRules.has(rule);
+}
+
+/** 源头过滤：剔除被码 / 规则开关关闭的诊断；其余条目一字不动 */
+export function applyRuleSwitch(
+  decorations: readonly LineDecoration[],
+  policy: RuleSwitchPolicy,
+): LineDecoration[] {
+  return decorations.filter((d) => !isCodeDisabledByPolicy(policy, d.code));
+}
+
+/** 基线记录：诊断身份键 → 命中配额（棘轮：同一键当前命中数不允许超过配额） */
+export interface DiagnosticBaseline {
+  readonly entries: ReadonlyMap<string, number>;
+}
+
+/** 空基线：没有任何存量被冻结，全部条目都算新红 */
+export const EMPTY_DIAGNOSTIC_BASELINE: DiagnosticBaseline = { entries: new Map() };
+
+/**
+ * 一条诊断的基线身份键：路径 ⊕ 码 ⊕ 行 ⊕ 列区间 ⊕ 文案。
+ *
+ * 不含消息以外的易变字段（来源 / 严重级随判据演化）；同位置同码同文案复现即视为
+ * 存量。配额按键计数，与 audit-language 基线的 per-file 计数同一把棘轮尺。
+ */
+export function baselineKeyOf(
+  path: string,
+  d: Pick<LineDecoration, 'code' | 'line' | 'startColumn' | 'endColumn' | 'message'>,
+): string {
+  return [path, d.code ?? '', d.line, d.startColumn ?? '', d.endColumn ?? '', d.message].join('\u0001');
+}
+
+/**
+ * 基线对账：命中配额内的条目折进 `baseline`（零红），超出 / 未命中的进 `active`（新红）。
+ *
+ * 配额在本次对账内逐键扣减：同一键出现 N 次、配额 Q 条时，前 Q 条算存量、第 Q+1 条起
+ * 算新增——与 audit-language「只拦增长」同向。不改入参。
+ */
+export function classifyByGovernance(
+  path: string,
+  decorations: readonly LineDecoration[],
+  baseline: DiagnosticBaseline,
+): { active: LineDecoration[]; baseline: LineDecoration[] } {
+  const quota = new Map(baseline.entries);
+  const active: LineDecoration[] = [];
+  const matched: LineDecoration[] = [];
+  for (const d of decorations) {
+    const key = baselineKeyOf(path, d);
+    const left = quota.get(key) ?? 0;
+    if (left > 0) {
+      quota.set(key, left - 1);
+      matched.push(d);
+    } else {
+      active.push(d);
+    }
+  }
+  return { active, baseline: matched };
+}
+
+/** 进入基线快照的一条诊断（调用方从问题账汇总；字段与 `LineDecoration` 对齐） */
+export interface BaselineProblem {
+  readonly path: string;
+  readonly code?: string;
+  readonly line: number;
+  readonly startColumn?: number;
+  readonly endColumn?: number;
+  readonly message: string;
+}
+
+/** 把一批当前诊断折成基线快照（键 → 计数）；空输入 ⇒ 空表 */
+export function buildBaselineFrom(problems: readonly BaselineProblem[]): Record<string, number> {
+  const entries: Record<string, number> = {};
+  for (const p of problems) {
+    const key = baselineKeyOf(p.path, p);
+    entries[key] = (entries[key] ?? 0) + 1;
+  }
+  return entries;
+}
+
+/* ---------------- 持久化记录（纯函数；落盘调度在 plugin.ts） ---------------- */
+
+/** 插件存储域里这份治理记录的键（版本嵌在键内，换代新键必然不存在） */
+export const GOVERNANCE_STORAGE_KEY = 'diagnostic-governance-v1';
+
+/** 单个项目的治理记录（开关名单 + 基线快照） */
+export interface GovernanceProjectRecord {
+  readonly disabledCodes: readonly string[];
+  readonly disabledRules: readonly DiagnosticRuleKey[];
+  readonly baseline: Readonly<Record<string, number>>;
+}
+
+/** 整份治理记录：键 = `pathKey(rootDir)`，与会话恢复记录同一把归一尺 */
+export interface GovernanceRecord {
+  readonly v: 1;
+  readonly projects: Readonly<Record<string, GovernanceProjectRecord>>;
+}
+
+/** 空记录（读不到 / 损坏时的保守回退：不关闭任何检查、基线为空） */
+export function emptyGovernanceRecord(): GovernanceRecord {
+  return { v: 1, projects: {} };
+}
+
+function sanitizeCodeList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || item === '') continue;
+    const upper = item.toUpperCase();
+    if (NON_SUPPRESSIBLE_CODES.has(upper)) continue; // 治理账码不许进关闭名单
+    if (!out.includes(upper)) out.push(upper);
+  }
+  return out;
+}
+
+function sanitizeRuleList(raw: unknown): DiagnosticRuleKey[] {
+  if (!Array.isArray(raw)) return [];
+  const known = new Set<string>(DIAGNOSTIC_RULE_KEYS);
+  const out: DiagnosticRuleKey[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !known.has(item)) continue;
+    const rule = item as DiagnosticRuleKey;
+    if (!out.includes(rule)) out.push(rule);
+  }
+  return out;
+}
+
+function sanitizeBaselineMap(raw: unknown): Record<string, number> {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof key !== 'string' || key === '') continue;
+    const n = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+    if (n > 0) out[key] = n;
+  }
+  return out;
+}
+
+/** 清洗一份读盘记录：形状不对 / 单条目损坏一律跳过，绝不抛（会话数据丢了可重设，不能炸启动） */
+export function sanitizeGovernanceRecord(raw: unknown): GovernanceRecord {
+  if (typeof raw !== 'object' || raw === null) return emptyGovernanceRecord();
+  const r = raw as Record<string, unknown>;
+  if (r.v !== 1 || typeof r.projects !== 'object' || r.projects === null) return emptyGovernanceRecord();
+  const projects: Record<string, GovernanceProjectRecord> = {};
+  for (const [rootKey, value] of Object.entries(r.projects as Record<string, unknown>)) {
+    if (typeof rootKey !== 'string' || rootKey === '' || typeof value !== 'object' || value === null) continue;
+    const t = value as Record<string, unknown>;
+    projects[rootKey] = {
+      disabledCodes: sanitizeCodeList(t.disabledCodes),
+      disabledRules: sanitizeRuleList(t.disabledRules),
+      baseline: sanitizeBaselineMap(t.baseline),
+    };
+  }
+  return { v: 1, projects };
+}
+
+/** 取某项目的治理记录；缺席 = 空记录（不关闭、无基线） */
+export function governanceProjectOf(record: GovernanceRecord, rootKey: string): GovernanceProjectRecord {
+  return record.projects[rootKey] ?? { disabledCodes: [], disabledRules: [], baseline: {} };
+}
+
+/** 记录 → 开关策略（供诊断腿现取；纯折算，不读盘） */
+export function policyOfRecord(record: GovernanceProjectRecord): RuleSwitchPolicy {
+  return {
+    disabledCodes: new Set(record.disabledCodes),
+    disabledRules: new Set(record.disabledRules),
+  };
+}
+
+/** 记录 → 基线（供诊断腿现取；纯折算，不读盘） */
+export function baselineOfRecord(record: GovernanceProjectRecord): DiagnosticBaseline {
+  return { entries: new Map(Object.entries(record.baseline)) };
+}
+
+/**
+ * 折算一份新记录：只改点名项目的开关 / 基线格子，其余项目原样保留（不可变更新）。
+ * 传 `undefined` 的格子不动；名单类传入即整体替换。
+ */
+export function upsertGovernanceRecord(
+  record: GovernanceRecord,
+  rootKey: string,
+  patch: {
+    readonly disabledCodes?: readonly string[];
+    readonly disabledRules?: readonly DiagnosticRuleKey[];
+    readonly baseline?: Readonly<Record<string, number>>;
+  },
+): GovernanceRecord {
+  const prev = governanceProjectOf(record, rootKey);
+  const next: GovernanceProjectRecord = {
+    disabledCodes: patch.disabledCodes ?? prev.disabledCodes,
+    disabledRules: patch.disabledRules ?? prev.disabledRules,
+    baseline: patch.baseline ?? prev.baseline,
+  };
+  return { v: 1, projects: { ...record.projects, [rootKey]: next } };
+}
+
+/**
+ * 本文件被开关关掉过哪些码 / 规则 → 一条可见性 info 诊断。
+ *
+ * 没有条目 ⇒ null（不上屏空治理提示）。文案点名关闭落点是「项目诊断治理」，作者要
+ * 恢复去那里开回来；原码逐字留在悬停可追溯。
+ */
+function policyVisibilityDecoration(disabled: readonly LineDecoration[]): LineDecoration | null {
+  if (disabled.length === 0) return null;
+  const codes = [...new Set(disabled.map((d) => d.code ?? '').filter((c) => c !== ''))].sort();
+  const rules = [...new Set(disabled.map((d) => ruleOfCode(d.code)).filter((r) => r !== undefined))].sort();
+  const bits: string[] = [];
+  if (rules.length > 0) bits.push(`规则 ${rules.join('、')}`);
+  if (codes.length > 0) bits.push(`码 ${codes.join('、')}`);
+  return {
+    line: 1,
+    severity: 'info',
+    message: `诊断治理：本项目已关闭${bits.join('，')}；被关闭的检查不在此文件出现，恢复请去问题面板的诊断治理读数。`,
+    code: ERB_GOVERNANCE_SWITCH_ACTIVE,
+  };
 }

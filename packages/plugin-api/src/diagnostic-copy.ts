@@ -137,6 +137,7 @@ export const NATIVE_SEMANTIC_CODES = [
   /* --- GOV: gov（治理码；不属 fmt/flow/type 任一车道。落点刻意放在数组顶端，
          与下方三段 LANE 标记不相邻——那三段是并发车道的插入点，挨着落会撞） --- */
   'ERB_INVALID_SUPPRESS_DIRECTIVE',
+  'ERB_GOVERNANCE_SWITCH_ACTIVE',
   'ERB_UNDEFINED_NAME',
   'ERB_ARITY_MISMATCH',
   'ERB_BUILTIN_ARGS',
@@ -399,6 +400,10 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   'ERB_INVALID_SUPPRESS_DIRECTIVE': {
     name: '抑制指令写不出',
     detail: '行尾注释里的 kojo:ignore 指令有码名不认识或写法残缺；合法部分仍生效，按提示改对即可。',
+  },
+  'ERB_GOVERNANCE_SWITCH_ACTIVE': {
+    name: '项目级关闭了部分检查',
+    detail: '本项目在诊断治理里关闭了指定的码或规则；被关闭的检查不出现在此文件，改动清单见问题面板的治理读数。',
   },
 });
 
