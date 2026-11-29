@@ -7,7 +7,8 @@
  *
  * 处置决定（判据真源在 `src/structure-fix.ts` 末尾「语义诊断快修」节头注）：
  * - 有快修：`ERB_FORM_PLACEHOLDER_EXTRA`（删尾部多余实参）、`ERB_UNUSED_LOCAL_DIM`（删未使用声明行）；
- * - 无快修：MISSING / GAP / INDEX / LABEL_TARGET_MISSING / READ_BEFORE_ASSIGN / UNREACHABLE_CODE。
+ * - 无快修：MISSING / GAP / INDEX / LABEL_TARGET_MISSING / UNREACHABLE_CODE；
+ * - 退役：READ_BEFORE_ASSIGN（判据前提不成立，收集器永久零产出，只剩合成件零动作守卫）。
  */
 import { describe, expect, it } from 'vitest';
 import type { LineDecoration } from '@kojo/plugin-api';
@@ -138,11 +139,6 @@ describe('buildSemanticFixes · 不可机械修的码位一条动作都不给', 
       collect: (t) => formOf(t),
     },
     {
-      code: ERB_READ_BEFORE_ASSIGN,
-      text: L('@FOO', '#DIM X', 'PRINT X', 'RETURN 0'),
-      collect: (t) => collectDefiniteAssignmentDiagnostics({ path: PATH, text: t }),
-    },
-    {
       code: ERB_UNREACHABLE_CODE,
       text: L('@FOO', 'RETURN 0', 'PRINT X', 'RETURN 0'),
       collect: (t) => collectUnreachableCodeDiagnostics({ path: PATH, text: t }),
@@ -175,6 +171,16 @@ describe('buildSemanticFixes · 不可机械修的码位一条动作都不给', 
       code: ERB_LABEL_TARGET_MISSING,
     };
     expect(buildSemanticFixes('GOTO NOPE\n', 1, [synthetic], PATH)).toEqual([]);
+  });
+
+  it(`${ERB_READ_BEFORE_ASSIGN}：退役码合成波浪线 ⇒ 同样零动作（不假装能修）`, () => {
+    const synthetic: LineDecoration = {
+      line: 1,
+      severity: 'warning',
+      message: `${ERB_READ_BEFORE_ASSIGN} 合成`,
+      code: ERB_READ_BEFORE_ASSIGN,
+    };
+    expect(buildSemanticFixes('@FOO\n#DIM X\nPRINT X\nRETURN 0\n', 3, [synthetic], PATH)).toEqual([]);
   });
 });
 

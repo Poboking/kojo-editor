@@ -58,7 +58,6 @@ import {
   ERB_UNREACHABLE_CODE,
   ERB_UNUSED_LOCAL_DIM,
   collectDataflowDiagnostics,
-  collectDefiniteAssignmentDiagnostics,
   collectUnreachableCodeDiagnostics,
 } from '../src/dataflow';
 import { buildSemanticFixes, applySemanticFix } from '../src/structure-fix';
@@ -230,7 +229,7 @@ const ROWS: readonly MatrixRow[] = [
     supplier: null,
     match: 'none',
     action: null,
-    reason: '初值类型/值不可证（0 还是 ""）；读取前补赋值需要一枚表达式，静态层拿不到量纲',
+    reason: '退役（2026-11-30 普查批）：未赋值读 0/空串是引擎正常语义，判据前提不成立，收集器永久零产出、永不翻闸',
     producedBy: 'flow',
   },
   {
@@ -332,7 +331,7 @@ function undefinedNameIssues(): LineDecoration[] {
  * 这些行的"有没有供方"仍由 (b) 的行为探针真跑（拿一枚同码的合成波浪线去问供方 ⇒ 必须零动作），
  * "码位还在不在产"改由源码扫描钉（常量仍被生产方贴进 decoration.code），**不靠注释兜**。
  */
-const SOURCE_ONLY_CODES = new Set([ARITY_MISMATCH_CODE, BUILTIN_ARGS_CODE, STRUCTURE_TRUNCATED_CODE]);
+const SOURCE_ONLY_CODES = new Set([ARITY_MISMATCH_CODE, BUILTIN_ARGS_CODE, STRUCTURE_TRUNCATED_CODE, ERB_READ_BEFORE_ASSIGN]);
 
 /**
  * 内建函数两档的 fixture 是**现算出来的**：从 BUILTIN_FUNCTION_NAMES 逐枚试构造调用文本，
@@ -399,7 +398,6 @@ function produceAll(): Map<string, { text: string; decorations: LineDecoration[]
   add(ERB_LABEL_TARGET_MISSING, 'GOTO NOPE\n', labelMissingIssues());
   // U13 · FLOW 三件套
   add(ERB_UNUSED_LOCAL_DIM, '@FOO\n#DIM UNUSED\nRETURN 0\n', collectDataflowDiagnostics({ path: ERB_FILE, text: '@FOO\n#DIM UNUSED\nRETURN 0\n' }));
-  add(ERB_READ_BEFORE_ASSIGN, '@FOO\n#DIM X\nPRINT X\nRETURN 0\n', collectDefiniteAssignmentDiagnostics({ path: ERB_FILE, text: '@FOO\n#DIM X\nPRINT X\nRETURN 0\n' }));
   add(ERB_UNREACHABLE_CODE, '@FOO\nRETURN 0\nPRINT X\nRETURN 0\n', collectUnreachableCodeDiagnostics({ path: ERB_FILE, text: '@FOO\nRETURN 0\nPRINT X\nRETURN 0\n' }));
   return out;
 }
