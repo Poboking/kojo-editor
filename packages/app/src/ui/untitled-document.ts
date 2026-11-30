@@ -1,13 +1,8 @@
 import { ERB_BODY_PRIMARY_EXTENSION } from '@kojo/plugin-api';
 
-/**
- * Untitled 文档的唯一表示约定（ERB-first 批）。
- *
- * 逻辑路径 `__untitled__/<n>.erb` 只用于内存：不是磁盘路径、不得交给任何 IO。
- * Monaco URI 单独走 `inmemory://editor/untitled/<n>.erb`，永不与 `file:` 撞车。
- * 所有识别 / 命名都问本模块；消费方不得自己写 startsWith。
- */
+// Untitled 逻辑路径只在内存；Monaco URI 与真实 file: 分离。
 const UNTITLED_PREFIX = '__untitled__/';
+const allocatedSequences = new Set<number>();
 
 export const NEW_FILE_COMMAND = 'workbench.newFile';
 export const OPEN_FILE_COMMAND = 'workbench.openFile';
@@ -30,15 +25,18 @@ export function untitledPathFor(sequence: number): string {
   return `${UNTITLED_PREFIX}${sequence}${ERB_BODY_PRIMARY_EXTENSION}`;
 }
 
-/** 会话内单调分配，跳过已打开 / 已恢复关闭的序号；不复用已 dispose 的编号。 */
+/** 模型 URI 在另存为后仍保留，逻辑路径迁走也必须永久占住这一枚序号。 */
+export function reserveUntitledPath(path: string): void {
+  const sequence = untitledSequence(path);
+  if (sequence !== null) allocatedSequences.add(sequence);
+}
+
+/** 会话内单调分配，跳过已打开 / 已恢复关闭 / 已迁成真实文件的序号。 */
 export function nextUntitledPath(usedPaths: Iterable<string>): string {
-  const used = new Set<number>();
-  for (const path of usedPaths) {
-    const sequence = untitledSequence(path);
-    if (sequence !== null) used.add(sequence);
-  }
+  for (const path of usedPaths) reserveUntitledPath(path);
   let sequence = 1;
-  while (used.has(sequence)) sequence += 1;
+  while (allocatedSequences.has(sequence)) sequence += 1;
+  reserveUntitledPath(untitledPathFor(sequence));
   return untitledPathFor(sequence);
 }
 

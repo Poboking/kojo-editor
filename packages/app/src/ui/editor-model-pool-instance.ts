@@ -30,7 +30,7 @@ import {
 } from './kojo2-model-language';
 import { createEditorModelPool } from './editor-model-pool';
 import { resolveModelLanguage, subscribeLanguageOverride } from './language-mode-pref';
-import { isUntitledPath, untitledUriString } from './untitled-document';
+import { isUntitledPath, reserveUntitledPath, untitledUriString } from './untitled-document';
 
 /**
  * 建 model / 重挂共用的语言判据（LANG-OVERRIDE-MODEL）：作者手工选过的语言覆盖 >
@@ -77,6 +77,7 @@ if (isKojo2CutoverEnabled()) {
 export const editorModelPool = createEditorModelPool({
   readText: (kernel, path) => kernel.io.readText(path),
   createModel: (path, text) => {
+    if (isUntitledPath(path)) reserveUntitledPath(path);
     // 判据只算一次：建 model 用这一枚，attach 时也把它交回去 ⇒ 首次对齐不再重扫正文
     // （`.kojo` 在 2.0-default 阶段的指纹要扫全文，开一份大文件不该扫两遍）。
     const languageId = languageIdForModel(path, text);

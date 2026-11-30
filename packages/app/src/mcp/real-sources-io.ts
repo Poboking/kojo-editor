@@ -2110,57 +2110,86 @@ export function createRunSupplemental(deps: McpIoDeps): (
     }
 
     const tracker = trackerOf(deps);
+    const exists = io.exists;
+    const backup = io.backup;
+    const writeText = io.writeText;
     const applied: Record<string, unknown>[] = [];
     const refused: Record<string, unknown>[] = [];
     const backups: Record<string, unknown>[] = [];
     const absByRel = new Map<string, string>();
+    type Outcome =
+      | { readonly index: number; readonly ok: true; readonly abs: string; readonly backupPath: string | null }
+      | { readonly index: number; readonly ok: false; readonly code: string; readonly message: string };
+    const outcomes = new Array<Outcome>(items.length);
+    let nextIndex = 0;
 
-    for (const it of items) {
-      try {
-        const abs = resolveWriteTarget(rootDir, it.path, scope.approvedRoots); // 路径闸 + 写闸一（第四张表）
-        absByRel.set(it.path, abs);
-        let present: boolean;
+    // 独立文件并行付备份/写盘成本；逐项结果仍按输入序回收，事件也在写完后按输入序广播。
+    await Promise.all(Array.from({ length: Math.min(4, items.length) }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex++;
+        const it = items[index]!;
         try {
-          present = await io.exists.call(io, abs);
+          const abs = resolveWriteTarget(rootDir, it.path, scope.approvedRoots);
+          absByRel.set(it.path, abs);
+          let present: boolean;
+          try {
+            present = await exists.call(io, abs);
+          } catch (err) {
+            rethrowWriteGate(err, it.path);
+          }
+          if (!present) {
+            outcomes[index] = {
+              index,
+              ok: false,
+              code: 'TOOL_EXECUTION_FAILED',
+              message: `目标不存在，update 语义绝不静默改成 create（先 fs.stat 确认，或逐项走 fileTree.create）：${sanitizeEcho(it.path)}`,
+            };
+            continue;
+          }
+          let backupPath: string | null;
+          try {
+            backupPath = await backup.call(io, abs);
+          } catch (err) {
+            rethrowWriteGate(err, it.path);
+          }
+          const opts: Record<string, unknown> = { backup: false };
+          if (it.encoding !== undefined) opts['encoding'] = it.encoding;
+          if (it.eol !== undefined) opts['eol'] = it.eol;
+          try {
+            await writeText.call(io, abs, it.content, opts);
+          } catch (err) {
+            rethrowWriteGate(err, it.path);
+          }
+          outcomes[index] = { index, ok: true, abs, backupPath };
         } catch (err) {
-          rethrowWriteGate(err, it.path);
+          outcomes[index] = {
+            index,
+            ok: false,
+            code: err instanceof McpFailure ? err.code : 'TOOL_EXECUTION_FAILED',
+            message: err instanceof Error ? err.message : String(err),
+          };
         }
-        if (!present) {
-          refused.push({
-            path: it.path,
-            code: 'TOOL_EXECUTION_FAILED',
-            message: `目标不存在，update 语义绝不静默改成 create（先 fs.stat 确认，或逐项走 fileTree.create）：${sanitizeEcho(it.path)}`,
-          });
-          continue;
-        }
-        let backupPath: string | null;
-        try {
-          backupPath = await io.backup.call(io, abs); // 写前备份（内核单一真源），路径进清单
-        } catch (err) {
-          rethrowWriteGate(err, it.path);
-        }
-        const opts: Record<string, unknown> = { backup: false }; // 备份已手动落账，避免二次备份
-        if (it.encoding !== undefined) opts['encoding'] = it.encoding;
-        if (it.eol !== undefined) opts['eol'] = it.eol;
-        try {
-          await io.writeText.call(io, abs, it.content, opts); // 写闸二：内核 assertWritable 先于落盘
-        } catch (err) {
-          rethrowWriteGate(err, it.path);
-        }
-        backups.push({ path: it.path, ...(backupPath !== null ? { backupPath } : { backupPath: null }) });
-        applied.push({
-          path: it.path,
-          ...(backupPath !== null ? { backupPath } : {}),
-          refreshed: emitFileChanged(kernel, 'change', abs, { tracker, scope }),
-        });
-      } catch (err) {
-        // 逐条失败可见：refused 带 code + message，批次继续（部分失败语义）。
-        refused.push({
-          path: it.path,
-          code: err instanceof McpFailure ? err.code : 'TOOL_EXECUTION_FAILED',
-          message: err instanceof Error ? err.message : String(err),
-        });
       }
+    }));
+
+    const pendingEmits: { readonly abs: string; readonly record: Record<string, unknown> }[] = [];
+    for (const outcome of outcomes) {
+      const it = items[outcome.index]!;
+      if (!outcome.ok) {
+        refused.push({ path: it.path, code: outcome.code, message: outcome.message });
+        continue;
+      }
+      backups.push({ path: it.path, ...(outcome.backupPath !== null ? { backupPath: outcome.backupPath } : { backupPath: null }) });
+      const record: Record<string, unknown> = {
+        path: it.path,
+        ...(outcome.backupPath !== null ? { backupPath: outcome.backupPath } : {}),
+        refreshed: false,
+      };
+      applied.push(record);
+      pendingEmits.push({ abs: outcome.abs, record });
+    }
+    for (const { abs, record } of pendingEmits) {
+      record['refreshed'] = emitFileChanged(kernel, 'change', abs, { tracker, scope });
     }
 
     // 落盘字节数一趟批量 stat 读回（真实读数，不按 content.length 编造——preserve 编码下

@@ -17,7 +17,8 @@
  * ①批量自身的 300ms 预算硬线（判据原文）②落盘动作账逐字同尺（20 备份 + 20 写，谁也不偷）
  * ③结构性收益：1 次工具调用完成 20 文件（改前形态需要 20 次 MCP 往返）。
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { access, copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -46,11 +47,11 @@ interface Counters {
  * 两种形态落盘动作账同尺（20 备份 + 20 写），差的只是备份的**记账位置**。 */
 function realFsKernel(rootDir: string, backupInWrite: boolean): { kernel: McpKernelLike; counters: Counters } {
   const counters: Counters = { events: [], backups: 0, writes: 0, statInvokes: 0 };
-  const doBackup = (p: string): string => {
+  const doBackup = async (p: string): Promise<string> => {
     const bucket = join(rootDir, '.cs-backup-bucket');
-    mkdirSync(bucket, { recursive: true });
+    await mkdir(bucket, { recursive: true });
     const target = join(bucket, `${p.replace(/[^a-zA-Z0-9]/g, '_')}.bak`);
-    copyFileSync(p, target);
+    await copyFile(p, target);
     counters.backups += 1;
     return target;
   };
@@ -58,11 +59,18 @@ function realFsKernel(rootDir: string, backupInWrite: boolean): { kernel: McpKer
     project: { current: () => ({ rootDir, adapterId: 'adapter-a', kojoPaths: [], charaIndex: new Map() }) },
     io: {
       walkDir: async () => [],
-      exists: async (p) => existsSync(p),
+      exists: async (p) => {
+        try {
+          await access(p);
+          return true;
+        } catch {
+          return false;
+        }
+      },
       backup: async (p) => (existsSync(p) ? doBackup(p) : null),
       writeText: async (p, text) => {
-        if (backupInWrite) doBackup(p); // 内核 writeText 的写前自动备份（update 形态）
-        writeFileSync(p, text, 'utf-8');
+        if (backupInWrite) await doBackup(p);
+        await writeFile(p, text, 'utf-8');
         counters.writes += 1;
       },
     },
@@ -83,11 +91,11 @@ function realStatInvoke(counters: Counters): McpInvokeLike {
   return (async (cmd: string, args?: Record<string, unknown>) => {
     if (cmd === 'stat_files' && args && Array.isArray(args['paths'])) {
       counters.statInvokes += 1;
-      return (args['paths'] as string[]).map((p) => {
+      return Promise.all((args['paths'] as string[]).map(async (p) => {
         if (!existsSync(p)) return { path: p, exists: false, size: null, mtimeMs: null };
-        const st = statSync(p);
+        const st = await stat(p);
         return { path: p, exists: true, size: st.size, mtimeMs: st.mtimeMs };
-      });
+      }));
     }
     return null;
   }) as McpInvokeLike;
