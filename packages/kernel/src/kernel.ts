@@ -62,6 +62,7 @@ export interface Kernel {
   readonly slots: SlotRegistry;
   readonly plugins: PluginRegistry;
   readonly project: ProjectService;
+  setSessionWriteRoots(roots: readonly string[]): void;
   /** 作者工作区（通用 project/artifact；根目录在应用数据区，恒可写） */
   readonly workspaces: WorkspaceService;
   /**
@@ -223,6 +224,7 @@ export async function createKernel(opts: CreateKernelOptions): Promise<Kernel> {
     slots,
     plugins: registry,
     project,
+    setSessionWriteRoots: (roots) => io.setWritableRoots([...roots]),
     workspaces,
     compute,
     launcherHost,

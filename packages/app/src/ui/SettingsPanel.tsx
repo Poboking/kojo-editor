@@ -212,6 +212,9 @@ export interface SettingsPanelProps {
    */
   initialSection?: SettingsSectionId;
 
+  /** 打开「开发者的碎碎念」纸条（EDW-P0-ONBOARD）：首启不再自弹，入口在「关于」；缺省不画。 */
+  onOpenDevNote?: () => void;
+
   /**
    * 统一命令注册表（壳层命令 + 插件贡献）。只有「快捷键」一节消费它——
    * 那一页的行数据全部由 `buildKeybindingRows(commands)` 现算，本页不含键位判据。
@@ -1278,6 +1281,24 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
               </span>
               <Icon name="popout" size={12} className="settings-link-icon" />
             </a>
+            {/* 首启纸条的常驻入口（EDW-P0-ONBOARD）：先关设置浮层再开纸条，两层模态不叠 */}
+            {props.onOpenDevNote !== undefined ? (
+              <div className="settings-row static" data-settings-key="about.devnote">
+                <span>
+                  开发者的碎碎念
+                  <span className="settings-hint">首次启动时那张纸条：开发进度说明与反馈方式</span>
+                </span>
+                <button
+                  className="ghost small"
+                  onClick={() => {
+                    props.onClose();
+                    props.onOpenDevNote?.();
+                  }}
+                >
+                  打开纸条
+                </button>
+              </div>
+            ) : null}
           </div>
         </>
       ),

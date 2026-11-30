@@ -194,6 +194,11 @@ interface Props {
   /** 重授权入口（徽章点击 / 通知 action 共用） */
   onReauth: () => void;
   /**
+   * 打开「开发者的碎碎念」纸条（EDW-P0-ONBOARD）：首启不再自弹，入口在设置页「关于」。
+   * 缺省 = 关于节不画那颗按钮（不留点了没反应的入口）。
+   */
+  onOpenDevNote?: () => void;
+  /**
    * 文件树编辑的脏标签守门（B1）：删除/重命名前由树侧询问宿主——标签状态单源在 App，
    * 这里只做透传接线（与 onOpenFile 同形）。
    */
@@ -364,6 +369,7 @@ export function ProjectView({
   onReload,
   writable,
   onReauth,
+  onOpenDevNote,
   guardFileOp,
   onFilesGone,
   registerTreeRefresh,
@@ -1716,6 +1722,7 @@ export function ProjectView({
       writable={writable}
       activeFile={activeFile}
       onReauth={onReauth}
+      onOpenDevNote={onOpenDevNote}
       dirty={activeFile !== null && dirtyPaths.has(activeFile)}
       dirtyCount={dirtyPaths.size}
       onSwitchEol={switchEolInActiveGroup}

@@ -384,6 +384,16 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
   }, [applyWriteDomainAdmission, kernel, setPendingApproval]);
   redeliverRef.current = () => void redeliverWriteDomain();
 
+  const grantFolderWritable = useCallback(
+    async (session: FolderSession) => {
+      if (!kernel) return;
+      const mod = await import('./folder-session-auth').catch(() => null);
+      if (mod === null) return notify({ kind: 'error', message: '面板没载入' });
+      await mod.authorizeFolderSession({ kernel, dir: session.dir, extraRoots, setWritable, notify });
+    },
+    [extraRoots, kernel, notify, setWritable],
+  );
+
   const openProject = useCallback(
     async (dir: string, opts?: OpenProjectOptions) => {
       if (!kernel) return;
@@ -411,6 +421,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       setError(null);
       // 换项目 / 重开都从"宿主还没表态"起算：上一次交付结果不许踩进这一趟
       setSessionWriteDomainFact(initialWriteDomainFact);
+      if (kernel.project.current() === null) kernel.setSessionWriteRoots?.([]);
       // 静默只读修复（P0）：不一致事件只在 open() 期间同步发出——局部订阅，
       // 避免常驻监听与 openProject 状态写入之间的竞态
       let approvalMismatch = false;
@@ -592,6 +603,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       // 宿主写域事实属于游戏项目那一趟；作品会话没有这一格 ⇒ 复位成"没交过"，
       // 免得上一条被拒的错误条与置灰的保存按钮跟着踩进新现场
       setSessionWriteDomainFact(initialWriteDomainFact);
+      kernel.setSessionWriteRoots?.([]);
       folderSessionRef.current = null;
       setFolderSession(null);
       setWorkspaceSession(session);
@@ -671,6 +683,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       if (!opts?.keepView) setPhase('opening');
       setError(null);
       setSessionWriteDomainFact(initialWriteDomainFact);
+      kernel.setSessionWriteRoots?.([]);
       setPendingApproval(null);
       setProject(null);
       setWorkspaceSession(null);
@@ -792,6 +805,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         // 项目一关，Rust 侧回到「仅应用数据目录可写」，屏上不许留着"这个项目不能写"的话
         // 和一颗对着空现场按得下去的按钮（clear_write_domain 真失败仍会另报一条）。
         setSessionWriteDomainFact(initialWriteDomainFact);
+        kernel.setSessionWriteRoots?.([]);
         setError(null);
         // 检索结果按项目根算出来的：项目一关，旧结果里的路径全部失去意义（留着只会误导）
         // （KW-31：这一格换成上面那次动态取到的函数——同步调用点、同一族拆除序，一字未动）
@@ -873,12 +887,9 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       return;
     }
     if (folderSession !== null) {
-      notify({
-        kind: 'info',
-        message: `普通文件夹「${folderSession.name}」不会自动授予写权限；当前能否保存仍以现有写允许域为准。`,
-      });
+      void grantFolderWritable(folderSession);
     }
-  }, [notify, project, setPendingApproval, workspaceSession, folderSession]);
+  }, [notify, project, setPendingApproval, workspaceSession, folderSession, grantFolderWritable]);
 
   return { openProject, openWorkspaceSession, openFolderSession, closeProject, decideApproval, requestReauth };
 }

@@ -1108,6 +1108,10 @@ interface Props {
   /** 当前活动文件（状态栏可写胶囊的区域依据；判定与编辑器共用 `file-area.ts` 一把尺子） */
   activeFile?: string | null;
   onReauth: () => void;
+  /**
+   * 打开「开发者的碎碎念」纸条（EDW-P0-ONBOARD）：首启不再自弹，唯一入口是设置页「关于」。
+   */
+  onOpenDevNote?: () => void;
   /** 当前文件脏态（状态栏保存态指示） */
   dirty: boolean;
   /**
@@ -1270,6 +1274,7 @@ export function ShellLayout(props: Props): ReactElement {
     writable,
     activeFile,
     onReauth,
+    onOpenDevNote,
     dirty,
     dirtyCount = 0,
     onSwitchEol,
@@ -3559,7 +3564,8 @@ export function ShellLayout(props: Props): ReactElement {
     if (!activeFile) return null;
     if (saveBlockedByHostWriteDomain(activeFile)) return false;
     return kernel.io.isWritable(activeFile);
-  }, [kernel, activeFile]);
+    // EDW-P0-AUTH：授权成功只翻 `writable` 这格 state，活动文件与 kernel 都没变
+  }, [kernel, activeFile, writable]);
   const writableFacts = { projectWritable: writable, fileWritable };
   const writablePill = writablePillTone(writableArea, writableFacts);
   // 文案住在 `file-area.ts`（KW16 标签色轨批）：标签的悬停说明问的是同一件事，
@@ -3801,6 +3807,7 @@ export function ShellLayout(props: Props): ReactElement {
         <SettingsPanel
           exiting={settingsPresence.exiting}
           onClose={() => setSettingsOpen(false)}
+          onOpenDevNote={onOpenDevNote}
           initialSection={settingsSection}
           commands={registry}
           workspaceRoots={workspaceRoots}

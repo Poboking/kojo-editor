@@ -81,7 +81,7 @@ import {
   closeWindow,
 } from './window-fullscreen';
 import { WelcomeView, type WelcomeTutorialId } from './WelcomeView';
-import { loadDevNoteSeen, markDevNoteSeen } from './dev-note-pref';
+import { markDevNoteSeen } from './dev-note-pref';
 import { WelcomeOverlayHost } from './WelcomeOverlayHost';
 import { planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
 import { getKojo2CutoverController } from './kojo2-cutover';
@@ -512,12 +512,8 @@ export function App(): ReactElement {
    * 否则错误边界清完 state 重渲染仍会撞同一份拒绝。成功块由浏览器模块缓存去重。
    */
   const [ProjectViewComponent, setProjectViewComponent] = useState(createProjectView);
-  /**
-   * 「开发者的碎碎念」纸条（用户反馈 2，2026-10-18）：初值直接问 localStorage——
-   * 只有**从未看过**才为 true，于是"下载后第一次启动"自然只弹一次。关闭（Esc / 遮罩 /
-   * ✕ / 两个按钮）写 seen 标记；只活在本会话，不参与 phase 判定。
-   */
-  const [devNoteOpen, setDevNoteOpen] = useState(() => !loadDevNoteSeen());
+  const [devNoteOpen, setDevNoteOpen] = useState(false);
+  const openDevNote = useCallback((): void => setDevNoteOpen(true), []);
   /** 启动器实例库（L5）：全屏浮层；命令面板与 Ctrl+Alt+O 打开，视图本体懒装载 */
   const [launcherOpen, setLauncherOpen] = useState(false);
   /**
@@ -549,17 +545,6 @@ export function App(): ReactElement {
   const workbenchMode = phase !== 'boot';
   /** 现场类型：欢迎页「继续上次会话」按它决定回游戏、作品还是普通文件夹。 */
   const sessionKind: SessionRootKind = project !== null ? 'game' : workspaceSession !== null ? 'workspace' : folderSession !== null ? 'folder' : 'game';
-  /** 普通文件夹根：可写性只问内核事实，打开目录本身从不新增写允许域。 */
-  const sessionFolder = useMemo(() => {
-    if (!kernel || folderSession === null) return null;
-    let writable = false;
-    try {
-      writable = kernel.io.isWritable(folderSession.dir);
-    } catch {
-      writable = false;
-    }
-    return { dir: folderSession.dir, name: folderSession.name, writable };
-  }, [kernel, folderSession]);
   /**
    * 窗口标题三处同源（视觉批十四）：自绘标题栏、`document.title`（浏览器标签 / 调试宿）、
    * Tauri 系统标题（任务栏 / Alt-Tab）。只吃项目目录名，算法见 `window-title.ts`。
@@ -683,6 +668,16 @@ export function App(): ReactElement {
   const [pendingApproval, setPendingApproval] = useState<GameProject | null>(null);
   /** 写权限状态（P0）：null = 无项目；驱动状态栏徽章 + 保存置灰 */
   const [writable, setWritable] = useState<boolean | null>(null);
+  const sessionFolder = useMemo(() => {
+    if (!kernel || folderSession === null) return null;
+    let ok = false;
+    try {
+      ok = kernel.io.isWritable(folderSession.dir);
+    } catch {
+      ok = false;
+    }
+    return { dir: folderSession.dir, name: folderSession.name, writable: ok };
+  }, [kernel, folderSession, writable]);
   /** 口上域索引构建失败原因（null = 成功/未构建）；驱动状态栏诊断与通知 */
   const [indexError, setIndexError] = useState<string | null>(null);
   /** OS 文件拖放的覆盖提示（状态机见 drag-drop.nextDropOverlay；over 刷屏必须幂等） */
@@ -3199,6 +3194,7 @@ export function App(): ReactElement {
             }}
             writable={writable ?? false}
             onReauth={requestReauth}
+            onOpenDevNote={openDevNote}
             guardFileOp={guardFileOp}
             onFilesGone={onFilesGone}
             registerTreeRefresh={registerTreeRefresh}
@@ -3249,9 +3245,7 @@ export function App(): ReactElement {
             onDismiss={dismissProjectError}
           />
         ) : null}
-        {/* 首启动纸条（用户反馈 2）：只在欢迎页弹（进了项目就不打扰），且只在从未看过时。
-            「去绑定游戏根目录」先收纸条再走欢迎页那个同一个目录选择入口。 */}
-        {devNoteOpen && phase === 'welcome' ? (
+        {devNoteOpen ? (
           <Suspense fallback={<div className="modal-mask" data-lazy-mount="dev-note" />}>
             <LazyDevNoteDialog
               onClose={closeDevNote}

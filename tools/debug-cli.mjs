@@ -1161,9 +1161,8 @@ async function cmdOpenProject(args, dir, flags) {
     // 只有"点完之后新出现的"那条算信号，旧 toast 一律当背景（否则上一次失败会把下一次正常打开判死）。
     let preToastJson = '[]';
     try {
-      // 2) 首启「开发者的碎碎念」纸条会盖住整屏（一次性提示）：在场就按真实路径关掉
-      //    （ghost=关闭并记「看过」，同一浏览器档案不会再弹）。它是懒挂载的（Suspense fallback
-      //    本身就是一层 .modal-mask）——helper 等到落定为止，防「检查后 0.5s 弹上」吃掉后续点击。
+      // 2) 首启纸条（EDW-P0-ONBOARD 起**不再自弹**）：这段只是兜底——若真在场就按真实路径关掉
+      //    （ghost=关闭并记「看过」）。懒挂载竞态的老坑仍在：helper 等到落定为止，防「检查后 0.5s 弹上」吃掉后续点击。
       if (!(await dismissDevNoteMask(cdp))) {
         throw new Error('「开发者的碎碎念」纸条关不掉（ghost 点击未生效）——屏幕被遮罩盖住，如实红');
       }

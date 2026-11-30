@@ -203,6 +203,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'about.developer', section: 'about', sectionLabel: '关于', label: 'GitHub 主页', keywords: ['开发者 poboking 作者'], key: 'about.developer' },
   { id: 'about.contact', section: 'about', sectionLabel: '关于', label: '联系邮箱', keywords: ['邮箱 mail 反馈'], key: 'about.contact' },
   { id: 'about.feedback', section: 'about', sectionLabel: '关于', label: '意见反馈', keywords: ['issue github 反馈'], key: 'about.feedback' },
+  // EDW-P0-ONBOARD：首启纸条改常驻入口（开机不再弹模态）
+  { id: 'about.devnote', section: 'about', sectionLabel: '关于', label: '开发者的碎碎念', keywords: ['纸条 初次见面 碎碎念 dev note 首启'], key: 'about.devnote' },
 
   // ---- AI 接入（2026-11-07 UI-36；页面行序：开关 → 凭据 → 会话 → 审批 → 审计）----
   // 这一节走动态边：组件住在 `src/mcp/settings-ai.tsx`，不进设置页静态链，所以锚点也住在那里。

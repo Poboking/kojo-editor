@@ -12,12 +12,12 @@
 
 |ID|任务|关键判据|状态|
 |---|---|---|---|
-|EDW-P0-AUTH|P0 普通文件/文件夹显式授权闭环：打开文件即进编辑器，只读态提供「允许编辑此文件夹」，授权只落用户所选非游戏目录；统一欢迎页 / 状态栏 / 保存提示文案|独立文件父目录会话与 `requestReauth` 两条现有死胡同改到可授权；打开→编辑器→授权→Ctrl+S 保存全链路真机走通；游戏根 / 存档 / 附加根越权用红测钉死；欢迎页不再出现「任意文件夹都能直接编辑」与「不会自动授予写权限」并存|待认领（交接：其他 agent；组长 qoder 2026-12-01）|
-|EDW-P0-ONBOARD|P0 首启非阻塞：移除 welcome 相位强制「开发者的碎碎念」模态，改 Help/About 或可关闭横幅；首次启动直接 Start Page|无 seen 标记的首次启动可立即点打开文件 / 文件夹；DevNote 仍可从 About/帮助访问；welcome 冒烟与截图判据更新|待认领（交接：其他 agent；组长 qoder 2026-12-01）|
-|EDW-WS-MODEL|P1 统一工作区模型：松散多文件工作区、普通文件夹进入最近、多根工作区按根声明能力、Workspace Trust 前置闸、启动恢复上次现场|欢迎态拖入多文件全部开标签；普通文件夹重启后仍在最近；附加根可逐根授权为可写/只读；未信任目录不加载项目插件、不自动写入；自动恢复可关闭；文件树展开/滚动位置至少随会话恢复|待认领（交接：其他 agent；组长 qoder 2026-12-01）|
-|EDW-OS-GIT|P1 系统集成：`.erb`/`.kojo` 文件关联、CLI / 第二实例参数转发、最小 Git（clone / status / diff）|双击支持后缀直接进编辑器；`kojo-editor <path>` 与第二实例把路径转给主窗口；clone 后能打开仓库并看到只读 status/diff；所有打开路径不绕过写允许域|待认领（交接：其他 agent；组长 qoder 2026-12-01）|
-|EDW-ERB-WORK|P1 ERB 工作流收口：提取到新函数展示 preview diff 与拒绝原因；CASE/PRINTDATA 条件盲区；U10 前置作用域化类型事实；ERBDIAG-Q 余项沿用现有卡|重构动作先出 diff 再落地且单撤销；拒绝原因可见；CASE/PRINTDATA 要么覆盖要么显式降级；局部 dim / 形参 / 全局 / REF / 数组槽事实可测；ERBDIAG-Q 的 D04b/D08/TRY 注释按现有卡交付|待认领（交接：其他 agent；组长 qoder 2026-12-01）|
-|EDW-POLISH|P1/P2 编辑器生产力补齐：用户片段设置页、同区冲突 Merge Editor、自动保存失焦/窗口切换、设置导入导出与工作区覆盖、命令模糊匹配；二维分屏与完整键位模型后置|片段可增删改且热刷新；冲突逐块接受 incoming/current/both；autosave 新档不覆盖未决冲突；设置可导入导出且同项目偏好可复现；命令缩写可命中；二维分屏 / when 键位另卡不混做|待认领（交接：其他 agent；组长 qoder 2026-12-01）|
+|EDW-P0-AUTH|P0 普通文件/文件夹显式授权闭环：打开文件即进编辑器，只读态提供「允许编辑此文件夹」，授权只落用户所选非游戏目录；统一欢迎页 / 状态栏 / 保存提示文案|独立文件父目录会话与 `requestReauth` 两条现有死胡同改到可授权；打开→编辑器→授权→Ctrl+S 保存全链路真机走通；游戏根 / 存档 / 附加根越权用红测钉死；欢迎页不再出现「任意文件夹都能直接编辑」与「不会自动授予写权限」并存|在办：HOMEJIA-MAYBE 2026-12-01（EDW 系列 P0 先行，分支 `b/homejia/1201-edw-p0`）|
+|EDW-P0-ONBOARD|P0 首启非阻塞：移除 welcome 相位强制「开发者的碎碎念」模态，改 Help/About 或可关闭横幅；首次启动直接 Start Page|无 seen 标记的首次启动可立即点打开文件 / 文件夹；DevNote 仍可从 About/帮助访问；welcome 冒烟与截图判据更新|已认领：HOMEJIA-MAYBE 2026-12-01（EDW 系列，P0 交付后接；分支 `b/homejia/1201-edw-p0`）|
+|EDW-WS-MODEL|P1 统一工作区模型：松散多文件工作区、普通文件夹进入最近、多根工作区按根声明能力、Workspace Trust 前置闸、启动恢复上次现场|欢迎态拖入多文件全部开标签；普通文件夹重启后仍在最近；附加根可逐根授权为可写/只读；未信任目录不加载项目插件、不自动写入；自动恢复可关闭；文件树展开/滚动位置至少随会话恢复|已认领：HOMEJIA-MAYBE 2026-12-01（EDW 系列，P0 交付后接；分支 `b/homejia/1201-edw-p0`）|
+|EDW-OS-GIT|P1 系统集成：`.erb`/`.kojo` 文件关联、CLI / 第二实例参数转发、最小 Git（clone / status / diff）|双击支持后缀直接进编辑器；`kojo-editor <path>` 与第二实例把路径转给主窗口；clone 后能打开仓库并看到只读 status/diff；所有打开路径不绕过写允许域|已认领：HOMEJIA-MAYBE 2026-12-01（EDW 系列，P0 交付后接；分支 `b/homejia/1201-edw-p0`）|
+|EDW-ERB-WORK|P1 ERB 工作流收口：提取到新函数展示 preview diff 与拒绝原因；CASE/PRINTDATA 条件盲区；U10 前置作用域化类型事实；ERBDIAG-Q 余项沿用现有卡|重构动作先出 diff 再落地且单撤销；拒绝原因可见；CASE/PRINTDATA 要么覆盖要么显式降级；局部 dim / 形参 / 全局 / REF / 数组槽事实可测；ERBDIAG-Q 的 D04b/D08/TRY 注释按现有卡交付|已认领：HOMEJIA-MAYBE 2026-12-01（EDW 系列，P0 交付后接；分支 `b/homejia/1201-edw-p0`）|
+|EDW-POLISH|P1/P2 编辑器生产力补齐：用户片段设置页、同区冲突 Merge Editor、自动保存失焦/窗口切换、设置导入导出与工作区覆盖、命令模糊匹配；二维分屏与完整键位模型后置|片段可增删改且热刷新；冲突逐块接受 incoming/current/both；autosave 新档不覆盖未决冲突；设置可导入导出且同项目偏好可复现；命令缩写可命中；二维分屏 / when 键位另卡不混做|已认领：HOMEJIA-MAYBE 2026-12-01（EDW 系列，P0 交付后接；分支 `b/homejia/1201-edw-p0`）|
 |KW-35|表达式字符串槽加撇：`LOCAL'`/`LOCALS'`/`ARG'` 被 `ASSIGN_RE` 整族拒收 ⇒ 台词链上的字符串写读不进赋值表，可见性只能落 `unknown`|先用真语料量清带撇写法的条数与分布（对拍 `'=` 923 条）再定扩契约还是另开一族；硬红线＝逐码改前必须＝改后|WIP 封存（额度中断，未自证）· qoder 2026-11-03 · 快照 `a3110d72` · 分支 `b/qoder/1103-kw35-strslot`（已推远端）|
 |KW-38|变量表悬停/复制：状态面板变量名一键复制 + 悬停显示取值来源|硬红线＝复制出去的内容与表里字面逐字相等（不许多空格 / 换行 / 引号）；判据先钉成会红的对拍再动实现|WIP 封存（未自证）· qoder 2026-11-03 · 快照 `1e2fe54d` · 分支 `b/qoder/1103-kw38-varcopy`（已推远端；车上临时探针已删，勿把探针读数当交付）|
 |K2-RELEASE|R9 发布闸：core / eraTW / program / UI gate + STATE/BOARD 落账 + 双 typecheck / audit + 真机验收|eraTW 完整体验；反向回滚可用|待认领|

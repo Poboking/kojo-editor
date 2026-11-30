@@ -349,12 +349,28 @@ seg('boot', [], async (c) => {
   await waitFor(cdp, '!!document.querySelector(".welcome")', { timeoutMs: 30000, label: '欢迎页' });
   check('欢迎页渲染', true);
 
-  // ② 调试面装载（?kojo-debug 选入 ⇒ __kojoDebug 在场且走 web-debug 模式）
+  // ② 首启非阻塞（EDW-P0-ONBOARD，2026-12-01）：纸条不再开机自弹——欢迎页当场**不许**挂
+  //    `.dev-note-mask`（也不许留懒挂载 fallback），且「打开 …」按钮中心点必须真的落在它自己身上
+  //    （遮罩若在，命中测试会指到遮罩）。给 800ms 落定窗：冷 vite 上懒 chunk 会晚一拍挂上来。
+  //    旧口径（dismissDevNoteMask 先关掉再点）保留在 project 段当兜底，但它若真动了手，这里先红。
+  await sleep(800);
+  const onboard = await cdp.evalJs(`(() => {
+    const note = document.querySelector('.dev-note-mask, [data-lazy-mount="dev-note"]');
+    if (note) return 'dev-note';
+    const btn = document.querySelector('.welcome-open');
+    if (!btn) return 'no-open-button';
+    const r = btn.getBoundingClientRect();
+    const hit = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+    return hit !== null && hit.closest('.welcome-open') !== null ? 'ok' : 'covered';
+  })()`);
+  check('首启直接 Start Page：无纸条模态、打开按钮未被遮挡', onboard === 'ok', String(onboard));
+
+  // ③ 调试面装载（?kojo-debug 选入 ⇒ __kojoDebug 在场且走 web-debug 模式）
   await waitFor(cdp, 'window.__kojoDebug !== undefined', { timeoutMs: 15000, label: '__kojoDebug' });
   const mode = await cdp.evalJs('({mode: __kojoDebug.mode, host: __kojoDebug.host, v: __kojoDebug.appVersion})');
   check('调试面在场', mode?.mode === 'web-debug' && String(mode?.host).includes('127.0.0.1'), JSON.stringify(mode));
 
-  // ③ 宿主命令走调试宿：app_data_dir 直达 + kernel 装配成功（welcome 有卡片说明内核起来了）
+  // ④ 宿主命令走调试宿：app_data_dir 直达 + kernel 装配成功（welcome 有卡片说明内核起来了）
   const appDir = await cdp.evalJs('__kojoDebug.invoke("app_data_dir")');
   check(
     'invoke 直达调试宿',

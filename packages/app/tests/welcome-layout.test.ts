@@ -70,11 +70,14 @@ describe('欢迎页 · 去标签栏（用户反馈第 2 条）', () => {
 });
 
 describe('欢迎页 · 卡片', () => {
-  it('主 CTA 是任意文件夹入口，安全提示不承诺自动授权', () => {
+  it('主 CTA 是任意文件夹入口，安全提示给的是可走通的授权入口', () => {
     const html = render();
     expect(html).toContain('aria-label="开始工作"');
     expect(html).toContain('任意文件夹先按普通文件夹打开，再尝试识别游戏');
-    expect(html).toContain('不会自动授予写权限');
+    // EDW-P0-AUTH（2026-12-01）：不再说"不会自动授予写权限"这种没有下文的死路——
+    // 只读态有确定入口（状态栏徽章 → 原生确认框），文案必须指向它。
+    expect(html).toContain('允许编辑器写入这个文件夹');
+    expect(html).not.toContain('不会自动授予写权限');
     expect(html).not.toContain('打开目录即自动识别游戏');
   });
 

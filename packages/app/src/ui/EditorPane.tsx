@@ -117,7 +117,7 @@ import { isInWorkspaceFile } from './file-area';
 // 表达式收进 `editor-editability.ts`（同一把尺子，两处消费：这里 + 标签栏色轨）。
 // 搬家不改语义——解锁集合的真源仍是本组件那一只 ref，模块只是经它读、经它判。
 import { isUntitledPath } from './untitled-document';
-import { canEditNow, notifyEditabilityChange } from './editor-editability';
+import { canEditNow, notifyEditabilityChange, useEditabilityRevision } from './editor-editability';
 // C1 反向下行批：光标位点广播的载荷构造 + 连续相同载荷去重（纯逻辑，单测在 app/tests）
 import { createCursorBroadcaster, cursorMovedPayload } from './cursor-broadcast';
 // 问题汇总：refreshMarkers 逐文件整份发布两层波浪线（erb-parser / condition-extractor）到 problem-store
@@ -1515,6 +1515,22 @@ export function EditorPane({
     pushSelStatus(true);
   }, [directMode, kernel, applySugarView, pushSelStatus]);
 
+  /**
+   * 可写性门铃（EDW-P0-AUTH）：文件夹授权成功后 `io.isWritable` 翻了、活动文件没换，
+   * 不重挂 `readOnly` 就成"存得下、打不了字"。只读真 model：糖预览是派生只读面。
+   */
+  const editabilityRevision = useEditabilityRevision();
+  useEffect(() => {
+    const ed = editorRef.current;
+    const p = filePathRef.current;
+    if (!ed || !p || sugarModelRef.current !== null) return;
+    const entry = entriesRef.current.get(p);
+    if (!entry || ed.getModel() !== entry.model) return;
+    const canEdit = canEditAt(p);
+    applyEditabilityAndSuggest(ed, sourceReadOnlyGate(p, { inWorkspace: inWorkspace(p), canEdit }));
+    pushSelStatus(true);
+  }, [editabilityRevision, applyEditabilityAndSuggest, pushSelStatus]);
+
   // 插件内存里的装饰真源换代（KW-14：回放 publish 出台词标注）→ 宿主失效同版本缓存并重跑。
   // 这不改文件、不广播文档真相：只让 `ui.editor.decorator` 的下一轮现取成为屏上真相。
   useEffect(() => {
@@ -1738,7 +1754,9 @@ export function EditorPane({
             if (!quiet) {
               notify({
                 kind: 'error',
-                message: '保存被拒绝：项目当前为只读（写权限未批准或批准已失效）。',
+                // 文案对两态都成立（EDW-P0-AUTH）：游戏项目是"这份文件所在的目录没获批准"，
+                // 普通文件夹是"这个文件夹还没授权"——按钮那一下会按当前会话给出对的那条路。
+                message: '保存被拒绝：这份文件当前只读（它所在的文件夹还没有获准写入）。',
                 action: { label: '去授权', run: () => onReauthRef.current() },
               });
               // 用户已表达明确的写入意图 → 软件主动重弹授权对话框（实机反馈：让用户自己去
