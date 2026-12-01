@@ -187,6 +187,7 @@ import {
 import { installDocumentLinks } from '../monaco/document-links';
 import { createUserSnippetProvider } from '../monaco/user-snippet-completion';
 import { USER_SNIPPET_LANGUAGES, loadUserSnippets } from './user-snippets';
+import { registerSnippetRefresh } from './snippets-settings-bridge';
 import { KOJO2_LANGUAGE_ID } from '../monaco/kojo2-language';
 import { isKojo2CutoverEnabled } from './kojo2-flag';
 // 项目扫描（未打开文件）→ 项目索引的喂养通道（扫描侧投放，这里订阅后写索引）
@@ -634,6 +635,39 @@ export function applyQuickFixEdits(actionId: string): boolean {
   return applyTextEdits(ed, entry.edits);
 }
 
+/**
+ * 合并冲突面板的**取数腿**（EDW-POLISH · Merge Editor）：当前焦点编辑器的正文快照。
+ *
+ * 只读：糖视图（只读派生 model）与无焦点态返回 `null`——在派生视图上摊开 `<<<<<<<`
+ * 没有意义，回写更会改错东西。
+ */
+export function mergeConflictSnapshot(): { paneId: string; path: string; text: string } | null {
+  const ctx = focusedCtx();
+  const ed = ctx?.editorRef.current ?? null;
+  const model = ed?.getModel() ?? null;
+  if (!ctx || !ed || !model || ctx.sugarModelRef.current) return null;
+  return { paneId: ctx.paneId, path: ctx.filePathRef.current, text: model.getValue() };
+}
+
+/**
+ * 合并冲突面板的**回写腿**：整份文本替换，**一次撤销步**（`executeEdits` + 两端
+ * undo stop，与 `applyTextEdits` 同一纪律）。
+ *
+ * 返回 false = 这份文件已不可写（标签关了 / 落了只读 / 换成糖视图）：面板据此说出原因。
+ */
+export function applyMergedText(paneId: string, text: string): boolean {
+  const ctx = livePanes.get(paneId) ?? null;
+  const ed = ctx?.editorRef.current ?? null;
+  const model = ed?.getModel() ?? null;
+  if (!ctx || !ed || !model || ctx.sugarModelRef.current) return false;
+  if (model.getValue() === text) return true;
+  ed.pushUndoStop();
+  ed.executeEdits('kojo.merge-conflict', [
+    { range: model.getFullModelRange(), text, forceMoveMarkers: true },
+  ]);
+  ed.pushUndoStop();
+  return true;
+}
 /** 触发预览的编辑器实例（overlay 按 paneId 取待确认条目用；无焦点实例 = null） */
 export function focusedPaneIdOf(): string | null {
   return focusedCtx()?.paneId ?? null;
@@ -2521,6 +2555,8 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
     // 用户片段补全（S18）：语言面常开（不经过 2.0 切流门控），ERB 与 kojo2 各挂**一枚独立
     // provider**——Monaco 同一语言允许多枚 completion provider 并存，内置补全不受影响。
     globalDisposers.push(...userSnippetProvider.install(monaco));
+// 片段设置页保存后的热刷新口（EDW-POLISH）：整表替换，不重装 provider
+registerSnippetRefresh((list) => userSnippetProvider.setSnippets(list));
     // 片段表在 kernel 全局存储域（`_global/user-snippets-v1`）：异步读盘，读到后整表替换；
     // 坏文件只交一句可见的 warn（读失败 ≠ 首启空表，见 `ui/user-snippets.ts`）。
     try {

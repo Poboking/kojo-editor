@@ -686,3 +686,18 @@
 357. **MCP 在途预算探针 `b5_batch_is_dispatched_concurrently_within_inflight_budget` 在 CI 连红两轮、本机单跑却恒绿，别当 flake 加第三轮重试——根因是测试夹具的 `inflight` decrement 晚于生产 `deliver_shared` 内的 `slot.release()`**（2026-11-27 v0.4.3 发版后实拍：tag `v0.4.3` 与 dev 的 CI 两次各跑两轮，b5 四轮全 `panicked at tests.rs:4365: 在途峰值 9 突破预算 8`，而同一提交 main 那轮 peak≤8 绿）。生产 `CallBudget::try_acquire` 用 `compare_exchange` 原子取位，物理上不可能放到 9；是 `B5Bridge` 回帧线程先调 `deliver_shared`（其内部第 724 行 `p.slot.release()` 当场归还预算位、调度器立即派发下一条 batch），**返回之后**才 `inflight.fetch_sub(1)`，这个错位窗口里夹具把已归还的旧请求仍算在途 ⇒ peak 虚高成 9。满载 CI 窗口被拉宽所以必撞，本机单跑窗口窄所以恒绿。修法一行：把夹具的 `inflight.fetch_sub(1)` 挪到 `deliver_shared` **之前**（先减再回帧），夹具 peak 与生产 `budget.peak` 恢复逐位对账；改后本机连跑两轮 cargo 494/0。**口径**：① 见「N+1 突破预算 N」先分清是生产 `budget.peak`（真闸漏）还是夹具自计 peak（口径错位）——两处对账断言会在错位时先炸；② CI 连红两轮的用例别再堆重试，重试只救真·时序抖动，救不了确定性计数错位；③ 改这类夹具时判据（peak≤8 / wall<400ms）一字不动，只动计数时点。
 
 358. **托管沙箱主机上 `cargo test --lib` 必出 2 条假红：`launcher_probe::q5_env_whitelist_and_suspended_combo` / `q5b_env_block_built_by_hand` 会漏进宿主注入的 `SBOX_SHARED_DATA_NAME`**（2026-12-01 EDW P1 批实拍：505 passed / 2 failed，两条都 panic 在「env_clear 之后仍漏进未知宿主变量 [SBOX_SHARED_DATA_NAME]」）：探针断言子进程 env 白名单里只有自己塞的那几枚，而本机沙箱把该变量注进所有子进程。**口径**：① 这两条红与代码无关，别为消红去改探针或白名单；② 报 Rust 读数时写「505/0 + 这 2 条环境假红」，别写「507 全绿」；③ 要真验白名单，退出注入该变量的宿主环境再跑。
+
+## 桥／搬运模块只许 `import type`：值引用会把"懒模块"整体拽回开机图（2026-12-01 EDW-P6）
+
+设置浮层里没有 kernel，需要一枚模块级桥（`ui/snippets-settings-bridge.ts`）搬 kv。初版桥
+`import { createUserSnippetStore } from './user-snippets'` 一落地，PS-10 当场 203→204 文件、
+3,632→3,650 KB 双红：`App.tsx`（开机图成员）静态引桥 ⇒ 桥的值引用把 `user-snippets` 整条
+链拖回首屏。两条定性口径：**①桥只搬引用，真身由消费方 `import()` 自己拿**（桥里全是
+`import type`，消费方是懒边上的设置页）；**②注册点要选在已经在图外/懒边的宿主**（本例改挂
+`ShellLayout`，而不是硬塞进 `App`）——注册点选错，桥本身也会变成开机图里的第 204 枚文件。
+
+## PowerShell 里对 CRLF 文件做多行 `.Replace()` 会静默不命中（2026-12-01 EDW-P6）
+
+`$t.Replace("a`nb","c")` 在 CRLF 文件上匹配不到（文件里是 `a\r\nb`），命令 rc=0、看起来
+像改过了。判据：改完立刻 `Select-String` 复核目标行在不在；大段改写一律走 Edit 工具或
+单引号 here-string + 单行锚点，别拼 `\n`。

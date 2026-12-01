@@ -220,6 +220,12 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'ai.clients', section: 'ai', sectionLabel: 'AI 接入', label: '已授权会话', keywords: ['clientId 客户端 授权 会话 撤销 握手 档位'], key: 'ai.clients' },
   { id: 'ai.approval', section: 'ai', sectionLabel: 'AI 接入', label: '一次批量审批', keywords: ['批准 工具 特权 写前 diff 可写根 全选 授权记录'], key: 'ai.approval' },
   { id: 'ai.audit', section: 'ai', sectionLabel: 'AI 接入', label: '调用审计', keywords: ['审计 日志 调用 结果 拒绝 耗时 落点 过滤'], key: 'ai.audit' },
+
+  // ---- 片段（EDW-POLISH 2026-12-01）：页级入口 + 表单入口 ----
+  // 这一页走懒边（`SettingsPanel` 里 `lazy(() => import('./SnippetSettingsSection'))`），
+  // 锚点住在该组件里；两枚都在册，双向闭合不缺腿。
+  { id: 'snippets.page', section: 'snippets', sectionLabel: '片段', label: '片段列表（增删改）', keywords: ['snippet 片段 模板 补全'], key: 'snippets.page' },
+  { id: 'snippets.form', section: 'snippets', sectionLabel: '片段', label: '新建 / 编辑片段', keywords: ['snippet 新建 编辑 前缀 正文'], key: 'snippets.form' },
 ];
 
 /** 归一（大小写与空白不参与比对；作者敲 `ctrl + k` 也命中 `Ctrl+K`） */

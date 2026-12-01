@@ -129,6 +129,9 @@ import { isFailureNote, isPrimaryButton, useMenuNote } from './context-menu-page
 import { registerSettingsMenuBridge } from './settings-menu';
 // 语言能力矩阵的只读视图（批次十 S15）：现读 monaco/language-capabilities.ts，零 props、样式全内联。
 import { CapabilityMatrixSection } from './capability-matrix-view';
+const SnippetSettingsSection = lazy(() =>
+  import('./SnippetSettingsSection').then((m) => ({ default: m.SnippetSettingsSection })),
+);
 // 「作品位置」清单的行模型（2026-11-03 默认工作区批）：只取类型，行模型的算法住在
 // `workspace-roots.ts` 由壳层调用（本文件是纯呈现面，不认识内核）。
 import type { WorkspaceLocationRow } from './workspace-roots';
@@ -347,6 +350,7 @@ export type SettingsSectionId =
   | 'market'
   | 'about'
   | 'keybindings'
+  | 'snippets'
   | 'ai';
 
 /**
@@ -1130,6 +1134,18 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
       ),
     },
     {
+      // 片段页（EDW-POLISH）：卡片判据「片段可增删改且热刷新」的落地面。
+      // 放在「编辑器」之后、「工作区」之前——它改的是编辑器行为。
+      id: 'snippets',
+      label: '片段',
+      icon: 'code',
+      // 懒加载（PS-10）：片段页只在真正点开「片段」时才进图；设置浮层本身是开机图成员。
+      render: () => (
+        <Suspense fallback={<p className="settings-hint">正在打开片段页…</p>}>
+          <SnippetSettingsSection />
+        </Suspense>
+      ),
+    },    {
       id: 'workspace',
       label: '工作区',
       // 工作区落点 → 收纳箱（icons.tsx 的 archive）：与「文件」页的 files 区分开，

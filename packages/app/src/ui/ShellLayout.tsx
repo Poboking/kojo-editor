@@ -274,6 +274,7 @@ import { planDoubleClickShift, type ShiftKeyFrame } from './search-everywhere-tr
 import { useDoubleShiftPref } from './search-everywhere-pref';
 import { Icon } from './icons';
 import { SettingsPanel, type SettingsSectionId } from './SettingsPanel';
+import { registerSnippetKv } from './snippets-settings-bridge';
 import { toggleFullscreen } from './window-fullscreen';
 
 /**
@@ -2210,6 +2211,15 @@ export function ShellLayout(props: Props): ReactElement {
    * - 换项目 ⇒ 先卸旧（内部 flush）再绑新并恢复该项目存过的那一份；
    * - 存储读不到 / 坏值 ⇒ 缺省（门风与 `session-store` 逐字一致，绝不炸启动）。
    */
+  /**
+   * 片段设置页的存储口（EDW-POLISH）：设置浮层里没有内核，桥靠模块级注册
+   * （`snippets-settings-bridge`）。挂在本组件（它常驻于项目态、手里就有 kernel）而
+   * 不是 `App`：桥只搬引用，桥文件本身在 `App` 的静态边下会多一枚开机图文件。
+   */
+  useEffect(() => {
+    registerSnippetKv(kernel.storage.global());
+    return () => registerSnippetKv(null);
+  }, [kernel]);
   const searchPrefsRootDir = commandCtx.project?.rootDir ?? null;
   useEffect(() => {
     if (searchPrefsRootDir === null) {

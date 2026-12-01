@@ -1964,6 +1964,7 @@ export function App(): ReactElement {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [phase, kernel, keybindingsVersion, newUntitledFile, openChosenFile]);
 
+
   const phaseRef = useRef<AppPhase>(phase);
   phaseRef.current = phase;
   // E·R6：关窗守卫的 effect 只装一次（[] 依赖），kernel 是异步装配的 state ⇒ 经 ref 取值，
