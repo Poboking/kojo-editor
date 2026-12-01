@@ -137,6 +137,12 @@ interface Props {
    */
   recentFolders?: readonly RecentFolder[];
   onOpenRecentFolder?: (dir: string) => void;
+  /**
+   * 「克隆仓库…」（EDW-OS-GIT 收尾）：地址由这里收，落点与 clone 全在宿主——
+   * 原生目录对话框与 `git clone` 住在同一条 Rust 命令里（写域法定通道，铁律 6）。
+   * 缺省 ⇒ 欢迎页不摆这颗入口。
+   */
+  onCloneRepository?: (url: string) => Promise<void>;
   /** 从列表移除（只动记录） */
   onRemoveRecentFolder?: (dir: string) => void;
   /** 失效探测（A4）；resolve undefined = 探测不可用（浏览器壳等），行内不标记 */
@@ -297,6 +303,7 @@ export function WelcomeView({
   onRemoveWorkspaceProject,
   recentFolders,
   onOpenRecentFolder,
+  onCloneRepository,
   onRemoveRecentFolder,
   statPath,
   resumeRoot,
@@ -320,6 +327,11 @@ export function WelcomeView({
   // 失效标记（A4）：逐条异步 stat，null = 目录不存在 → 行内灰态标记（仍可点、仍可移除）。
   // 结果按 pathKey+lastOpenedAt 缓存，recent 变化只补扫缓存缺失的键——不每帧重扫。
   const [statCache, setStatCache] = useState<Map<string, FileStat | null>>(new Map());
+  /** 克隆表单（EDW-OS-GIT）：默认收起，点开才占一行——首屏主行动不被它抢位 */
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [cloneUrl, setCloneUrl] = useState('');
+  const [cloning, setCloning] = useState(false);
+  const [cloneError, setCloneError] = useState<string | null>(null);
   useEffect(() => {
     if (!kernelReady) return;
     const pending = recent.filter((r) => !statCache.has(recentStatKey(r)));
@@ -551,7 +563,71 @@ export function WelcomeView({
                     <Icon name="folder" size="md" />
                     <span className="welcome-action-title">{opening ? '正在打开…' : '打开文件夹…'}</span>
                   </button>
-                  {!crashRecovery && resumeRoot ? (
+                  {onCloneRepository ? (
+                    cloneOpen ? (
+                      <form
+                        className="welcome-clone"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (cloning) return;
+                          setCloning(true);
+                          setCloneError(null);
+                          void onCloneRepository(cloneUrl.trim())
+                            .then(() => {
+                              setCloneOpen(false);
+                              setCloneUrl('');
+                            })
+                            .catch((err: unknown) => {
+                              setCloneError(err instanceof Error ? err.message : String(err));
+                            })
+                            .finally(() => setCloning(false));
+                        }}
+                      >
+                        <input
+                          className="welcome-clone-input"
+                          value={cloneUrl}
+                          onChange={(e) => setCloneUrl(e.target.value)}
+                          placeholder="https://github.com/owner/repo.git"
+                          aria-label="仓库地址"
+                          disabled={cloning}
+                          autoFocus
+                        />
+                        <button
+                          type="submit"
+                          className="ghost welcome-clone-go"
+                          disabled={cloning || cloneUrl.trim() === ''}
+                        >
+                          {cloning ? '正在克隆…' : '克隆'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost welcome-clone-cancel"
+                          onClick={() => {
+                            setCloneOpen(false);
+                            setCloneError(null);
+                          }}
+                          disabled={cloning}
+                        >
+                          取消
+                        </button>
+                        {cloneError !== null ? (
+                          <span className="welcome-clone-error" role="alert">
+                            {cloneError}
+                          </span>
+                        ) : null}
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ghost welcome-action welcome-action-secondary"
+                        onClick={() => setCloneOpen(true)}
+                        disabled={!canOpen}
+                      >
+                        <Icon name="history" size="md" />
+                        <span className="welcome-action-title">克隆仓库…</span>
+                      </button>
+                    )
+                  ) : null}                  {!crashRecovery && resumeRoot ? (
                     <button
                       type="button"
                       className="ghost welcome-resume"

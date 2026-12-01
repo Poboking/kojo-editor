@@ -11420,3 +11420,120 @@ button.resume-session {
   flex: 0 0 auto;
   padding: 3px 10px;
 }
+
+/* 只读 Git 面板（EDW-OS-GIT 收尾）：左列表右 diff 的两栏；行按状态码上色。
+   只读面不摆提交/推送按钮——写 git 的能力还没设计（见 GitPanel 头注）。 */
+.git-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.git-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-2);
+}
+.git-panel-title {
+  font-weight: 600;
+}
+.git-panel-headline {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted, var(--fg));
+  opacity: 0.85;
+}
+.git-panel-headline.is-error {
+  color: var(--danger, #e06c75);
+  opacity: 1;
+}
+.git-panel-refresh {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+}
+.git-panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.git-panel-list {
+  flex: 0 0 42%;
+  min-width: 0;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+.git-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: var(--fs-2);
+  border-left: 2px solid transparent;
+}
+.git-panel-row.is-active {
+  background: var(--surface-overlay);
+  border-left-color: var(--accent);
+}
+.git-panel-code {
+  flex: 0 0 auto;
+  font-family: var(--font-mono, monospace);
+  opacity: 0.8;
+}
+.git-panel-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  cursor: pointer;
+}
+.git-panel-label {
+  flex: 0 0 auto;
+  opacity: 0.75;
+}
+.git-panel-open {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  font-size: var(--fs-1, 11px);
+}
+.git-panel-row.tone-add .git-panel-label { color: var(--success, #98c379); }
+.git-panel-row.tone-del .git-panel-label { color: var(--danger, #e06c75); }
+.git-panel-row.tone-conflict .git-panel-label { color: var(--warn, #e5c07b); }
+.git-panel-row.tone-untracked .git-panel-label { color: var(--fg-muted, var(--fg)); }
+.git-panel-diff {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+.git-panel-pre {
+  margin: 0;
+  padding: 6px 10px;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-1, 11px);
+  line-height: 1.45;
+  white-space: pre;
+}
+.git-diff-line.is-add { color: var(--success, #98c379); }
+.git-diff-line.is-del { color: var(--danger, #e06c75); }
+.git-diff-line.is-meta { opacity: 0.7; }
+.git-panel-empty {
+  padding: 12px;
+  font-size: var(--fs-2);
+  opacity: 0.75;
+}
+.git-panel-empty.is-error {
+  color: var(--danger, #e06c75);
+  opacity: 1;
+}

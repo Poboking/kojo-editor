@@ -10,6 +10,8 @@ import { OutlinePanel } from './OutlinePanel';
 import { kojo2PreviewBottomView } from './kojo2-preview-host';
 import { affectsKojoTree, createEventCoalescer } from './external-change';
 import { FileTree } from './FileTree';
+import { GitPanel } from './GitPanel';
+import { joinPath } from './file-tree-ops';
 import { trustBannerText } from './workspace-trust';
 import { compareSelectedRequest } from './file-tree-compare';
 import { revealInExplorer } from './reveal-explorer';
@@ -1374,6 +1376,22 @@ export function ProjectView({
    */
   const kojo2PreviewView = useMemo(() => kojo2PreviewBottomView(), []);
 
+  /**
+   * 底部「Git」视图（EDW-OS-GIT 收尾）：只读 status / diff，自己取数、自己刷新。
+   * 会话根换人 ⇒ 组件身份跟着换（面板重挂 = 重新查一次），这一层的判据全在
+   * `git-panel-model.ts`；根为空（欢迎页）时**不摆这只视图**。
+   */
+  const gitComponent = useMemo(() => {
+    const root = sessionRoot;
+    const StableGit = (): ReactElement | null => {
+      if (root === null) return null;
+      return (
+        <GitPanel root={root} onOpenFile={(relPath) => onOpenFile(joinPath(root, relPath))} />
+      );
+    };
+    return StableGit;
+  }, [onOpenFile, sessionRoot]);
+
   const builtinViews = useMemo<UIPanelContribution[]>(
     () => [
       {
@@ -1420,9 +1438,23 @@ export function ProjectView({
         component: problemComponent,
       },
       ...(kojo2PreviewView === null ? [] : [kojo2PreviewView]),
+      ...(sessionRoot === null
+        ? []
+        : [
+            {
+              // 只读 Git（order 42：排在问题 40 之后，不抢 Ctrl+J 的默认激活落点）
+              id: 'kojo.git',
+              title: 'Git',
+              icon: 'history',
+              order: 42,
+              location: 'bottom',
+              defaultActive: false,
+              component: gitComponent,
+            } satisfies UIPanelContribution,
+          ]),
     ],
     // 切根时布尔值可能仍是 false；整份快照变化也要让壳层按新根重跑面板闸。
-    [fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView, kojoWorkflowEnabled, workflow, sessionRoot],
+    [fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView, gitComponent, kojoWorkflowEnabled, workflow, sessionRoot],
   );
 
   /**

@@ -5153,6 +5153,7 @@ pub fn run() {
             cli_open::cli_take_open_paths,
             git_ops::git_status,
             git_ops::git_diff,
+        git_ops::clone_repository,
             register_write_domain,
             confirm_write_domain,
             clear_write_domain,

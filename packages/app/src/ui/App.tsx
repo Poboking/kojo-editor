@@ -1604,6 +1604,20 @@ export function App(): ReactElement {
     [openFolderSession, openProject, persistRecentFolders],
   );
 
+  /**
+   * 「克隆仓库…」（EDW-OS-GIT 收尾）：地址是唯一入参，**落点由原生目录对话框决定**——
+   * 对话框与 `git clone` 住在同一条 Rust 命令里（写域法定通道，铁律 6）。
+   * 取消（`null`）什么都不做；成功后按第一手来源打开落点（对话框亲手选的父目录）。
+   */
+  const cloneRepository = useCallback(
+    async (url: string): Promise<void> => {
+      const dir = await invoke<string | null>('clone_repository', { url });
+      if (dir === null) return;
+      notify({ kind: 'info', message: `已克隆到 ${dir}` });
+      await openFolderAndTryProject(dir, { trustSource: 'dialog' });
+    },
+    [notify, openFolderAndTryProject],
+  );
   const chooseAndOpen = useCallback(async () => {
     try {
       const dir = await invoke<string | null>('choose_directory', { title: '打开文件夹' });
@@ -3246,6 +3260,7 @@ export function App(): ReactElement {
       recentFolders={recentFolders}
       onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir, { trustSource: 'recent' })}
       onRemoveRecentFolder={removeRecentFolderEntry}
+      onCloneRepository={cloneRepository}
       statPath={statPath}
       resumeRoot={resumeRoot}
       onResumeSession={resumeSession}

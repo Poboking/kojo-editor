@@ -205,3 +205,116 @@ pub async fn git_diff(root: String, path: String) -> Result<String, String> {
         .await
         .map_err(|e| format!("Git diff 查询线程没能跑完：{e}"))?
 }
+/* ------------------------------------------------------------------ */
+/* clone（EDW-OS-GIT 收尾）：会写盘 ⇒ 走写域法定通道（对话框即授权）      */
+/* ------------------------------------------------------------------ */
+
+/// 克隆 URL 的准入判据（纯函数）：只认 `https://` / `ssh://` / `git@host:path` 三种形态。
+///
+/// 为什么拒得这么窄：这一路会**写盘**（新目录），URL 直通 `git clone` —— 一个
+/// `ext::sh -c ...` 或 `--upload-pack=...` 就是执行面（git 的 remote helper 可执行外部程序）。
+/// 于是：① 只许网络协议，本地路径 / `file://` / `ext::` / 裸 `-` 开头一律拒（参数注入）；
+/// ② 不许控制字符与换行；③ 长度上限 2,048。
+pub fn clone_url_problem(url: &str) -> Option<String> {
+    let u = url.trim();
+    if u.is_empty() {
+        return Some("仓库地址是空的".to_string());
+    }
+    if u.len() > 2048 {
+        return Some("仓库地址太长".to_string());
+    }
+    if u.chars().any(|c| c.is_control()) {
+        return Some("仓库地址里有控制字符".to_string());
+    }
+    if u.starts_with('-') {
+        return Some("仓库地址不能以 `-` 开头（会被 git 当成参数）".to_string());
+    }
+    let ok = u.starts_with("https://")
+        || u.starts_with("http://")
+        || u.starts_with("ssh://")
+        || (u.starts_with("git@") && u.contains(':'));
+    if !ok {
+        return Some("只支持 https:// · http:// · ssh:// · git@host:path 四种写法".to_string());
+    }
+    None
+}
+
+/// 从 URL 推仓库名（纯函数）：末段路径、去 `.git`、去空；越界字符换成 `-`。
+pub fn repo_name_from_url(url: &str) -> String {
+    let u = url.trim().trim_end_matches('/');
+    let tail = u
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(".git")
+        .trim();
+    let cleaned: String = tail
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
+        .collect();
+    let cleaned = cleaned.trim_matches('-').to_string();
+    if cleaned.is_empty() {
+        "repo".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// 克隆落点：父目录 + 仓库名。
+pub fn clone_target(parent: &std::path::Path, name: &str) -> std::path::PathBuf {
+    parent.join(name)
+}
+
+/// 克隆仓库（会写盘）：**原生目录对话框与 `git clone` 住在同一条命令内**（铁律 6 的
+/// 法定通道形态——对话框即授权，不开放任意目标路径参数）。
+///
+/// 取消 → `Ok(None)`（不写任何东西）；选定的落点登记进准入根清单（与 `choose_directory`
+/// 同一张表），随后前端拿返回路径去开这个目录，`register_write_domain` 才放行。
+#[tauri::command]
+pub async fn clone_repository(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::WriteDomainState>,
+    url: String,
+) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    if let Some(problem) = clone_url_problem(&url) {
+        return Err(problem);
+    }
+    let Some(handle) = rfd::AsyncFileDialog::new()
+        .set_title("克隆到哪个文件夹")
+        .pick_folder()
+        .await
+    else {
+        return Ok(None);
+    };
+    let parent = handle.path().to_path_buf();
+    let target = clone_target(&parent, &repo_name_from_url(&url));
+    if target.exists() {
+        return Err(format!("目标文件夹已存在：{}", target.to_string_lossy()));
+    }
+    let app_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir: {e}"))?;
+    crate::record_approved_root(&state, &app_dir, &target)?;
+    let url_owned = url.trim().to_string();
+    let target_owned = target.clone();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        Command::new("git")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(["clone", "--"])
+            .arg(&url_owned)
+            .arg(&target_owned)
+            .output()
+    })
+    .await
+    .map_err(|e| format!("克隆线程没能跑完：{e}"))?
+    .map_err(|e| format!("启动 git 失败（PATH 里有 git 吗）：{e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "git clone 失败：{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(Some(target.to_string_lossy().to_string()))
+}

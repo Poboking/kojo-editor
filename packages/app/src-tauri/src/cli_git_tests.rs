@@ -5,7 +5,8 @@
 
 use crate::cli_open::{open_paths_from_args, CliIntake};
 use crate::git_ops::{
-    parse_branch, parse_status_porcelain_z, relative_path_problem, GitChange, GIT_DIFF_LIMIT,
+    clone_target, clone_url_problem, parse_branch, parse_status_porcelain_z, relative_path_problem,
+    repo_name_from_url, GitChange, GIT_DIFF_LIMIT,
 };
 
 /* ---------------------------- argv → 路径 ---------------------------- */
@@ -120,4 +121,62 @@ fn relative_path_gate_rejects_absolute_and_parent_segments() {
 fn diff_budget_is_stated_in_kb() {
     // 截断文案里的数字与常量同源（写死 256 的地方只有一处）
     assert_eq!(GIT_DIFF_LIMIT / 1024, 256);
+}
+
+/* ------------------------- clone：URL 准入与落点 ------------------------- */
+
+#[test]
+fn clone_url_accepts_network_forms_only() {
+    for ok in [
+        "https://github.com/Poboking/kojo-editor.git",
+        "http://example.com/r.git",
+        "ssh://git@host/x.git",
+        "git@github.com:Poboking/kojo-editor.git",
+    ] {
+        assert_eq!(clone_url_problem(ok), None, "应放行：{ok}");
+    }
+}
+
+#[test]
+fn clone_url_rejects_local_paths_and_injection_families() {
+    // 本地路径 / file:// / ext:: / 裸参数 / 控制字符 / 空 / 超长：一律给人话原因
+    for bad in [
+        "",
+        "   ",
+        r"D:\repos\mine",
+        "/home/me/repo",
+        "file:///D:/repos/x",
+        "ext::sh -c touch% /tmp/pwned",
+        "--upload-pack=/bin/sh",
+        "-c core.sshCommand=evil",
+        "https://a\nb",
+    ] {
+        assert!(clone_url_problem(bad).is_some(), "应拒绝：{bad}");
+    }
+    // 原因必须是中文人话（前端原样上屏，不出现英文原文）
+    let reason = clone_url_problem("ext::sh -c x").unwrap();
+    assert!(reason.contains("只支持"), "原因：{reason}");
+    assert!(clone_url_problem("").unwrap().contains("空"));
+}
+
+#[test]
+fn clone_url_length_cap() {
+    let long = format!("https://example.com/{}", "a".repeat(2048));
+    assert!(clone_url_problem(&long).is_some());
+}
+
+#[test]
+fn repo_name_derives_from_last_segment() {
+    assert_eq!(repo_name_from_url("https://github.com/Poboking/kojo-editor.git"), "kojo-editor");
+    assert_eq!(repo_name_from_url("git@github.com:Poboking/kojo-editor.git"), "kojo-editor");
+    assert_eq!(repo_name_from_url("https://example.com/a/b/c/"), "c");
+    // 越界字符替换、空回退
+    assert_eq!(repo_name_from_url("https://example.com/a%20b"), "a-20b");
+    // 只有主机、没有仓库段：用主机名当目录名（总比空目录名好）`n    assert_eq!(repo_name_from_url("https://example.com/"), "example.com");
+}
+
+#[test]
+fn clone_target_joins_parent_and_name() {
+    let t = clone_target(std::path::Path::new(r"D:\repos"), "kojo-editor");
+    assert_eq!(t, std::path::Path::new(r"D:\repos").join("kojo-editor"));
 }
