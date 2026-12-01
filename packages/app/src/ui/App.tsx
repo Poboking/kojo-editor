@@ -1456,6 +1456,8 @@ export function App(): ReactElement {
     closeProject,
     decideApproval,
     requestReauth,
+    trustRestricted,
+    trustWorkspace,
   } = useProjectSession({
     kernel,
     project,
@@ -1605,7 +1607,8 @@ export function App(): ReactElement {
   const chooseAndOpen = useCallback(async () => {
     try {
       const dir = await invoke<string | null>('choose_directory', { title: '打开文件夹' });
-      if (dir) await openFolderAndTryProject(dir);
+      // 原生对话框亲手选的 = 第一手（信任并记一笔）；读回入口各自传自己的来源
+      if (dir) await openFolderAndTryProject(dir, { trustSource: 'dialog' });
     } catch (e: unknown) {
       setError(errorText(e));
     }
@@ -1798,7 +1801,8 @@ export function App(): ReactElement {
       .then((cli) =>
         cli.wireCliOpen({
           stat: (p) => kernel.io.stat(p).catch(() => null),
-          openDir: (p) => openFolderAndTryProject(p),
+          // 命令行 / 第二实例递来的路径 = 读回（可信但要记过；见 workspace-trust）
+          openDir: (p) => openFolderAndTryProject(p, { trustSource: 'cli' }),
           openFile: (p) => openFileByParentFolder(p),
           report: (n) => notify(n),
         }),
@@ -1847,7 +1851,7 @@ export function App(): ReactElement {
             );
             return;
           }
-          await openFolderAndTryProject(rootDir, { pendingOpenFile: path });
+          await openFolderAndTryProject(rootDir, { pendingOpenFile: path, trustSource: 'recent' });
         })();
       };
       // 独立文件没有项目上下文可投递，和 Ctrl+O 一样按父目录建普通会话；
@@ -2000,17 +2004,45 @@ export function App(): ReactElement {
   rootDirRef.current = project?.rootDir ?? workspaceSession?.dir ?? folderSession?.dir ?? null;
 
   /** 欢迎页/项目态拖入单文件：已在当前根内直接开，否则用父目录建立轻量会话。 */
-  const openDroppedFile = useCallback(
-    async (path: string): Promise<void> => {
+  /**
+   * 欢迎页拖入的文件（一个或多个）：**全部开成标签**（EDW-WS-MODEL 第五格「松散多文件工作区」）。
+   *
+   * 父目录会话只建一次（按第一个文件的父目录），其余文件直接开标签——多文件里跨目录的
+   * 那些不另建会话（一次拖入只该有一次"换根"，否则脏确认会连弹）。已在某会话里
+   * （root 非 null）时逐个走 `routeOpenPath`，与单文件路径逐字同义。
+   */
+  const openDroppedFiles = useCallback(
+    async (paths: readonly string[]): Promise<void> => {
+      if (paths.length === 0) return;
       const root = rootDirRef.current;
-      if (root !== null && isPathUnder(root, path)) {
-        routeOpenPath(path, root, () => requestOpenFile(path));
-        recordRecentFile(path, root);
+      if (root !== null) {
+        for (const path of paths) {
+          if (isPathUnder(root, path)) {
+            routeOpenPath(path, root, () => requestOpenFile(path));
+            recordRecentFile(path, root);
+          } else {
+            routeOpenPath(path, root, () => requestOpenFile(path));
+            recordRecentFile(path, '');
+          }
+        }
         return;
       }
-      if (await openFileByParentFolder(path)) recordRecentFile(path, '');
+      const first = paths[0];
+      if (first === undefined) return;
+      const parent = dirname(first);
+      if (parent === '') {
+        notify({ kind: 'error', message: `找不到「${first}」的父文件夹，无法打开。` });
+        return;
+      }
+      const opened = await openFolderSession(
+        { dir: parent, name: basename(parent) },
+        { pendingOpenFile: first, folderOnly: true, trustSource: 'drop' },
+      );
+      if (!opened) return;
+      for (const path of paths) recordRecentFile(path, '');
+      for (const path of paths.slice(1)) requestOpenFile(path);
     },
-    [openFileByParentFolder, recordRecentFile, requestOpenFile, routeOpenPath],
+    [notify, openFolderSession, recordRecentFile, requestOpenFile, routeOpenPath],
   );
   /**
    * **游戏**现场根（KW4C 段③ 单列一格）：`gameRoot` 记录键只认游戏目录——
@@ -2273,8 +2305,8 @@ export function App(): ReactElement {
                 const root = rootDirRef.current;
                 recordRecentFile(p, root !== null && isPathUnder(root, p) ? root : '');
               }),
-              openFileInFolder: openDroppedFile,
-              openProject: (dir) => void openFolderAndTryProject(dir),
+              openFilesInFolder: openDroppedFiles,
+              openProject: (dir) => void openFolderAndTryProject(dir, { trustSource: 'drop' }),
               reloadProject: () => {
                 const cur = rootDirRef.current;
                 if (!cur) return;
@@ -2303,7 +2335,7 @@ export function App(): ReactElement {
       disposed = true;
       unlisten?.();
     };
-  }, [kernel, notify, requestOpenFile, recordRecentFile, openProject, openFolderAndTryProject, openDroppedFile, openFolderSession, routeOpenPath]);
+  }, [kernel, notify, requestOpenFile, recordRecentFile, openProject, openFolderAndTryProject, openDroppedFiles, openFolderSession, routeOpenPath]);
 
   /**
    * 批量关闭队列（C1）：**尚未关闭**的剩余待关标签（null = 没有进行中的批量关闭）。
@@ -3044,7 +3076,7 @@ export function App(): ReactElement {
     if (!c || !c.root) return;
     setCrashRecovery(null);
     pendingRecoverRef.current = true;
-    void openFolderAndTryProject(c.root);
+    void openFolderAndTryProject(c.root, { trustSource: 'restore' });
   }, [crashRecovery, openFolderAndTryProject]);
 
   /** 崩溃恢复的"丢弃"：内存恢复件清掉 + journal 强制清空（用户说了不要） */
@@ -3066,11 +3098,11 @@ export function App(): ReactElement {
   const resumeSession = useCallback(() => {
     if (!resumeRoot) return;
     if (resumeKind === 'folder') {
-      void openFolderAndTryProject(resumeRoot);
+      void openFolderAndTryProject(resumeRoot, { trustSource: 'restore' });
       return;
     }
     if (resumeKind !== 'workspace') {
-      void openProject(resumeRoot);
+      void openProject(resumeRoot, { trustSource: 'restore' });
       return;
     }
     void (async () => {
@@ -3212,7 +3244,7 @@ export function App(): ReactElement {
       onOpenWorkspaceProject={(rec) => void openRecentWorkspaceProject(rec)}
       onRemoveWorkspaceProject={removeRecentWorkspaceEntry}
       recentFolders={recentFolders}
-      onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir)}
+      onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir, { trustSource: 'recent' })}
       onRemoveRecentFolder={removeRecentFolderEntry}
       statPath={statPath}
       resumeRoot={resumeRoot}
@@ -3300,6 +3332,8 @@ export function App(): ReactElement {
             onRemoveExtraRoot={removeExtraRoot}
       onGrantRootWrite={(dir) => void grantExtraRootWrite(dir)}
       onRevokeRootWrite={(dir) => void revokeExtraRootWrite(dir)}
+            trustRestricted={trustRestricted}
+            onTrustWorkspace={(dir) => void trustWorkspace(dir)}
             extraShellCommands={editorCommands}
             splitSizes={splitSizes}
             onSplitSizesChange={onSplitSizesChange}

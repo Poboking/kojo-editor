@@ -59,7 +59,6 @@ export const UNREADABLE_REASON = '找不到这个文件，或当前读不了它'
 /** 一次拖了多个文件夹：第一个生效，其余进聚合通知 */
 export const ONE_DIRECTORY_REASON = '文件夹一次只打开一个，其余先忽略';
 /** 欢迎页没有可继承的文件夹根：第一枚文件生效，其余明确忽略 */
-export const ONE_WELCOME_FILE_REASON = '文件一次只打开一个，其余先忽略';
 /** opening/boot 态拖入：项目还没就绪，什么都接不住——说一句，不静默 */
 export const NOT_READY_MESSAGE = '正在准备界面，等就绪后再拖一次就能打开了。';
 
@@ -231,8 +230,11 @@ export interface DropRouting {
   /** 当前项目根目录（null = 未开）；拖入同一个目录视作重载 */
   readonly currentProjectDir: string | null;
   readonly openFile: (path: string) => void;
-  /** 欢迎页拖入单个支持文件：宿主以父目录建立轻量 folder session，再打开文件。 */
-  readonly openFileInFolder: (path: string) => void | Promise<void>;
+  /**
+   * 欢迎页拖入文件（一个或多个）：宿主以**第一个文件的父目录**建立轻量 folder session，
+   * 再按拖入顺序把每个文件都开成标签（EDW-WS-MODEL 第五格「松散多文件工作区」）。
+   */
+  readonly openFilesInFolder: (paths: readonly string[]) => void | Promise<void>;
   readonly openProject: (dir: string) => void | Promise<void>;
   readonly reloadProject: () => void | Promise<void>;
   readonly notify: (message: string) => void;
@@ -260,10 +262,12 @@ export async function routeDroppedPaths(r: DropRouting): Promise<void> {
   if (split.files.length > 0) {
     const { files, rejected: badExt } = classifyDrop(split.files);
     rejected.push(...badExt);
-    for (const [i, f] of files.entries()) {
-      if (r.projectOpen) r.openFile(f);
-      else if (i === 0) await r.openFileInFolder(f);
-      else rejected.push({ path: f, reason: ONE_WELCOME_FILE_REASON });
+    if (r.projectOpen) {
+      for (const f of files) r.openFile(f);
+    } else if (files.length > 0) {
+      // 松散多文件工作区（EDW-WS-MODEL 第五格）：欢迎态拖进来的文件**全部**开标签，
+      // 不再"只认第一个"——父目录会话由宿主以首个文件的父目录建立。
+      await r.openFilesInFolder(files);
     }
   }
   if (rejected.length > 0) r.notify(formatRejections(rejected));

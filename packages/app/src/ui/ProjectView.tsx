@@ -10,6 +10,7 @@ import { OutlinePanel } from './OutlinePanel';
 import { kojo2PreviewBottomView } from './kojo2-preview-host';
 import { affectsKojoTree, createEventCoalescer } from './external-change';
 import { FileTree } from './FileTree';
+import { trustBannerText } from './workspace-trust';
 import { compareSelectedRequest } from './file-tree-compare';
 import { revealInExplorer } from './reveal-explorer';
 import { ShellLayout, setShellEditorStatus, type EditorStatusInfo, type WorkbenchApi } from './ShellLayout';
@@ -227,6 +228,14 @@ interface Props {
   onGrantRootWrite?: (dir: string) => void;
   onRevokeRootWrite?: (dir: string) => void;
   /**
+   * 工作区信任（EDW-WS-MODEL 第四格）：`true` = 这个目录是读回来的且没有信任记录
+   * ——项目插件没载入、自动保存被闸住。真源在宿主（`use-project-session` 的
+   * `resolveTrust`），这里只摆横幅与那颗按钮。
+   */
+  trustRestricted?: boolean;
+  /** 横幅按钮：信任并重新加载（宿主按第一手档重开一次） */
+  onTrustWorkspace?: (dir: string) => void;
+  /**
    * 分屏比例（WS-06）：长度 = 组数 - 1 的归一份额（末组吃剩余）。缺省 / 长度不符
    * ⇒ 均分（与旧行为逐字一致）。宿主是真源，这里只渲染；拖动过程**不**回写。
    */
@@ -381,6 +390,8 @@ export function ProjectView({
   onRemoveExtraRoot,
   onGrantRootWrite,
   onRevokeRootWrite,
+  trustRestricted = false,
+  onTrustWorkspace,
   splitSizes,
   onSplitSizesChange,
   recentProjects,
@@ -1757,6 +1768,22 @@ export function ProjectView({
           带「去授权」按钮说明原因（EditorPane 的 WriteNotAllowedError 分支）。 */}
       {/* 编辑器组（SPLIT-1 / MM-9）：每组 = 标签条 + 编辑器/空态；组间分隔条可拖
           （row 调宽、column 调高——由组态 orientation 决定） */}
+      {/* 工作区信任（EDW-WS-MODEL 第四格）：读回且无信任记录的目录不载项目插件、不自动保存，
+          横幅是**唯一**的出口——不强塞模态框（首开不该被拦），也不把"受限"藏成看不见。 */}
+      {trustRestricted && sessionRoot !== null ? (
+        <div className="trust-banner" role="status">
+          <span className="trust-banner-text">{trustBannerText(sessionRoot)}</span>
+          {onTrustWorkspace !== undefined ? (
+            <button
+              type="button"
+              className="trust-banner-action"
+              onClick={() => onTrustWorkspace(sessionRoot)}
+            >
+              信任并重新加载
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {startPage !== undefined ? (
         <div className="start-page-host">{startPage}</div>
       ) : (

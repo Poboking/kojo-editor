@@ -6,7 +6,6 @@ import {
   DRAG_DROP_EVENT_NAME,
   NOT_READY_MESSAGE,
   ONE_DIRECTORY_REASON,
-  ONE_WELCOME_FILE_REASON,
   OPENABLE_EXT,
   UNREADABLE_REASON,
   UNKNOWN_FILE_REASON,
@@ -185,8 +184,8 @@ describe('routeDroppedPaths：文件夹即项目入口', () => {
       openFile: (p) => {
         f.calls.push(`open:${p}`);
       },
-      openFileInFolder: (p) => {
-        f.calls.push(`openFileInFolder:${p}`);
+      openFilesInFolder: (ps) => {
+        f.calls.push(`openFilesInFolder:${ps.join('|')}`);
       },
       openProject: (d) => {
         f.calls.push(`openProject:${d}`);
@@ -201,15 +200,24 @@ describe('routeDroppedPaths：文件夹即项目入口', () => {
 
   const noticesOf = (calls: readonly string[]): string[] => calls.filter((c) => c.startsWith('notify:'));
 
-  it('欢迎页多文件：只开第一枚，其余聚成一条通知，不连续换父目录', async () => {
+  it('欢迎页多文件：全部开标签（一次交给宿主，父目录会话由它按首个文件建），坏扩展名仍聚合通知', async () => {
     const f = fakeIo();
     await routeDroppedPaths(routingOf(f, { paths: ['a.erb', 'D:/b.erb', 'x.exe'] }));
-    expect(f.calls.filter((c) => c.startsWith('openFileInFolder:'))).toEqual(['openFileInFolder:a.erb']);
+    // 松散多文件工作区（EDW-WS-MODEL 第五格）：不再"只认第一枚"
+    expect(f.calls.filter((c) => c.startsWith('openFilesInFolder:'))).toEqual([
+      'openFilesInFolder:a.erb|D:/b.erb',
+    ]);
     const notices = noticesOf(f.calls);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toContain('b.erb');
-    expect(notices[0]).toContain(ONE_WELCOME_FILE_REASON);
     expect(notices[0]).toContain('x.exe');
+    expect(notices[0]).not.toContain('b.erb');
+    expect(notices[0]).toContain(UNKNOWN_FILE_REASON);
+  });
+
+  it('项目态拖多文件：逐个开标签，不建父目录会话', async () => {
+    const f = fakeIo();
+    await routeDroppedPaths(routingOf(f, { paths: ['a.erb', 'b.erb'], projectOpen: true }));
+    expect(f.calls).toEqual(['stat:a.erb', 'stat:b.erb', 'open:a.erb', 'open:b.erb']);
   });
 
   it('欢迎页拖一个文件夹 = 直接开项目，零打扰', async () => {
@@ -224,7 +232,7 @@ describe('routeDroppedPaths：文件夹即项目入口', () => {
     expect(f.calls).toEqual([
       'stat:a.kojo',
       'stat:x.exe',
-      'openFileInFolder:a.kojo',
+      'openFilesInFolder:a.kojo',
       `notify:这些没能打开：x.exe（${UNKNOWN_FILE_REASON}）`,
     ]);
     expect(f.calls.some((c) => c.startsWith('openProject:'))).toBe(false);

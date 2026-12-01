@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from 'react';
@@ -41,6 +42,15 @@ import {
   type SessionRootKind,
 } from './session-store';
 import { useWorkspaceFolders } from './use-workspace-folders';
+import {
+  addTrustedRoot,
+  decideWorkspaceTrust,
+  isTrustedRoot,
+  loadTrustedRoots,
+  saveTrustedRoots,
+  setWorkspaceTrustRestricted,
+  type TrustSource,
+} from './workspace-trust';
 import { isUntitledPath } from './untitled-document';
 import { watchRootsOf } from './workspace-folders';
 import type { ProjectErrorAction } from './project-error-notice';
@@ -147,6 +157,11 @@ export interface OpenProjectOptions {
   pendingOpenFile?: string;
   /** 单文件父目录会话：即使触发脏确认，续跑也不尝试游戏识别或写域交付。 */
   folderOnly?: boolean;
+  /**
+   * 这一趟目录是**从哪儿**进来的（EDW-WS-MODEL 第四格）。缺省 `unknown` ⇒ 按读回处理
+   * （有信任记录才放行）。判据与持久层见 `workspace-trust.ts`，这里只传事实。
+   */
+  trustSource?: TrustSource;
 }
 
 /**
@@ -224,6 +239,10 @@ export interface ProjectSession {
   readonly closeProject: () => Promise<void>;
   readonly decideApproval: (allow: boolean) => Promise<void>;
   readonly requestReauth: () => void;
+  /** 当前会话是否处于「受限」（读回且无信任记录）：ProjectView 据此摆横幅 */
+  readonly trustRestricted: boolean;
+  /** 横幅按钮：按第一手档重开一次（= 记一笔信任 + 载入项目插件） */
+  readonly trustWorkspace: (dir: string) => Promise<void>;
 }
 
 /**
@@ -325,6 +344,34 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     setReveal,
     pendingApproval,
   } = host;
+
+  /**
+   * 工作区信任的渲染面（EDW-WS-MODEL 第四格）：`true` = 受限（项目插件没载入、
+   * 自动保存被闸住），ProjectView 据此摆一条横幅 + 一颗「信任并重新加载」。
+   *
+   * 判据本身在 `workspace-trust.ts`（纯函数 + KV）；这里只做"开目录那一拍问一次"。
+   */
+  const [trustRestricted, setTrustRestricted] = useState(false);
+
+  const resolveTrust = useCallback(
+    async (dir: string, source: TrustSource | undefined): Promise<{ restricted: boolean }> => {
+      const kv = kernel?.storage.global() ?? null;
+      const list = kv === null ? [] : await loadTrustedRoots(kv).catch(() => []);
+      const decision = decideWorkspaceTrust({
+        source: source ?? 'unknown',
+        recorded: isTrustedRoot(list, dir),
+      });
+      setTrustRestricted(decision.restricted);
+      // 模块级闸：自动保存调度点在 EditorPane 深处，走这里而不是透传 prop
+      setWorkspaceTrustRestricted(decision.restricted);
+      if (decision.reason === 'first-hand' && kv !== null) {
+        // 第一手 ⇒ 记一笔（下次读回不再受限）。写失败只影响"下次还要再确认一次"，不出声。
+        await saveTrustedRoots(kv, addTrustedRoot(list, dir, Date.now())).catch(() => undefined);
+      }
+      return { restricted: decision.restricted };
+    },
+    [kernel],
+  );
 
   const restoreSessionTabs = useRestoreSessionTabs(
     kernel,
@@ -434,8 +481,11 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         // 状态栏贡献）。**必须赶在 open() 之前**：插件们挂在 `project.opened` 那一拍上，
         // 漏拍就是级联与快照少一家。指针意图已把这块预热过，这里通常只剩注册。
         // 顺带撤防预取（PS-10 ③）：真加载由下面的 lazy 与这里共同负责，抢跑没有意义。
+        // EDW-WS-MODEL 第四格：**受限工作区不载项目插件**（读回且无信任记录）——这是信任闸
+        // 的本体动作；内核扫描 / 索引 / 文件树都在 `open()` 里，不受影响。
         cancelPrefetchRef.current?.();
-        await ensureProjectPlugins(kernel);
+        const trust = await resolveTrust(dir, opts?.trustSource);
+        if (!trust.restricted) await ensureProjectPlugins(kernel);
         const p = await kernel.project.open(dir);
         /**
          * TW-DICT-VISIBLE：`project.open()` 返回即 `loadProject` 已把变量字典填好（`project.opened`
@@ -642,8 +692,10 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
   const openFolderSession = useCallback(
     async (session: FolderSession, opts?: OpenProjectOptions): Promise<boolean> => {
       if (!kernel) return false;
-      const plan = planProjectSwitch(sessionRoot, session.dir, dirtyRef.current, opts);
-      if (plan.kind === 'confirm') {
+      // 信任判据与游戏会话同一口径（文件夹会话本来就不载项目插件；这里决定的是
+      // 自动保存这门闸——受限目录不自动写，手动保存照旧走写允许域）
+      await resolveTrust(session.dir, opts?.trustSource);
+      const plan = planProjectSwitch(sessionRoot, session.dir, dirtyRef.current, opts);      if (plan.kind === 'confirm') {
         setPendingProjectSwitch({
           dir: session.dir,
           paths: plan.paths,
@@ -713,6 +765,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       sessionRoot,
       raiseError,
       resetProjectUiState,
+      resolveTrust,
       restoreSessionTabs,
       setFolderSession,
       setWorkspaceSession,
@@ -754,6 +807,25 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     // 游戏目录挂全量 watcher（体量 + 噪声都不该发生）——作品目录才进表（2026-10-27 收窄批）。
     void kernel.fileWatch.start(watchRootsOf(workspaceFolders));
   }, [kernel, sessionRoot, workspaceFolders]);
+
+  /**
+   * 受限横幅上的「信任并重新加载」（EDW-WS-MODEL 第四格）：按**第一手**档重开一次
+   * （`trustSource: 'dialog'` ⇒ `resolveTrust` 记一笔信任），插件此刻才载入、
+   * 自动保存闸同时打开。标签与激活态靠 `keepView` / `preserveActive` 保住。
+   */
+  const trustWorkspace = useCallback(
+    async (dir: string): Promise<void> => {
+      if (project !== null && pathKey(project.rootDir) === pathKey(dir)) {
+        await openProject(dir, { keepView: true, preserveActive: true, trustSource: 'dialog' });
+        return;
+      }
+      const folder = folderSessionRef.current;
+      if (folder !== null) {
+        await openFolderSession(folder, { keepView: true, trustSource: 'dialog' });
+      }
+    },
+    [folderSessionRef, openFolderSession, openProject, project],
+  );
 
   const closeProject = useCallback(async () => {
     if (!kernel) return;
@@ -806,6 +878,9 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         // 和一颗对着空现场按得下去的按钮（clear_write_domain 真失败仍会另报一条）。
         setSessionWriteDomainFact(initialWriteDomainFact);
         kernel.setSessionWriteRoots?.([]);
+        // 信任闸只属于一个会话：回欢迎页即解除（下一趟开目录重新判一次）
+        setTrustRestricted(false);
+        setWorkspaceTrustRestricted(false);
         setError(null);
         // 检索结果按项目根算出来的：项目一关，旧结果里的路径全部失去意义（留着只会误导）
         // （KW-31：这一格换成上面那次动态取到的函数——同步调用点、同一族拆除序，一字未动）
@@ -891,7 +966,16 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     }
   }, [notify, project, setPendingApproval, workspaceSession, folderSession, grantFolderWritable]);
 
-  return { openProject, openWorkspaceSession, openFolderSession, closeProject, decideApproval, requestReauth };
+  return {
+    openProject,
+    openWorkspaceSession,
+    openFolderSession,
+    closeProject,
+    decideApproval,
+    requestReauth,
+    trustRestricted,
+    trustWorkspace,
+  };
 }
 
 /* ------------------------------ 会话记录落盘 ------------------------------ */

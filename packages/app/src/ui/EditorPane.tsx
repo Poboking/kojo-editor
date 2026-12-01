@@ -52,6 +52,7 @@ import { subscribeRenameNotices } from './rename-preview';
 import { SaveWarningDialog } from './SaveWarningDialog';
 import { applySizeTier, quickSuggestionsFor } from './editor-options';
 import { AUTOSAVE_IDLE_MS, autosaveFiresOn, decideAutosave, loadAutosavePref, type AutosaveTrigger } from './autosave-pref';
+import { workspaceAutosaveBlocked } from './workspace-trust';
 import { ErbReadonlyAskDialog, ErbUnlockDialog, SugarViewIntroDialog } from './SugarViewDialogs';
 import { decideExternalChange, isSelfWriteEcho, matchOpenedPath, openExternalChangeDiff } from './external-change';
 import { applyDiskText } from './disk-text-sync';
@@ -2272,6 +2273,9 @@ export function EditorPane({
   const runAutosaveRef = useRef(runAutosave);
   runAutosaveRef.current = runAutosave;
   const scheduleAutosave = useCallback((): void => {
+    // 工作区信任（EDW-WS-MODEL 第四格）：受限目录不自动写。闸在模块级（workspace-trust），
+    // 与 loadAutosavePref 现读同一形态：手动保存/Save All 不受影响，只停自动这条腿。
+    if (workspaceAutosaveBlocked()) return;
     if (!autosaveFiresOn(loadAutosavePref(), 'idle')) return;
     if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
     const path = filePathRef.current;
@@ -2291,6 +2295,7 @@ export function EditorPane({
    */
   useEffect(() => {
     const onBlur = (): void => {
+      if (workspaceAutosaveBlocked()) return;
       if (!autosaveFiresOn(loadAutosavePref(), 'focus-loss')) return;
       const path = filePathRef.current;
       if (path !== null) void runAutosaveRef.current(path, 'focus-loss');

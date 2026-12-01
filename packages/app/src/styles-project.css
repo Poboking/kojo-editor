@@ -11396,3 +11396,27 @@ button.resume-session {
   color: var(--fg-dim);
   padding: var(--space-1) 0 0;
 }
+
+/* 工作区信任横幅（EDW-WS-MODEL 第四格）：一条细带，不抢编辑器高度；按钮在右端。
+   受限是"这个目录读回来的"这一事实的可视化，不是错误态——用 warn 系而不是 danger 系。 */
+.trust-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  font-size: var(--fs-2);
+  color: var(--fg);
+  background: var(--warn-soft, rgba(255, 196, 0, 0.12));
+  border-bottom: 1px solid var(--border);
+}
+.trust-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trust-banner-action {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+}

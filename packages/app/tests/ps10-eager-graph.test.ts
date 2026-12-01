@@ -1973,11 +1973,28 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     逐文件 blob 增量与总增量之差恰等于它，故未计入图内字节）。
     //     余项两格（附加根逐根授权 / Workspace Trust 前置闸）要在内核写域与项目加载路径上动，
     //     预算也从这 7,392 B 里出；不够就再走一次抬闸申请，不许挤占判据。
+    //   - **EDW-WS-MODEL 第三格（2026-12-01，附加根逐根授权）**：
+    //     现读数 **202 文件 / 3,615 KB · 3,701,773 B**（+1,774 B）。归因：`app/ui/App.tsx`
+    //     +1,774 B（两条 handler + 两枚 prop + `locationForbidRoots` 引一行）；
+    //     `FileTree.tsx` / `ProjectView.tsx` 的改动全在懒 chunk 里（逐文件增量不计入），
+    //     `src-tauri/src/lib.rs` 属 Rust 宿主不在 JS 图。
+    //   - **EDW-WS-MODEL 第四 / 五格 + 抬闸（2026-12-01，组长接管后经 owner 授权）**：
+    //     现读数 **203 文件 / 3,628 KB · 3,714,721 B**（+12,948 B；闸 **≤203** / **≤3,640 KB**）。
+    //     **抬闸批件**：① 批准链＝owner 2026-12-01 当面授权「折中默认信任，到 3,640 KB」，
+    //     组长（本 agent）执行；② KB 3,620 → **3,640**（机械上限 3,727,360 B，余 **12,639 B**）；
+    //     ③ **文件数 202 → 203**——本批新增**恰一枚**静态入图模块 `app/ui/workspace-trust.ts`
+    //     （信任判据 + 持久层 + 自动保存闸，7,259 B），这是「新增一枚静态入图模块即红」那条的
+    //     显式豁免对象，除此之外不许有第二枚；④ 逐文件归因（git blob，三项之和 = 总增量，
+    //     逐字相等）：+7,259 B 新模块 `workspace-trust.ts` / +3,838 B `use-project-session.ts`
+    //     （信任判据接线、受限不载项目插件、关会话复位）/ +1,851 B `App.tsx`（trustSource
+    //     在五条打开入口的接线 + 横幅两枚 prop + 多文件拖入）。
+    //     不进图：`drag-drop.ts` +209 B、`ProjectView.tsx` +1,313 B、`EditorPane.tsx` +383 B
+    //     （三者都是懒 chunk；差值与总增量恰等于上式三项之和 ⇒ 判据自洽）。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,620 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤203 文件 / ≤3,640 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_620);
-    expect(files.length).toBeLessThanOrEqual(202);
+    expect(totalKb).toBeLessThanOrEqual(3_640);
+    expect(files.length).toBeLessThanOrEqual(203);
   });
 
   /**
