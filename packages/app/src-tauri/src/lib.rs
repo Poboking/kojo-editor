@@ -1993,6 +1993,151 @@ async fn revoke_workspace_root(
     Ok(())
 }
 
+/// 「允许编辑器写入这个附加根」——**原生是/否确认框**与登记绑在同一条命令内
+/// （EDW-WS-MODEL 第三格：多根工作区按根声明能力）。
+///
+/// 与会话级附加根的关系：附加根默认只是浏览 / 检索 / 监视根（不进写允许域，
+/// 文件树根头那枚「只读」标签就是这条事实）。作者要把其中一根升成可写时，
+/// 仍旧只走铁律 6 的法定形态——**授权凭对话框里那一次点击，不凭 JS 递来的字符串**：
+/// 本命令拿路径只用来"给作者看落在哪"，按下「是」才 `push_extra_root` +
+/// `record_approved_root` 并整表落盘；按下「否」/关掉 ⇒ 内存与磁盘一个字节不动。
+///
+/// 弹框前两道闸（都失败即不弹、不登记）：
+/// 1. [`confirm_target_guard`]：此刻确实是文件夹、且不是一整卷根；
+/// 2. [`extra_root_guard`]：与调用方递来的受保护根（游戏目录 / 口上域 / 存档）
+///    **双向重叠**即拒——游戏目录必须保持只读，附加根也不例外。
+#[tauri::command]
+async fn confirm_extra_root(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, WriteDomainState>,
+    root: String,
+    forbid_roots: Option<Vec<String>>,
+) -> Result<bool, String> {
+    use tauri::Manager;
+    if is_unc_like(&root) {
+        return Err(format!("这个文件夹不能是网络路径（{root}）"));
+    }
+    let forbid: Vec<PathBuf> = forbid_roots
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| !f.trim().is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let target = PathBuf::from(&root);
+    let (canon, description) = run_blocking("confirm_extra_root", move || {
+        let canon = canonicalize_deep(&target)
+            .map_err(|e| format!("找不到这个文件夹：{}（{e}）", target.display()))?;
+        confirm_target_guard(&canon)?;
+        extra_root_guard(&canon, &forbid)?;
+        Ok::<(PathBuf, String), String>((canon.clone(), confirm_dialog_description(&target, &canon)))
+    })
+    .await?;
+    let answer = rfd::AsyncMessageDialog::new()
+        .set_level(rfd::MessageLevel::Info)
+        .set_title("允许编辑器写入这个文件夹？")
+        .set_description(description)
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show()
+        .await;
+    if !matches!(answer, rfd::MessageDialogResult::Yes) {
+        eprintln!(
+            "[confirm_extra_root] 未授权（{answer:?}）：{}",
+            human_root_path(&canon)
+        );
+        return Ok(false);
+    }
+    // 对话框与登记住在同一条命令内：按「是」才进两份清单并落盘
+    let snapshot = {
+        let mut guard = state
+            .extra_roots
+            .lock()
+            .map_err(|_| "write domain state poisoned".to_string())?;
+        push_extra_root(&mut guard, &canon);
+        guard.clone()
+    };
+    let app_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir: {e}"))?;
+    write_workspace_roots(&app_dir, &snapshot)?;
+    record_approved_root(&state, &app_dir, &canon)?;
+    invalidate_canon_roots(&state);
+    eprintln!(
+        "[confirm_extra_root] 经系统确认框授权附加根：{}（常驻根共 {} 个）",
+        human_root_path(&canon),
+        snapshot.len()
+    );
+    Ok(true)
+}
+
+/// 附加根的落点闸（纯函数，可单测）：与任一受保护根双向重叠 ⇒ 拒，且**在弹框之前**。
+///
+/// 与 `choose_workspace_root` 里那段判定同一口径（那一处是"选项目位置"），
+/// 区别只在这里拿到的是一枚已经解析好的规范化路径。
+fn extra_root_guard(canon: &Path, forbid: &[PathBuf]) -> Result<(), String> {
+    for f in forbid {
+        if paths_overlap(canon, f) {
+            return Err(format!(
+                "这个文件夹不能交给编辑器写入：它与受保护的目录重叠（{}）。\n\
+                 游戏目录必须保持只读——如果确实要写这里，请把它复制到别处再打开。",
+                f.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// 「把附加根改回只读」——全仓第二条**收窄**写允许域的命令（第一条是
+/// [`revoke_workspace_root`]）：接受一个路径参数，但只能把授权拿掉。
+///
+/// 做三件事：①从 `extra_roots` 与 `approved_roots` 两份清单里移除同一目录的全部写法；
+/// ②两份清单整表落盘；③失效规范化备忘录。**不在清单里 ⇒ `Ok(false)`**（已经只读，
+/// 幂等，不报错——作者连点两次不该收到一句黑话）。
+#[tauri::command]
+async fn revoke_extra_root(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, WriteDomainState>,
+    path: String,
+) -> Result<bool, String> {
+    use tauri::Manager;
+    if path.trim().is_empty() {
+        return Err("要改回只读的文件夹不能是空路径。".to_string());
+    }
+    let target = PathBuf::from(path.trim());
+    let (extra_snapshot, approved_snapshot, removed) = {
+        let mut extra = state
+            .extra_roots
+            .lock()
+            .map_err(|_| "write domain state poisoned".to_string())?;
+        let removed_extra = remove_same_root(&mut extra, &target);
+        let extra_snapshot = extra.clone();
+        drop(extra);
+        let mut approved = state
+            .approved_roots
+            .lock()
+            .map_err(|_| "write domain state poisoned".to_string())?;
+        let removed_approved = remove_same_root(&mut approved, &target);
+        let approved_snapshot = approved.clone();
+        (extra_snapshot, approved_snapshot, removed_extra + removed_approved)
+    };
+    if removed == 0 {
+        return Ok(false);
+    }
+    let app_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir: {e}"))?;
+    write_workspace_roots(&app_dir, &extra_snapshot)?;
+    write_approved_roots(&app_dir, &approved_snapshot)?;
+    invalidate_canon_roots(&state);
+    eprintln!(
+        "[revoke_extra_root] 附加根已改回只读：{}（常驻根剩 {} 个）",
+        target.display(),
+        extra_snapshot.len()
+    );
+    Ok(true)
+}
+
 /// 目录选择对话框：**只选不读不写、不登记任何授权**（2026-10-27 导入来源批）。
 ///
 /// 与 `choose_directory`（会登记准入根）和 `choose_workspace_root`（会登记常驻可写根）
@@ -4997,6 +5142,9 @@ pub fn run() {
             choose_file,
             choose_workspace_root,
             revoke_workspace_root,
+            // 附加根逐根授权（EDW-WS-MODEL 第三格）：升可写走确认框，收窄走幂等撤销
+            confirm_extra_root,
+            revoke_extra_root,
             pick_directory,
             pick_save_path,
             workspace_roots,
@@ -5377,6 +5525,26 @@ mod write_domain_tests {
         assert!(paths_overlap(&game, &packs), "游戏目录本身算重叠");
         assert!(paths_overlap(&base, &game), "游戏目录的上级算重叠（选中它等于把游戏圈进来）");
         assert!(!paths_overlap(&sibling, &game), "同前缀兄弟目录不算重叠");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 附加根落点闸（EDW-WS-MODEL 第三格）：受保护根同目录 / 之下 / 之上三种重叠全拒，
+    /// 无关目录放行，空清单放行。**拒发生在弹框之前**——这条纯函数就是那道闸。
+    #[test]
+    fn extra_root_guard_rejects_overlap_with_protected_roots() {
+        let base = temp_root("extra-guard");
+        let game = mkdir(&base.join("game"));
+        let packs = mkdir(&game.join("ERB").join("口上"));
+        let work = mkdir(&base.join("作者工作区"));
+        let forbid = vec![game.clone(), packs.clone()];
+        assert!(crate::extra_root_guard(&game, &forbid).is_err(), "游戏根本身必须拒");
+        assert!(crate::extra_root_guard(&packs, &forbid).is_err(), "游戏目录里的口上域必须拒");
+        assert!(
+            crate::extra_root_guard(&base, &forbid).is_err(),
+            "游戏目录的上级必须拒（选它等于把游戏圈进写域）"
+        );
+        assert!(crate::extra_root_guard(&work, &forbid).is_ok(), "与游戏无关的目录应放行");
+        assert!(crate::extra_root_guard(&work, &[]).is_ok(), "没有受保护根时放行");
         let _ = std::fs::remove_dir_all(&base);
     }
 

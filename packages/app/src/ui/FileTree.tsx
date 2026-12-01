@@ -372,6 +372,8 @@ export function FileTree(props: Props): ReactElement {
   const onFilesGone = useLatestCallback(rest.onFilesGone);
   const onAddFolder = useLatestCallback(rest.onAddFolder);
   const onRemoveExtraRoot = useLatestCallback(rest.onRemoveExtraRoot);
+  const onGrantRootWrite = useLatestCallback(rest.onGrantRootWrite);
+  const onRevokeRootWrite = useLatestCallback(rest.onRevokeRootWrite);
   const onCompareFiles = useLatestCallback(rest.onCompareFiles);
   const onDiskEntriesChanged = useLatestCallback(rest.onDiskEntriesChanged);
   return (
@@ -388,6 +390,8 @@ export function FileTree(props: Props): ReactElement {
       onFilesGone={onFilesGone}
       onAddFolder={onAddFolder}
       onRemoveExtraRoot={onRemoveExtraRoot}
+      onGrantRootWrite={onGrantRootWrite}
+      onRevokeRootWrite={onRevokeRootWrite}
       onCompareFiles={onCompareFiles}
       onDiskEntriesChanged={onDiskEntriesChanged}
       extraRoots={rest.extraRoots && rest.extraRoots.length > 0 ? rest.extraRoots : EMPTY_EXTRA_ROOTS}
@@ -518,7 +522,7 @@ function FileOpsAskDialog({ ask }: { ask: FileOpsAsk }): ReactElement {
  *
  * 与外壳同一份实现，只差一件事：**不再收 `activeFile`**（见 `FileTree` 的注释）。
  */
-const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, listDir, walkDir, onImportPackage, io, onRevealInExplorer, guardFileOp, dirtyOf, onSearchInFolder, onFilesGone, refreshNonce, gloss, extraRoots, onAddFolder, onRemoveExtraRoot, onCompareFiles, workspaceFolders, onDiskEntriesChanged }: FileTreeBodyProps): ReactElement {
+const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, listDir, walkDir, onImportPackage, io, onRevealInExplorer, guardFileOp, dirtyOf, onSearchInFolder, onFilesGone, refreshNonce, gloss, extraRoots, onAddFolder, onRemoveExtraRoot, onGrantRootWrite, onRevokeRootWrite, onCompareFiles, workspaceFolders, onDiskEntriesChanged }: FileTreeBodyProps): ReactElement {
   /** 名称显示对照（缺省 = 恒等，保持旧行为；IDENTITY_GLOSS 模块级 ⇒ 引用恒定） */
   const glossOf = gloss ?? IDENTITY_GLOSS;
   const [filter, setFilter] = useState('');
@@ -2905,22 +2909,46 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                       </span>
                       <span className="group-label">{middleEllipsis(baseName(root), TREE_LABEL_MAX)}</span>
                     </button>
-                    {isProjectRoot ? null : (
-                      <span
-                        className={writableRoot ? 'tree-root-tag is-writable' : 'tree-root-tag'}
-                        title={
-                          writableRoot
-                            ? rootFolder?.role === 'author'
-                              ? '你的作品目录：可直接保存'
-                              : '这个根在写允许域内，可以直接保存'
-                            : rootFolder?.role === 'extra'
-                              ? '附加根默认只读：写仍走项目授权域'
-                              : '项目内容默认只读：写仍走项目授权域'
-                        }
-                      >
-                        {writableRoot ? '可写' : '只读'}
-                      </span>
-                    )}
+                    {isProjectRoot ? null : (() => {
+                      /**
+                       * 附加根逐根授权（EDW-WS-MODEL 第三格）：只有**附加根**且宿主给了落地通道时，
+                       * 这枚标签才是按钮——只读 ⇒ 升可写（宿主弹系统确认框，对话框即授权）；
+                       * 可写 ⇒ 改回只读。其它角色（项目根 / 作品目录 / 存档）保持纯标签：
+                       * 它们的可写性由授权记录决定，树里不给第二条改法。
+                       */
+                      const togglable =
+                        rootFolder?.role === 'extra' &&
+                        (writableRoot ? onRevokeRootWrite : onGrantRootWrite) !== undefined;
+                      const tagClass = writableRoot ? 'tree-root-tag is-writable' : 'tree-root-tag';
+                      const tagTitle = writableRoot
+                        ? rootFolder?.role === 'author'
+                          ? '你的作品目录：可直接保存'
+                          : '这个根在写允许域内，可以直接保存'
+                        : rootFolder?.role === 'extra'
+                          ? '附加根默认只读：点一下允许编辑器写入（走系统确认框）'
+                          : '项目内容默认只读：写仍走项目授权域';
+                      if (!togglable) {
+                        return (
+                          <span className={tagClass} title={tagTitle}>
+                            {writableRoot ? '可写' : '只读'}
+                          </span>
+                        );
+                      }
+                      return (
+                        <button
+                          className={`${tagClass} tree-root-write-toggle`}
+                          title={
+                            writableRoot
+                              ? '附加根现在可写：点一下改回只读（不再允许编辑器写入这里）'
+                              : tagTitle
+                          }
+                          aria-label={`${baseName(root)}：${writableRoot ? '改回只读' : '允许编辑器写入'}`}
+                          onClick={() => (writableRoot ? onRevokeRootWrite : onGrantRootWrite)?.(root)}
+                        >
+                          {writableRoot ? '可写' : '只读'}
+                        </button>
+                      );
+                    })()}
                     {!removable || onRemoveExtraRoot === undefined ? null : (
                       <button
                         className="tree-root-remove"

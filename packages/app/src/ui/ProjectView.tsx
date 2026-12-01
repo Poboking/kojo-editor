@@ -223,6 +223,9 @@ interface Props {
    * 缺省 ⇒ 组头不画那颗按钮（没有落地面就不摆一个点了没反应的按钮）。
    */
   onRemoveExtraRoot?: (dir: string) => void;
+  /** 附加根逐根授权（EDW-WS-MODEL 第三格）：根头「只读 / 可写」标签变按钮的两条落地通道 */
+  onGrantRootWrite?: (dir: string) => void;
+  onRevokeRootWrite?: (dir: string) => void;
   /**
    * 分屏比例（WS-06）：长度 = 组数 - 1 的归一份额（末组吃剩余）。缺省 / 长度不符
    * ⇒ 均分（与旧行为逐字一致）。宿主是真源，这里只渲染；拖动过程**不**回写。
@@ -376,6 +379,8 @@ export function ProjectView({
   extraRoots,
   onAddExtraRoot,
   onRemoveExtraRoot,
+  onGrantRootWrite,
+  onRevokeRootWrite,
   splitSizes,
   onSplitSizesChange,
   recentProjects,
@@ -1122,8 +1127,8 @@ export function ProjectView({
     },
     [kernel, notify],
   );
-  const fileTreeArgsRef = useRef({ project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: [] as readonly string[], workspaceFolders: [] as readonly WorkspaceFolder[], onDiskEntriesChanged: undefined as ((delta: DiskDelta) => void) | undefined, onAddExtraRoot: undefined as (() => void) | undefined, onRemoveExtraRoot: undefined as ((dir: string) => void) | undefined, onCompareFiles: compareSelectedFiles });
-  fileTreeArgsRef.current = { project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: extraRoots ?? [], workspaceFolders, onDiskEntriesChanged, onAddExtraRoot, onRemoveExtraRoot, onCompareFiles: compareSelectedFiles };
+  const fileTreeArgsRef = useRef({ project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: [] as readonly string[], workspaceFolders: [] as readonly WorkspaceFolder[], onDiskEntriesChanged: undefined as ((delta: DiskDelta) => void) | undefined, onAddExtraRoot: undefined as (() => void) | undefined, onRemoveExtraRoot: undefined as ((dir: string) => void) | undefined, onGrantRootWrite: undefined as ((dir: string) => void) | undefined, onRevokeRootWrite: undefined as ((dir: string) => void) | undefined, onCompareFiles: compareSelectedFiles });
+  fileTreeArgsRef.current = { project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: extraRoots ?? [], workspaceFolders, onDiskEntriesChanged, onAddExtraRoot, onRemoveExtraRoot, onGrantRootWrite, onRevokeRootWrite, onCompareFiles: compareSelectedFiles };
   /**
    * 桥换了内容就得有人告诉 memo（PS-6 正确性修复）。
    *
@@ -1149,6 +1154,8 @@ export function ProjectView({
     extraRoots,
     onAddExtraRoot,
     onRemoveExtraRoot,
+  onGrantRootWrite,
+  onRevokeRootWrite,
     compareSelectedFiles,
     workspaceFolders,
   ]);
@@ -1176,6 +1183,8 @@ export function ProjectView({
           onDiskEntriesChanged={a.onDiskEntriesChanged}
           onAddFolder={a.onAddExtraRoot}
           onRemoveExtraRoot={a.onRemoveExtraRoot}
+          onGrantRootWrite={a.onGrantRootWrite}
+          onRevokeRootWrite={a.onRevokeRootWrite}
           onCompareFiles={a.onCompareFiles}
           /**
            * 「在此文件夹中搜索」的宿主腿（WS-13 收尾批）：直接给 `search-store` 的模块函数。

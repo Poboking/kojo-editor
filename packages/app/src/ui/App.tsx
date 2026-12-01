@@ -91,7 +91,7 @@ import {
 import { WelcomeView, type WelcomeTutorialId } from './WelcomeView';
 import { markDevNoteSeen } from './dev-note-pref';
 import { WelcomeOverlayHost } from './WelcomeOverlayHost';
-import { planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
+import { locationForbidRoots, planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
 import { getKojo2CutoverController } from './kojo2-cutover';
 // K2-CUTOVER-STAGE：阶段切换后的宿主效果注入口（设置页只负责改档，不认识 Monaco）
 import { installKojo2CutoverStageEffects } from './kojo2-cutover-settings';
@@ -1530,6 +1530,48 @@ export function App(): ReactElement {
       notify({ kind: 'info', message: plan.note });
     },
     [extraRoots, notify],
+  );
+
+  /**
+   * 附加根逐根授权（EDW-WS-MODEL 第三格）：**升可写走系统确认框**（`confirm_extra_root`：
+   * 对话框与登记同一条命令，铁律 6），**收窄走幂等撤销**（`revoke_extra_root`：不在清单里
+   * 就如实回 false，不报错）。两条都以宿主返回值说话，前端不自己猜结果。
+   */
+  const grantExtraRootWrite = useCallback(
+    async (dir: string) => {
+      if (!kernel) return;
+      try {
+        const allowed = await invoke<boolean>('confirm_extra_root', {
+          root: dir,
+          forbidRoots: locationForbidRoots(project),
+        });
+        if (!allowed) return; // 作者按了「否」：屏上什么都不变，也不通知
+        treeRefreshRef.current?.();
+        notify({ kind: 'info', message: `已允许编辑器写入这个文件夹：${dir}` });
+      } catch (e: unknown) {
+        notify({ kind: 'error', message: `允许写入失败：${errorText(e)}` });
+      }
+    },
+    [kernel, notify, project],
+  );
+
+  const revokeExtraRootWrite = useCallback(
+    async (dir: string) => {
+      if (!kernel) return;
+      try {
+        const removed = await invoke<boolean>('revoke_extra_root', { path: dir });
+        treeRefreshRef.current?.();
+        notify({
+          kind: 'info',
+          message: removed
+            ? `这个文件夹已改回只读：${dir}`
+            : `这个文件夹本来就不在可写范围内（已是只读）：${dir}`,
+        });
+      } catch (e: unknown) {
+        notify({ kind: 'error', message: `改回只读失败：${errorText(e)}` });
+      }
+    },
+    [kernel, notify],
   );
 
   /**
@@ -3256,6 +3298,8 @@ export function App(): ReactElement {
             extraRoots={extraRoots}
             onAddExtraRoot={() => void addExtraRoot()}
             onRemoveExtraRoot={removeExtraRoot}
+      onGrantRootWrite={(dir) => void grantExtraRootWrite(dir)}
+      onRevokeRootWrite={(dir) => void revokeExtraRootWrite(dir)}
             extraShellCommands={editorCommands}
             splitSizes={splitSizes}
             onSplitSizesChange={onSplitSizesChange}
