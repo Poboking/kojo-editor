@@ -50,6 +50,7 @@ import { CODE_LENS_DEFAULT, loadCodeLensPref } from './code-lens-pref';
 import { TREE_SITTER_DEFAULT, loadTreeSitterPref } from './tree-sitter-pref';
 import { FIND_SEED_DEFAULT, loadFindSeedPref } from './find-pref';
 import { AUTOSAVE_MODE_DEFAULT, loadAutosavePref } from './autosave-pref';
+import { RESTORE_LAST_SESSION_DEFAULT, loadRestoreLastSession } from './restore-session-pref';
 import { DOUBLE_SHIFT_DEFAULT, loadDoubleShiftPref } from './search-everywhere-pref';
 import { NAME_COLOR_DEFAULT, loadNameColorPref } from './semantic-color-pref';
 import { DIRECT_MODE_DEFAULT, loadDirectMode } from './direct-mode';
@@ -139,7 +140,10 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // 着色与解析 / 落盘
   { id: 'editor.nameColor', section: 'editor', sectionLabel: '编辑器', label: '定义与调用的名字分色', keywords: ['语义着色 color 名字'], key: 'editor.nameColor', isModified: () => loadNameColorPref() !== NAME_COLOR_DEFAULT },
   { id: 'editor.treeSitter', section: 'editor', sectionLabel: '编辑器', label: '结构解析器辅助（实验）', keywords: ['tree sitter 结构 折叠'], key: 'editor.treeSitter', isModified: () => loadTreeSitterPref() !== TREE_SITTER_DEFAULT },
-  { id: 'editor.autosave', section: 'editor', sectionLabel: '编辑器', label: '自动保存', keywords: ['autosave 落盘'], key: 'editor.autosave', isModified: () => loadAutosavePref() !== AUTOSAVE_MODE_DEFAULT },
+  { id: 'editor.autosave', section: 'editor', sectionLabel: '编辑器', label: '自动保存（停手时）', keywords: ['autosave 落盘'], key: 'editor.autosave', isModified: () => loadAutosavePref() !== AUTOSAVE_MODE_DEFAULT },
+  { id: 'editor.autosave.blur', section: 'editor', sectionLabel: '编辑器', label: '自动保存（切窗口时）', keywords: ['autosave blur 失焦 切换窗口'], key: 'editor.autosave.blur', isModified: () => loadAutosavePref() !== AUTOSAVE_MODE_DEFAULT },
+  { id: 'editor.restoreLastSession', section: 'editor', sectionLabel: '编辑器', label: '启动时恢复上次会话', keywords: ['restore session 恢复 上次 现场'], key: 'editor.restoreLastSession', isModified: () => loadRestoreLastSession() !== RESTORE_LAST_SESSION_DEFAULT },
+  { id: 'general.settingsTransfer', section: 'general', sectionLabel: '通用', label: '设置导入导出', keywords: ['settings import export 备份 迁移'], key: 'general.settingsTransfer', isModified: () => false },
   // 排版四行（LayoutPrefRows 三行 + FindPrefRow 一行）
   { id: 'editor.wordWrap', section: 'editor', sectionLabel: '编辑器', label: '折行', keywords: ['word wrap 换行 滚动'], key: 'editor.wordWrap', isModified: wordWrapChanged },
   { id: 'editor.multiCursor', section: 'editor', sectionLabel: '编辑器', label: '多光标修饰键', keywords: ['multi cursor alt ctrl 多个光标'], key: 'editor.multiCursor', isModified: multiCursorChanged },

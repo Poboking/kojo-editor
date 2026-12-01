@@ -6,11 +6,33 @@ import { useSyncExternalStore } from 'react';
  * monaco 的 `editor.autoSave` 只管 model 标记不管宿主写盘，所以本功能的写盘全部复用
  * EditorPane 既有 save 路径（同一函数、同一互斥、同一写允许域闸门）——这里只存"开不开"。
  *
- * 形态首版只有 `off | afterDelay`（闲置窗口 `AUTOSAVE_IDLE_MS` 后触发）；onBlur /
- * onFocusChange 未接线，故不进类型（进了就是 UI 上的假承诺）。
+ * 形态：`off` / `afterDelay`（闲置 `AUTOSAVE_IDLE_MS` 后触发）/ `onFocusChange`
+ * （切到别的窗口那一刻触发，EDW-POLISH 2026-12-01）/ `both`（两条都开）。
  */
 
-export type AutosaveMode = 'off' | 'afterDelay';
+export type AutosaveMode = 'off' | 'afterDelay' | 'onFocusChange' | 'both';
+
+/** 一次尝试的触发来源（闲置计时 vs 窗口失焦；两者护栏同一张表） */
+export type AutosaveTrigger = 'idle' | 'focus-loss';
+
+/** 该档位认不认这条触发 */
+export function autosaveFiresOn(mode: AutosaveMode, trigger: AutosaveTrigger): boolean {
+  if (mode === 'both') return true;
+  return trigger === 'idle' ? mode === 'afterDelay' : mode === 'onFocusChange';
+}
+
+/** 拨一格开关（两枚开关各自管一条触发；四条档位由两条布尔合成，不另存第二份真相） */
+export function withAutosaveFlag(
+  mode: AutosaveMode,
+  trigger: AutosaveTrigger,
+  on: boolean,
+): AutosaveMode {
+  const idle = trigger === 'idle' ? on : autosaveFiresOn(mode, 'idle');
+  const blur = trigger === 'focus-loss' ? on : autosaveFiresOn(mode, 'focus-loss');
+  if (idle && blur) return 'both';
+  if (idle) return 'afterDelay';
+  return blur ? 'onFocusChange' : 'off';
+}
 
 const AUTOSAVE_KEY = 'kojo.ui.autosave.v1';
 
@@ -29,7 +51,9 @@ function storage(): Storage | null {
 
 /** 解析：非在册档位（含损坏串）一律回默认——绝不让坏值把默认行为翻成"开" */
 export function parseAutosaveMode(raw: string | null): AutosaveMode {
-  return raw === 'off' || raw === 'afterDelay' ? raw : AUTOSAVE_MODE_DEFAULT;
+  return raw === 'off' || raw === 'afterDelay' || raw === 'onFocusChange' || raw === 'both'
+    ? raw
+    : AUTOSAVE_MODE_DEFAULT;
 }
 
 export function loadAutosavePref(): AutosaveMode {
@@ -77,6 +101,8 @@ export function useAutosavePref(): AutosaveMode {
 /** 到点时刻的现场读数（EditorPane tick 现取现算，判定不碰 DOM/React） */
 export interface AutosaveGateInput {
   readonly mode: AutosaveMode;
+  /** 这一拍是谁叫醒的（缺省 idle：老调用点零改动） */
+  readonly trigger?: AutosaveTrigger;
   /** 活动标签当前仍脏（到点时可能已被撤销回干净） */
   readonly dirty: boolean;
   /** 全局保存互斥被占（手动 Ctrl+S / 全部保存在途） */
@@ -106,7 +132,7 @@ export type AutosaveDecision =
  * 顺序即优先级：开关 → 有没有东西可存 → 互斥 → 三条数据护栏 → 写权限。
  */
 export function decideAutosave(input: AutosaveGateInput): AutosaveDecision {
-  if (input.mode !== 'afterDelay') return 'off';
+  if (!autosaveFiresOn(input.mode, input.trigger ?? 'idle')) return 'off';
   if (!input.dirty) return 'clean';
   if (input.saving) return 'saving';
   if (input.saveWarningPending) return 'needs-choice';

@@ -699,16 +699,11 @@ export function App(): ReactElement {
   /** 欢迎页「继续上次会话」的目标根（最近一次打开的项目；随会话落盘更新） */
   const [resumeRoot, setResumeRoot] = useState<string | null>(null);
   /**
-   * 目标根是**哪一种**现场（KW4C 段③）：作品目录与游戏目录长得一样，回哪条路必须
-   * 显式记着（`sessionLastKindOf`），不许拿路径猜——猜错就是拿 `openProject` 去开作品。
+   * 目标根是**哪一种**现场（KW4C 段③）：作品目录与游戏目录长得一样，回哪条路显式记着
+   * （`sessionLastKindOf`），不拿路径猜——猜错就是拿 `openProject` 去开作品。
    */
   const [resumeKind, setResumeKind] = useState<SessionRootKind>('game');
-  /**
-   * 会话记录的内存权威 + 落盘调度器（S2 #4）：稳态变更只 schedule（600ms 合并写盘），
-   * 关项目 / kernel 更替 / 卸载收尾走 flushNow 同步落盘——防抖窗口里的最后一拍
-   * 不再被清定时器丢掉。实现整体搬进 `use-project-session.ts`，这里只在该 hook 的
-   * 原来位置调用 `useSessionFlush`，effect 次序不变。
-   */
+  /** 会话记录的内存权威 + 落盘调度器：实现整体在 `use-project-session.ts`，这里只接线。 */
   const { sessionRecordRef, sessionFlushRef, adoptSessionRecord } = useSessionStore({
     editorGroupsRef,
     onLastRoot: (root, kind) => {
@@ -1724,13 +1719,33 @@ export function App(): ReactElement {
     );
   }, [notify, openFolderSession]);
 
+  /** 命令行 / 第二实例转来的路径（EDW-OS-GIT）：判据与落地都在 `cli-open.ts`（动态边，不占开机图）。 */
+  useEffect(() => {
+    if (!kernel) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void import('./cli-open')
+      .then((cli) =>
+        cli.wireCliOpen({
+          stat: (p) => kernel.io.stat(p).catch(() => null),
+          openDir: (p) => openFolderAndTryProject(p),
+          openFile: (p) => openFileByParentFolder(p),
+          report: (n) => notify(n),
+        }),
+      )
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [kernel, notify, openFolderAndTryProject, openFileByParentFolder]);
+
   /**
-   * MM-7 欢迎页「最近文件」点击：同项目（根未变且项目开着）⇒ 直接开文件；
-   * 换了项目 ⇒ 先开项目，pendingOpenFile 在 openProject 成功路径末尾落地
-   * （打开失败绝不顺带打开文件）。
-   *
-   * 2.0 文件先过 `routeOpenPath`（K2-EDITOR-OPEN-PATHS）：开关打开时 `.kojo2` 由它
-   * 决定"直接开 / 切项目 / 被阶段拦下说一句"，非 2.0 文件照下面这条老路走。
+   * MM-7 欢迎页「最近文件」点击：同项目直接开；换项目先开项目（失败绝不顺带开文件）。
+   * 2.0 文件先过 `routeOpenPath`（开关打开时 `.kojo2` 由它决定怎么开）。
    */
   const openRecentFile = useCallback(
     (path: string, rootDir: string) => {
@@ -1739,9 +1754,7 @@ export function App(): ReactElement {
           requestOpenFile(path);
           return;
         }
-        // KW4C 段③：落在某枚作品目录下的最近文件 = 回**作品会话**（带 pendingOpenFile），
-        // 不许拿 `openProject` 去开作品目录（那句"不是游戏目录"的谎就是这段③要消灭的）；
-        // 认不出归属的根照旧走游戏项目那条路，一字不变。
+        // KW4C 段③：落在作品目录下的最近文件回作品会话；认不出归属的根照旧走游戏项目那条路
         void (async () => {
           if (!kernel) return;
           if (rootDir === '') {
@@ -2025,16 +2038,9 @@ export function App(): ReactElement {
   );
 
   /**
-   * 一键重开（P0-6 → KW4C 段③）：点一枚最近作品**直接进作品会话**——
-   * 作者的创作住在他自己的作品目录（常驻可写根），回来不该先要一个游戏现场
-   * （那正是 S 级缺陷：碰自己的作品必须先开游戏目录）。
-   *
-   * 顺序：列工作区现读归属（判据单源在 `planRecentWorkspaceOpen`：作品没了 ⇒ 一句
-   * 人话，绝不静默）→ 算首枚可编辑文件（正文优先）→ `openWorkspaceSession` 并把这份
-   * 文件排进 `pendingOpenFile`（会话完全就绪后才落进编辑器）→ 刷新最近使用时间戳。
-   *
-   * `gameRoot` 不再参与：旧记录里那一格随下一次 upsert 自然退役（缺省即不写，
-   * `recent-workspace-projects.ts` 的清洗本来就把空串折成不写键）。
+   * 一键重开（P0-6 → KW4C 段③）：点一枚最近作品直接进作品会话（判断归属见
+   * `planRecentWorkspaceOpen`：作品没了给一句人话）→ 挑首枚正文 → `openWorkspaceSession`
+   * 带 `pendingOpenFile`。`gameRoot` 不参与（旧记录那一格自然退役）。
    */
   const openRecentWorkspaceProject = useCallback(
     async (rec: RecentWorkspaceProject) => {
@@ -3009,6 +3015,16 @@ export function App(): ReactElement {
       await openWorkspaceSession({ projectId: hit.id, name: hit.name, dir: kernel.workspaces.projectDir(hit.id) });
     })();
   }, [kernel, notify, resumeRoot, resumeKind, openProject, openWorkspaceSession, openFolderAndTryProject]);
+
+  /** 启动自动恢复上次现场（EDW-WS-MODEL）：开关走动态边，欢迎页试一次。 */
+  const autoResumeTriedRef = useRef(false);
+  useEffect(() => {
+    if (autoResumeTriedRef.current || phase !== 'welcome' || resumeRoot === null) return;
+    autoResumeTriedRef.current = true;
+    void import('./restore-session-pref').then((m) => {
+      if (m.loadRestoreLastSession()) resumeSession();
+    });
+  }, [phase, resumeRoot, resumeSession]);
 
   /**
    * 欢迎页教程卡片（用户反馈 8 批）：只发语义意图 `ui.tutorial.open`，

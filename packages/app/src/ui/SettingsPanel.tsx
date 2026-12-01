@@ -4,6 +4,7 @@ import { MARKET_DEFAULT_INDEX_URL } from '@kojo/plugin-api';
 import type { LayoutAction } from './layout';
 import { setSealed } from './sealed';
 import { setDirectMode } from './direct-mode';
+import { loadRestoreLastSession, setRestoreLastSession } from './restore-session-pref';
 import { setPanelVirtualize } from './panel-prefs';
 import { setNameColorPref } from './semantic-color-pref';
 import { setTreeSitterPref, useTreeSitterPref } from './tree-sitter-pref';
@@ -19,7 +20,7 @@ import {
   INLINE_MIN_SHOW_DELAY_MIN,
   INLINE_MIN_SHOW_DELAY_STEP,
 } from './inline-completion-pref';
-import { AUTOSAVE_IDLE_MS, setAutosavePref, type AutosaveMode } from './autosave-pref';
+import { AUTOSAVE_IDLE_MS, autosaveFiresOn, setAutosavePref, withAutosaveFlag, type AutosaveMode } from './autosave-pref';
 import {
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
@@ -514,6 +515,11 @@ function UpdateSection({
 /** AI 接入节走动态边：三件面板不进 ps10 开机图（闸顶格 196 文件），fallback 可见（铁律 4）。 */
 const AiAccessSectionLazy = lazy(() =>
   import('../mcp/settings-ai').then((m) => ({ default: m.AiAccessSection })),
+);
+
+/** 设置导入导出的那一行（EDW-POLISH）：只在设置页挂载时装载，不挤开机图字节。 */
+const SettingsTransferRowLazy = lazy(() =>
+  import('./settings-transfer-row').then((m) => ({ default: m.SettingsTransferRow })),
 );
 
 export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[] = (props) => {
@@ -1054,7 +1060,7 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
             <div className="settings-kit-row" data-settings-key="editor.autosave">
               <KitField
                 as="label"
-                title="自动保存"
+                title="自动保存（停手时）"
                 description={
                   <>
                     当前标签停手 {AUTOSAVE_IDLE_MS / 1000} 秒后自动落盘，走的是与 Ctrl+S 完全同一条保存路（同样的写权限闸、保存告警、外部改动确认）。
@@ -1063,13 +1069,34 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
                 }
                 control={
                   <Switch
-                    checked={autosaveMode === 'afterDelay'}
-                    onChange={(c) => setAutosavePref(c ? 'afterDelay' : 'off')}
+                    checked={autosaveFiresOn(autosaveMode, 'idle')}
+                    onChange={(c) => setAutosavePref(withAutosaveFlag(autosaveMode, 'idle', c))}
                     label="自动保存"
                   />
                 }
               />
             </div>
+            {/* 第二条触发（EDW-POLISH 2026-12-01）：切到别的窗口那一刻存一次；两枚开关互不影响 */}
+            <div className="settings-kit-row" data-settings-key="editor.autosave.blur">
+              <KitField
+                as="label"
+                title="自动保存（切窗口时）"
+                description={
+                  <>切到别的窗口 / 程序那一刻把当前标签存一次；护栏与保存路同上一条。</>
+                }
+                control={
+                  <Switch
+                    checked={autosaveFiresOn(autosaveMode, 'focus-loss')}
+                    onChange={(c) => setAutosavePref(withAutosaveFlag(autosaveMode, 'focus-loss', c))}
+                    label="切窗口时自动保存"
+                  />
+                }
+              />
+            </div>
+            <RestoreSessionRow />
+            <Suspense fallback={<div className="settings-kit-row" data-settings-key="general.settingsTransfer" />}>
+              <SettingsTransferRowLazy />
+            </Suspense>
             {/* 排版三行（P2-16）：折行 / 多光标修饰键 / 列选择。自订阅 layout-pref，
                 壳层镜像行归 P2-14 的接线批——两边各占一小段，互不重排。 */}
             <LayoutPrefRows />
@@ -1389,6 +1416,33 @@ function DoubleShiftSearchRow(): ReactElement {
           control={<Switch checked={on} onChange={setDoubleShiftPref} label="双击 Shift 呼出全局搜索" />}
         />
       </div>
+    </div>
+  );
+}
+
+/**
+ * 启动恢复上次现场（EDW-WS-MODEL 2026-12-01）：真源是 session-store 的偏好键。
+ * 默认关——静默打开一个项目是不可逆动作，必须是作者显式勾的选择。
+ */
+function RestoreSessionRow(): ReactElement {
+  const [on, setOn] = useState(() => loadRestoreLastSession());
+  return (
+    <div className="settings-kit-row" data-settings-key="editor.restoreLastSession">
+      <KitField
+        as="label"
+        title="启动时恢复上次会话"
+        description="打开编辑器就直接回到上次的项目与标签；关掉则停在欢迎页，点「继续上次」才回。默认关。"
+        control={
+          <Switch
+            checked={on}
+            onChange={(c) => {
+              setRestoreLastSession(c);
+              setOn(c);
+            }}
+            label="启动时恢复上次会话"
+          />
+        }
+      />
     </div>
   );
 }

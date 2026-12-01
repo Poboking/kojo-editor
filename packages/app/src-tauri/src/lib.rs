@@ -57,6 +57,12 @@ mod mcp;
 /// 最终命中仍走本文件的 matcher；失效键与 `SearchTextCache` 同源。
 mod search_index;
 
+/// 命令行 / 第二实例的「打开这个路径」转发（EDW-OS-GIT）：argv 纯解析 + 一张待取清单。
+mod cli_open;
+
+/// 最小 Git 只读面（EDW-OS-GIT）：状态与单文件 diff；只读、不走 shell、不猜仓库根。
+mod git_ops;
+
 /* --------------------- 写允许域（审阅 M3：纵深防御） --------------------- */
 //
 // JS 层 kernel io 的 writablePaths 白名单是第一道闸；本层是第二道闸：
@@ -4855,8 +4861,15 @@ pub fn run() {
         // 前台）→ 第二进程立即退出，不弹 Web UI 对话框。
         // 取舍：官方插件第二实例以 exit(0) 退出（exit code 非零未满足字面），换取
         // 官方维护的跨进程通知细节——行为口径「直接退出 + 聚焦已有窗口」逐条达成。
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            use tauri::Manager;
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            use tauri::{Emitter, Manager};
+            // EDW-OS-GIT：第二实例带来的路径不是噪音，是"替用户点开一下"的请求——
+            // 入单 + 广播，主窗口接住；前端没接住也不会丢（清单还在，下次挂载会领）。
+            let paths = cli_open::open_paths_from_args(&args);
+            if !paths.is_empty() {
+                app.state::<cli_open::CliIntake>().push(&paths);
+                let _ = app.emit(cli_open::CLI_OPEN_EVENT, paths);
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
@@ -4864,6 +4877,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(cli_open::CliIntake::default())
         .manage(WriteDomainState::default())
         .manage(WatchState::default())
         .manage(SearchState::default())
@@ -4904,6 +4918,15 @@ pub fn run() {
         })
         .setup(|app| {
             use tauri::Manager;
+            // EDW-OS-GIT：冷启动 argv（`kojo-editor <path>` / 拖到 exe 上）先入单，
+            // 前端挂载时经 `cli_take_open_paths` 领；这里不判路径类型（那是前端的活）。
+            {
+                let argv: Vec<String> = std::env::args().collect();
+                let paths = cli_open::open_paths_from_args(&argv);
+                if !paths.is_empty() {
+                    app.state::<cli_open::CliIntake>().push(&paths);
+                }
+            }
             // 崩溃取证最先装（P0-3）：后续 setup 代码 panic 也在抓取面内。
             // 失败不阻断启动（取证设施自己是最后顺位），内部已出声。
             if let Ok(app_dir) = app.path().app_data_dir() {
@@ -4979,6 +5002,9 @@ pub fn run() {
             workspace_roots,
             export_file,
             app_data_dir,
+            cli_open::cli_take_open_paths,
+            git_ops::git_status,
+            git_ops::git_diff,
             register_write_domain,
             confirm_write_domain,
             clear_write_domain,
@@ -5068,6 +5094,10 @@ mod shell_tests;
 /// 崩溃取证的判据（panic 落盘 / 截断 / 轮转 / 时间戳锚点）独立成文件。
 #[cfg(test)]
 mod diagnostics_tests;
+
+/// 命令行转发与最小 Git 只读面的判据（argv 解析 / porcelain 解析 / 相对路径闸）独立成文件。
+#[cfg(test)]
+mod cli_git_tests;
 
 /// 启动器进程原语的**一次性实测探针**（挂起创建 / Job 收尸 / 应用退出 / 日志泵 / env / argv）。
 /// 只有测试内容：问的是"能不能"与"代价多少"，不是生产模块（结论见文件头注与提交信息）。

@@ -51,7 +51,7 @@ import { reportLargeFileTier, subscribeLargeFileNotices } from './large-file-not
 import { subscribeRenameNotices } from './rename-preview';
 import { SaveWarningDialog } from './SaveWarningDialog';
 import { applySizeTier, quickSuggestionsFor } from './editor-options';
-import { AUTOSAVE_IDLE_MS, decideAutosave, loadAutosavePref } from './autosave-pref';
+import { AUTOSAVE_IDLE_MS, autosaveFiresOn, decideAutosave, loadAutosavePref, type AutosaveTrigger } from './autosave-pref';
 import { ErbReadonlyAskDialog, ErbUnlockDialog, SugarViewIntroDialog } from './SugarViewDialogs';
 import { decideExternalChange, isSelfWriteEcho, matchOpenedPath, openExternalChangeDiff } from './external-change';
 import { applyDiskText } from './disk-text-sync';
@@ -2219,13 +2219,14 @@ export function EditorPane({
    * 失败如实进通知队列，但同一文件连败只报一次（销账点 = 保存成功 / 关标签）。
    */
   const runAutosave = useCallback(
-    async (path: string): Promise<void> => {
+    async (path: string, trigger: AutosaveTrigger = 'idle'): Promise<void> => {
       // 只管活动标签；per-path 锁被手动保存在途占住 = 这一拍放弃（下一次输入会重新计时）
       if (path !== filePathRef.current || sharedSaveLock.isBusy(path)) return;
       const entry = entriesRef.current.get(path);
       if (!entry || entry.model.isDisposed()) return;
       const decision = decideAutosave({
         mode: loadAutosavePref(),
+        trigger,
         dirty: computeDirty(path),
         saving: false,
         saveWarningPending: pendingChoiceRef.current !== null,
@@ -2271,7 +2272,7 @@ export function EditorPane({
   const runAutosaveRef = useRef(runAutosave);
   runAutosaveRef.current = runAutosave;
   const scheduleAutosave = useCallback((): void => {
-    if (loadAutosavePref() !== 'afterDelay') return;
+    if (!autosaveFiresOn(loadAutosavePref(), 'idle')) return;
     if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
     const path = filePathRef.current;
     if (!path) return;
@@ -2282,6 +2283,21 @@ export function EditorPane({
   }, []);
   // 脏监听工厂（定义在上方）经 ref 读这份调度 ⇒ 每渲染把最新 scheduleAutosave 交给腰带
   scheduleAutosaveRef.current = scheduleAutosave;
+
+  /**
+   * 窗口失焦（切到别的窗口 / 程序）那一刻存一次（EDW-POLISH 2026-12-01）。
+   * 与闲置计时共用 `decideAutosave` 那张护栏表与 `saveRef` 那条保存路——
+   * 只是"谁叫醒的"不同；关着这一档就零成本（连监听都不必多做一次判断之外的事）。
+   */
+  useEffect(() => {
+    const onBlur = (): void => {
+      if (!autosaveFiresOn(loadAutosavePref(), 'focus-loss')) return;
+      const path = filePathRef.current;
+      if (path !== null) void runAutosaveRef.current(path, 'focus-loss');
+    };
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, []);
 
   /* ---------------- 视图状态跨会话持久化（view-state-store，落盘防抖在 store 内） ---------------- */
 
