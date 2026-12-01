@@ -14,6 +14,7 @@
  * 结构化最小接口，node 里用假 model 即可钉死，不引 Monaco。
  */
 import { pathKey } from '@kojo/plugin-api';
+import { workspaceOverrideFor } from './workspace-overrides';
 
 /** 偏好键（壳层私事，localStorage） */
 export const INDENT_PREF_KEY = 'kojo.indentation.v1';
@@ -124,9 +125,36 @@ export function storedIndentChoiceFor(filePath: string): IndentChoice | null {
   return readTable()[pathKey(filePath)] ?? null;
 }
 
-/** 这份文件该用的档位（没存过 ⇒ Tab 缺省） */
+/**
+ * 当前项目的缩进覆盖（工作区覆盖层的 ditor.indentation，EDW-P7）；没覆盖 ⇒ 
+ull。
+ *
+ * 为什么缩进能有一枚项目级键：现有定义就是这四档（INDENT_CHOICES），项目级只需要
+ * 「这个仓库默认几格 / 用不用 Tab」。**它不取代按文件存的档位**——同一项目里 .json
+ * 想用 2 空格、ERB 想用 Tab 的老能力必须留着，所以合并顺序见 {@link indentPrefFor}。
+ */
+export function projectIndentChoice(): IndentChoice | null {
+  return parseChoice(workspaceOverrideFor('editor.indentation'));
+}
+
+/**
+ * 这份文件该用的档位：**按文件存的档位 > 项目覆盖 > 内置缺省 Tab**。
+ *
+ * （用户口径是「内置缺省 < 全局 < 项目」；缩进在全局设置页没有对应项，全局那一层在这里
+ * 表现为"这份文件自己存过的档位"——它本来就是用户显式选择的结果，语义等价于全局偏好，
+ * 且比全局更具体，所以压在项目覆盖之上。）
+ */
 export function indentPrefFor(filePath: string): IndentChoice {
-  return storedIndentChoiceFor(filePath) ?? INDENT_DEFAULT;
+  return storedIndentChoiceFor(filePath) ?? projectIndentChoice() ?? INDENT_DEFAULT;
+}
+
+/**
+ * 打开文件时**是否该主动套一次**的判据：返回 
+ull ⇒ 没有任何来源，别动 model 缺省
+ * （Monaco 会按语言/探测给缩进，硬套 Tab 反而是倒退）。
+ */
+export function restorableIndentChoiceFor(filePath: string): IndentChoice | null {
+  return storedIndentChoiceFor(filePath) ?? projectIndentChoice();
 }
 
 /** 记下这份文件的档位（空路径不写） */

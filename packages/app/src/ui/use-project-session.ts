@@ -25,6 +25,33 @@ import {
 import { reportDictionaryStatus, variableSchemaFor } from './dictionary-notice-ledger';
 import type { Notify } from './NotificationCenter';
 import { closeProjectSession } from './project-close';
+
+/**
+ * EDW-P7：工作区覆盖的活动根登记——**走懒边**。
+ *
+ * 为什么不是静态 import：`workspace-overrides.ts` 是纯模型（十几 KB），若被本 hook 静态拖进来
+ * 就落进开机图，PS-10 的文件数 / 体积闸当场双红。它真正被用到是在「项目已打开、编辑器要算
+ * 生效偏好」那一刻，那时懒 chunk 早已就位；这里 await 一次拿到同一份模块实例即可。
+ */
+async function syncActiveWorkspaceRoot(root: string | null): Promise<void> {
+  pendingWorkspaceRoot = root;
+  let setter: (next: string | null) => void;
+  try {
+    setter = (await import('./workspace-overrides')).setActiveWorkspaceRoot;
+  } catch (error) {
+    // 懒 chunk 取不到（打包/磁盘异常）不该连坐开项目这件正事：登记失败 = 项目覆盖暂不生效，
+    // 全局设置照旧，下一趟再试。出声一次，不静默。
+    console.warn('[workspace-overrides] 项目覆盖登记失败，本次按全局设置运行', error);
+    return;
+  }
+  // 竞态闸：`await` 期间若又有一次登记（关项目紧接开项目），后到的口径才是对的，
+  // 旧值一律作废——否则一次晚解析的 `null` 会把刚打开的项目覆盖成"没有项目"。
+  if (pendingWorkspaceRoot !== root) return;
+  setter(root);
+}
+
+/** 最近一次请求登记的活动根（只用于上面那道竞态闸） */
+let pendingWorkspaceRoot: string | null = null;
 import { planProjectSwitch } from './project-switch';
 import { recoveredPaths } from './recovery-store';
 import {
@@ -495,6 +522,10 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
          */
         reportDictionaryStatus(notify, p.rootDir, variableSchemaFor(kernel, p.adapterId));
         setProject(p);
+        // EDW-P7：项目覆盖的活动根在项目打开这一刻落定（先于任何编辑器挂载），
+        // 于是生效偏好从第一帧起就是「全局 ⊕ 本项目覆盖」。规范化（pathKey）由
+        // setActiveWorkspaceRoot 自己做，这里给原始 rootDir 即可。
+        await syncActiveWorkspaceRoot(p.rootDir);
         // 会话互斥：游戏现场到手，作品 / 普通文件夹会话同时归零。
         setWorkspaceSession(null);
         folderSessionRef.current = null;
@@ -635,6 +666,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       }
       if (workspaceSession !== null && pathKey(workspaceSession.dir) === pathKey(session.dir)) {
         setWorkspaceSession(session); // 同一枚作品重进：只刷新名字与 id，不再走一遍拆除
+        await syncActiveWorkspaceRoot(session.dir);
         setPhase('project');
         return;
       }
@@ -657,6 +689,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       folderSessionRef.current = null;
       setFolderSession(null);
       setWorkspaceSession(session);
+      await syncActiveWorkspaceRoot(session.dir);
       resetProjectUiState();
       setExtraRoots(
         sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, session.dir)?.extraRoots, session.dir),
@@ -709,6 +742,8 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       if (currentFolder !== null && pathKey(currentFolder.dir) === pathKey(session.dir) && opts?.keepView) {
         folderSessionRef.current = session;
         setFolderSession(session);
+        // EDW-P7：同目录重开也要重钉一次活动根（首开那条路会钉，这条别漏）
+        await syncActiveWorkspaceRoot(session.dir);
         setPhase('project');
         try {
           setWritable(kernel.io.isWritable(session.dir));
@@ -741,6 +776,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       setWorkspaceSession(null);
       folderSessionRef.current = session;
       setFolderSession(session);
+      await syncActiveWorkspaceRoot(session.dir);
       resetProjectUiState();
       setExtraRoots(
         sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, session.dir)?.extraRoots, session.dir),
@@ -868,6 +904,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         setWorkspaceSession(null);
         folderSessionRef.current = null;
         setFolderSession(null);
+        void syncActiveWorkspaceRoot(null);
         setIndex(null);
         resetProjectUiState();
         setPendingApproval(null);

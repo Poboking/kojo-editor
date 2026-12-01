@@ -4679,6 +4679,43 @@ button.danger.armed:active:not(:disabled) {
   line-height: 1.6;
   text-wrap: pretty;
 }
+/* 项目覆盖小控件（EDW-P7）：挂在受支持的行里，一行一个「跟随全局 / 仅本项目」。
+   行内横排、不吃换行（它跟在标题文字后面，标题本身可能折行）；配色只用既有 token，
+   覆盖态用 accent 描边、继承态用发丝线——让"这一项是谁在管"一眼可辨，不靠念文案。 */
+.settings-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  vertical-align: baseline;
+}
+.settings-scope-state {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.settings-scope-state.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.settings-scope-btn {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.settings-scope-btn:hover {
+  color: var(--fg);
+}
 /* 抬头带：flex:none 永不滚走；左轴与行文字同轴；accent 短竖标复用教程浮层 h3 的身份语言；
    底边用 border-image 渐隐发丝线（不支持的引擎落回实色 --border，不留白）。
    选择器带 `.wizard` 前缀以压过共用的 `.wizard h3`（0,1,1）。 */

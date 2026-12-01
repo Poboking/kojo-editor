@@ -39,10 +39,12 @@ import {
 } from './glass-pref';
 import { THEME_IDS, setFollowSystem, setThemeChoice, useThemeChoice, useThemePref, type ThemePref } from './theme-pref';
 import {
+  loadEffectiveLayoutPref,
   loadLayoutPref,
   saveColumnSelectionPref,
   saveMultiCursorModifierPref,
   saveWordWrapPref,
+  subscribeEffectiveLayoutPref,
   subscribeLayoutPref,
   type MultiCursorModifierPref,
   type WordWrapPref,
@@ -90,6 +92,8 @@ import {
   modifiedEditorDisplayKeys,
   resetEditorDisplayPrefs,
   saveEditorDisplayPrefs,
+  loadEffectiveDisplayPrefs,
+  subscribeEffectiveDisplayPrefs,
   useEditorDisplayPrefs,
   type LineNumbersPref,
   type MinimapPref,
@@ -117,6 +121,23 @@ import {
   type ResolvedFontStack,
 } from './font-presets';
 import { isComposingEvent } from './shell-keys';
+// 项目覆盖（EDW-P7，工作区覆盖层）：真源在 workspace-overrides.ts，本页只排版「跟随全局 /
+// 仅本项目」的切换与状态；不复制第二套设置页（用户 2026-12-01 拍板口径）。
+import {
+  activeWorkspaceRoot,
+  clearWorkspaceOverride,
+  setWorkspaceOverride,
+  subscribeWorkspaceOverrides,
+  workspaceOverrideFor,
+  workspaceOverridesVersion,
+  type WorkspaceOverrideKey,
+} from './workspace-overrides';
+import {
+  INDENT_CHOICES,
+  indentLabel,
+  projectIndentChoice,
+  type IndentChoice,
+} from './indentation-pref';
 // 欢迎页背景档（2026-10-26 反馈批）：真源与落根属性在 welcome-bg-pref.ts，本页只排版。
 import { setWelcomeBgPref, useWelcomeBgPref, type WelcomeBgPref } from './welcome-bg-pref';
 // Kojo 2.0 档位入口（K2-CUTOVER-STAGE）：自订阅切换控制器，零 props、样式全内联。
@@ -1619,10 +1640,128 @@ function TreeSitterRow(): ReactElement {
  * 读与写都就地走同一份 localStorage 真源（`semantic-color-pref.ts` 订阅表同款）。
  * 设置页一翻即时生效——EditorPane 订同一张表，回调只补发这三个键。
  */
+/* -------------------------- 项目覆盖（EDW-P7，工作区覆盖层） -------------------------- */
+
+/**
+ * 覆盖表版本：换项目 / 改覆盖 / 取消覆盖都会 bump。写入口只落 localStorage 并广播，
+ * 订阅即刻回填到本页（不需要重开设置页）。
+ */
+function useOverridesEpoch(): number {
+  return useSyncExternalStore(subscribeWorkspaceOverrides, workspaceOverridesVersion, workspaceOverridesVersion);
+}
+
+/** 这一项在当前项目里有没有覆盖记录 */
+function isProjectOverridden(key: WorkspaceOverrideKey): boolean {
+  return workspaceOverrideFor(key) !== undefined;
+}
+
+/**
+ * 分层写入口（本页所有可覆盖行的 `onPick` 都走这里）：
+ * 本项目覆盖过这一项 ⇒ 写覆盖；没覆盖过 ⇒ 照旧写全局（老行为逐字不变）。
+ */
+function writeScoped(key: WorkspaceOverrideKey, value: string | number, writeGlobal: () => void): void {
+  if (isProjectOverridden(key)) setWorkspaceOverride(key, value);
+  else writeGlobal();
+}
+
+/**
+ * 「跟随全局 / 仅本项目」控件（EDW-P7，用户 2026-12-01 拍板口径）：
+ *
+ * - **不复制第二套设置页**：就挂在现有行身上，一行一个，状态与操作都在这里；
+ * - 没开项目（欢迎页 / 无活动工作区）⇒ 整块不渲染——没有"本项目"可言，硬渲染只会骗人；
+ * - `current` 由行传进来，是**该行此刻显示的生效值**：「仅本项目」= 把当前取值钉成本项目
+ *   覆盖，画面不跳一下，语义也直白（钉的是你正看着的东西）；
+ * - 「恢复全局」= **删覆盖记录**（用户口径：绝不把当前全局值复制进项目层，否则以后改全局
+ *   这一项就永远影响不到本项目了）。
+ */
+function ProjectScope({
+  settingKey,
+  current,
+}: {
+  readonly settingKey: WorkspaceOverrideKey;
+  readonly current: string | number;
+}): ReactElement | null {
+  useOverridesEpoch();
+  if (activeWorkspaceRoot() === null) return null;
+  const overridden = isProjectOverridden(settingKey);
+  return (
+    <span className="settings-scope" data-scope-key={settingKey} data-scope-state={overridden ? 'project' : 'global'}>
+      <span className={`settings-scope-state${overridden ? ' on' : ''}`}>
+        {overridden ? '仅本项目' : '跟随全局'}
+      </span>
+      <button
+        type="button"
+        className="settings-scope-btn"
+        title={
+          overridden
+            ? '删掉本项目的覆盖记录，这一项重新跟随全局设置'
+            : '把当前取值钉成本项目的覆盖；别的项目不受影响'
+        }
+        onClick={() => {
+          if (overridden) clearWorkspaceOverride(settingKey);
+          else setWorkspaceOverride(settingKey, current);
+        }}
+      >
+        {overridden ? '恢复全局' : '仅本项目'}
+      </button>
+    </span>
+  );
+}
+
+/**
+ * 缩进的项目级一行（EDW-P7）：缩进在全局设置页没有对应项——它的既有真源是**按文件**存的
+ * 档位（状态栏点一下记一份）。项目覆盖在这里的语义是「**没单独存过档位的文件**的回落值」，
+ * 所以这一行只写项目层：选了就是本项目的缩进规范，清掉就回落到按文件 / Tab 缺省。
+ */
+function IndentOverrideRow(): ReactElement {
+  useOverridesEpoch();
+  const hasProject = activeWorkspaceRoot() !== null;
+  const current = projectIndentChoice();
+  return (
+    <div className="settings-row static" data-settings-key="editor.indentation">
+      <span className="theme-segment" role="radiogroup" aria-label="项目缩进">
+        {INDENT_CHOICES.map((choice: IndentChoice) => (
+          <button
+            key={String(choice)}
+            type="button"
+            role="radio"
+            aria-checked={current === choice}
+            aria-disabled={!hasProject}
+            className={`theme-seg-btn${current === choice ? ' on' : ''}`}
+            title={hasProject ? '' : '先打开一个项目，才能设项目的缩进规范'}
+            onClick={() => {
+              if (!hasProject) return;
+              setWorkspaceOverride('editor.indentation', choice);
+            }}
+          >
+            {indentLabel(choice)}
+          </button>
+        ))}
+      </span>
+      <span>
+        项目缩进
+        <span className="settings-hint">
+          这个工作区里**没单独设过缩进的文件**默认用哪一档：「Tab」或 2 / 4 / 8 个空格。
+          同一项目里仍可给单个文件另设（状态栏那格），那里的选择压在这一层之上。
+          {hasProject ? null : ' 打开项目后可用'}
+          {hasProject && current !== null ? (
+            <button type="button" className="settings-scope-btn" onClick={() => clearWorkspaceOverride('editor.indentation')}>
+              清除本项目缩进
+            </button>
+          ) : null}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 function LayoutPrefRows(): ReactElement {
-  const pref = useSyncExternalStore(subscribeLayoutPref, loadLayoutPref);
+  // 生效值 = 全局偏好 ⊕ 本项目覆盖（EDW-P7）。分段勾选、行内状态都看这一份；
+  // 订阅同样是"生效"的（全局改 / 换项目 / 改覆盖 / 取消覆盖 都会回填本页）。
+  const pref = useSyncExternalStore(subscribeEffectiveLayoutPref, loadEffectiveLayoutPref, loadEffectiveLayoutPref);
   return (
     <>
+      <IndentOverrideRow />
       {/* 折行：三选一分段（复用主题分段那套 class，不造第二种分段控件）。
           缺省「跟随体量档」= 今天的行为：5,000 行以内开、50,000 行以上自动关。 */}
       <div className="settings-row static" data-settings-key="editor.wordWrap">
@@ -1634,7 +1773,7 @@ function LayoutPrefRows(): ReactElement {
               role="radio"
               aria-checked={pref.wordWrap === c.value}
               className={`theme-seg-btn${pref.wordWrap === c.value ? ' on' : ''}`}
-              onClick={() => saveWordWrapPref(c.value)}
+              onClick={() => writeScoped('editor.wordWrap', c.value, () => saveWordWrapPref(c.value))}
             >
               {c.label}
             </button>
@@ -1642,6 +1781,7 @@ function LayoutPrefRows(): ReactElement {
         </span>
         <span>
           折行
+          <ProjectScope settingKey="editor.wordWrap" current={pref.wordWrap} />
           <span className="settings-hint">
             长行留在窗内折行，还是伸出窗外横向滚动。跟随体量档：5,000 行以内开着，
             50,000 行以上自动关（那一档折行会拖慢滚动）；强制开 / 强制关则所有文件一个样。
@@ -2424,7 +2564,14 @@ function Segmented<T extends string | number>(args: {
 }
 
 function EditorDisplayRows(): ReactElement {
+  // `pref` = 全局那份（「恢复默认」的改动计数与字体草的草稿都以它为准）；
+  // `shown` = 生效值（全局 ⊕ 本项目覆盖），行里显示的档位与写入的落层按它走（EDW-P7）。
   const pref = useEditorDisplayPrefs();
+  const shown = useSyncExternalStore(
+    subscribeEffectiveDisplayPrefs,
+    loadEffectiveDisplayPrefs,
+    loadEffectiveDisplayPrefs,
+  );
   const [fontDraft, setFontDraft] = useState<string>(pref.fontFamily);
   const modifiedCount = modifiedEditorDisplayKeys(pref).length;
   // 生效链唯一入口：radio 勾哪档、预览用哪条栈，全看 resolve 结果（不是存的原值）
@@ -2465,12 +2612,15 @@ function EditorDisplayRows(): ReactElement {
       <div className="settings-row static" data-settings-key="editor.lineHeight">
         <Segmented
           ariaLabel="行高"
-          value={pref.lineHeight}
+          value={shown.lineHeight}
           choices={LINE_HEIGHT_CHOICES}
-          onPick={(v) => saveEditorDisplayPrefs({ lineHeight: v })}
+          onPick={(v) =>
+            writeScoped('editor.lineHeight', v, () => saveEditorDisplayPrefs({ lineHeight: v }))
+          }
         />
         <span>
           行高
+          <ProjectScope settingKey="editor.lineHeight" current={shown.lineHeight} />
           <span className="settings-hint">
             一行占多高。三档都是「按字号算的倍数」（紧凑 1.35× / 舒适 1.5× / 宽松 1.7×）——
             上面把正文字号改大改小，行距跟着一起走，不会出现「字放大了、行贴死了」。
@@ -2482,12 +2632,15 @@ function EditorDisplayRows(): ReactElement {
       <div className="settings-row static" data-settings-key="editor.renderWhitespace">
         <Segmented
           ariaLabel="空白符显示"
-          value={pref.renderWhitespace}
+          value={shown.renderWhitespace}
           choices={RENDER_WHITESPACE_CHOICES}
-          onPick={(v) => saveEditorDisplayPrefs({ renderWhitespace: v })}
+          onPick={(v) =>
+            writeScoped('editor.renderWhitespace', v, () => saveEditorDisplayPrefs({ renderWhitespace: v }))
+          }
         />
         <span>
           空白符显示
+          <ProjectScope settingKey="editor.renderWhitespace" current={shown.renderWhitespace} />
           <span className="settings-hint">
             把空格与制表符画出来，方便看出「行尾多打了一个空格」「缩进混用了空格」。
             「行尾」只看每行末尾那一串；全角空格无论哪一档都会照标（那是保存前的确认防线）。
@@ -2513,12 +2666,13 @@ function EditorDisplayRows(): ReactElement {
       <div className="settings-row static" data-settings-key="editor.minimap">
         <Segmented
           ariaLabel="缩略图"
-          value={pref.minimap}
+          value={shown.minimap}
           choices={MINIMAP_CHOICES}
-          onPick={(v) => saveEditorDisplayPrefs({ minimap: v })}
+          onPick={(v) => writeScoped('editor.minimap', v, () => saveEditorDisplayPrefs({ minimap: v }))}
         />
         <span>
           缩略图
+          <ProjectScope settingKey="editor.minimap" current={shown.minimap} />
           <span className="settings-hint">
             右侧那条整文件的纵览。「自动」= 只在读代码时画，读 .kojo 台词与 .kojo 预览时不画
             （中日文正文在那条上只是一竖彩色噪点，找段落靠左侧大纲与「转到行」更准）；

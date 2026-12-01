@@ -24,7 +24,19 @@
  *   中文作者 Alt+点击容易和切词手势撞；②「按住 Ctrl/Cmd 点选 = 多选」是资源管理器
  *   与多数工具的大众肌肉记忆。代价说清（铁律 4，不静默）：没动过这项的作者，多光标
  *   从 Alt+点击 变成 Ctrl/Cmd+点击——设置页二选一，一键可回退。
+ *
+ * ## 项目覆盖（2026-12-01 EDW-P7）
+ *
+ * 折行这一项可以在**工作区覆盖层**里被当前项目单独指定（`editor.wordWrap`）。合并点在
+ * {@link loadEffectiveLayoutPref}：全局偏好照旧是 `loadLayoutPref()`（设置页显示的就是它），
+ * 生效值再叠项目覆盖。落档路径（`editor-options.layoutPrefPatch`）读生效值，因此
+ * "换项目 / 改覆盖 / 取消覆盖"三种事件都会让活编辑器当场重发这条选项。
  */
+
+import {
+  subscribeWorkspaceOverrides,
+  workspaceOverrideFor,
+} from './workspace-overrides';
 
 /** 折行三选一：`tier` = 跟随体量档（档位表自己定）；`on` / `off` = 强制 */
 export type WordWrapPref = 'tier' | 'on' | 'off';
@@ -185,5 +197,37 @@ export function subscribeLayoutPref(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+  };
+}
+
+/* ------------------------------ 项目覆盖（工作区覆盖层） ------------------------------ */
+
+/**
+ * 生效折行 = 全局偏好 ⊕ 当前项目的覆盖（`editor.wordWrap`）。
+ *
+ * 只有 `wordWrap` 一项参与覆盖名单：多光标修饰键与列选择是**操作习惯**，跟项目无关
+ * （见 `workspace-overrides.ts` 的名单注释）。项目没覆盖时逐字返回全局快照，调用方
+ * 的引用比较（`useSyncExternalStore`）照旧稳定。
+ */
+export function loadEffectiveLayoutPref(): LayoutPref {
+  const base = loadLayoutPref();
+  const override = workspaceOverrideFor('editor.wordWrap');
+  if (override === undefined) return base;
+  const wordWrap = readEnum(typeof override === 'string' ? override : null, WORD_WRAP_VALUES, base.wordWrap);
+  return wordWrap === base.wordWrap ? base : { ...base, wordWrap };
+}
+
+/**
+ * 生效偏好的订阅：全局偏好**或**活动项目/覆盖表任一变化都通知。
+ *
+ * 为什么不把覆盖变化硬并进 `listeners`：那张表是全局偏好的写入口（`setItem` 后广播），
+ * 让项目切换也往里塞会分不清"谁改的"；这里显式合流，两路各自保持自己的语义。
+ */
+export function subscribeEffectiveLayoutPref(listener: () => void): () => void {
+  const offGlobal = subscribeLayoutPref(listener);
+  const offOverrides = subscribeWorkspaceOverrides(listener);
+  return () => {
+    offGlobal();
+    offOverrides();
   };
 }

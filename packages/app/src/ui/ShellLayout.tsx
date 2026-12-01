@@ -83,6 +83,7 @@ import { loadFormatOnSavePref, saveFormatOnSavePref } from './format-pref';
 // 的真源与展示词汇都在各自纯模块里；这里只取投影 + 写值，落 Monaco 由既有订阅通路负责。
 import {
   loadLayoutPref,
+  type LayoutPref,
   nextWordWrapToggle,
   saveWordWrapPref,
   subscribeLayoutPref,
@@ -97,6 +98,7 @@ import {
   RENDER_WHITESPACE_LABELS,
   saveEditorDisplayPrefs,
   useEditorDisplayPrefs,
+  type EditorDisplayPrefs,
 } from './editor-display-prefs';
 // 行上内联注解（B8）：同一份偏好形态，默认关；开关真源在 localStorage，这里只写值 + 发意图
 import { loadCodeLensPref, saveCodeLensPref } from './code-lens-pref';
@@ -144,10 +146,16 @@ import {
   indentLabelFromOptions,
   indentPrefFor,
   nextIndentChoice,
+  restorableIndentChoiceFor,
   setIndentPref,
-  storedIndentChoiceFor,
   type IndentTarget,
 } from './indentation-pref';
+import {
+  setWorkspaceOverride,
+  subscribeWorkspaceOverrides,
+  workspaceOverrideFor,
+  workspaceOverridesVersion,
+} from './workspace-overrides';
 // S2 的编码清单是纯模块（只 import type），静态取即可；动作侧原本想走"点击时装配"，
 // 但 `encoding-actions` 既然已经为清单静态进开机图，那条 `import('./encoding-actions')`
 // 一个字节也省不下，只会换来 rollup 的「动态+静态混用」警告（S7-首屏清账）⇒ 一并静态引。
@@ -683,7 +691,30 @@ export function EditorStatusReadout({
   // 两格即时开关的真源投影（写值只落偏好模块，活编辑器由各自的订阅通路 updateOptions；
   // 本格订阅同一张表 ⇒ 值一变就重渲，与编辑器读数同源、不各拿一份）
   const layoutPref = useSyncExternalStore(subscribeLayoutPref, loadLayoutPref, loadLayoutPref);
+  // 覆盖表版本（EDW-P7）：换项目 / 改覆盖 / 取消覆盖都会 bump ⇒ 缩进格按新口径重套当前 model
+  const overridesEpoch = useSyncExternalStore(
+    subscribeWorkspaceOverrides,
+    workspaceOverridesVersion,
+    workspaceOverridesVersion,
+  );
   const displayPrefs = useEditorDisplayPrefs();
+  /**
+   * EDW-P7 状态栏两格（自动换行 / 空白符）的**分层读写口径**：
+   * - 显示取**生效值**（全局 ⊕ 本项目覆盖）——格子里写的东西必须就是编辑器当下的行为；
+   * - 写入跟着"这一项有没有项目覆盖"走：本项目覆盖过 ⇒ 改本项目（用户点的就是他看到的
+   *   那一层，改完当场生效）；没覆盖过 ⇒ 照旧改全局（老行为一字不改）。
+   * 标题里补一句「本项目」，让"我改了为什么别的项目没变"不至于变成谜。
+   */
+  const projectWrap = workspaceOverrideFor('editor.wordWrap');
+  const projectWhitespace = workspaceOverrideFor('editor.renderWhitespace');
+  // 覆盖表存的是字符串枚举（`workspace-overrides` 写入时已校验）；类型收窄只在这一处，
+  // 认不出的脏值（手改 localStorage）走 `?? 全局` 那半边，不让它流进读数
+  const wrapShown: LayoutPref['wordWrap'] =
+    typeof projectWrap === 'string' ? (projectWrap as LayoutPref['wordWrap']) : layoutPref.wordWrap;
+  const whitespaceShown: EditorDisplayPrefs['renderWhitespace'] =
+    typeof projectWhitespace === 'string'
+      ? (projectWhitespace as EditorDisplayPrefs['renderWhitespace'])
+      : displayPrefs.renderWhitespace;
   const [menu, setMenu] = useState<StatusMenu>(null);
   /** 读数刷新信号（model 语言 / 选项变化、本格写入后用；值本身不参与渲染） */
   const [, refreshReadout] = useState(0);
@@ -739,12 +770,16 @@ export function EditorStatusReadout({
       applyModelLanguage(model, desired, onErrorRef.current);
     }
   }, [path, model]);
-  // 重开恢复（缩进）：只有明确存过才写 model 选项（不覆盖 Monaco / 编辑器缺省）
+  // 重开恢复（缩进）：只有有来源才写 model 选项（不覆盖 Monaco / 编辑器缺省）。
+  // EDW-P7：来源有两层——按文件存的档位，或当前项目的覆盖（`editor.indentation`）。
+  // 依赖里挂覆盖表版本：换项目 / 改覆盖 / 取消覆盖 ⇒ 当场按新口径重套这一份 model。
   useEffect(() => {
     if (path === null || !model) return;
-    const saved = storedIndentChoiceFor(path);
-    if (saved !== null) applyIndentPref(model as unknown as IndentTarget, saved);
-  }, [path, model]);
+    const saved = restorableIndentChoiceFor(path);
+    if (saved === null) return;
+    applyIndentPref(model as unknown as IndentTarget, saved);
+    refreshReadout((n) => n + 1);
+  }, [path, model, overridesEpoch]);
   if (!status) return null;
 
   const modelLanguage = model
@@ -995,10 +1030,10 @@ export function EditorStatusReadout({
             data-status-cell=""
             aria-haspopup="menu"
             aria-expanded={menu === 'wordWrap'}
-            title={`自动换行：${WORD_WRAP_LABELS[layoutPref.wordWrap]}（点击切换）`}
+            title={`自动换行：${WORD_WRAP_LABELS[wrapShown]}${projectWrap === undefined ? `` : `（本项目）`}（点击切换）`}
             onClick={() => setMenu(menu === 'wordWrap' ? null : 'wordWrap')}
           >
-            {WORD_WRAP_LABELS[layoutPref.wordWrap]}
+            {WORD_WRAP_LABELS[wrapShown]}
           </button>
           {menu === 'wordWrap' ? (
             <span className="sb-eol-menu" role="menu" aria-label="自动换行">
@@ -1007,11 +1042,14 @@ export function EditorStatusReadout({
                   key={choice}
                   type="button"
                   role="menuitemradio"
-                  aria-checked={layoutPref.wordWrap === choice}
-                  className={`sb-eol-item${layoutPref.wordWrap === choice ? ' on' : ''}`}
+                  aria-checked={wrapShown === choice}
+                  className={`sb-eol-item${wrapShown === choice ? ' on' : ''}`}
                   onClick={() => {
                     setMenu(null);
-                    if (layoutPref.wordWrap !== choice) saveWordWrapPref(choice);
+                    if (wrapShown !== choice) {
+                      if (projectWrap === undefined) saveWordWrapPref(choice);
+                      else setWorkspaceOverride('editor.wordWrap', choice);
+                    }
                   }}
                 >
                   {WORD_WRAP_LABELS[choice]}
@@ -1032,10 +1070,10 @@ export function EditorStatusReadout({
             data-status-cell=""
             aria-haspopup="menu"
             aria-expanded={menu === 'whitespace'}
-            title={`空白符显示：${RENDER_WHITESPACE_LABELS[displayPrefs.renderWhitespace]}（点击切换）`}
+            title={`空白符显示：${RENDER_WHITESPACE_LABELS[whitespaceShown]}${projectWhitespace === undefined ? `` : `（本项目）`}（点击切换）`}
             onClick={() => setMenu(menu === 'whitespace' ? null : 'whitespace')}
           >
-            {RENDER_WHITESPACE_LABELS[displayPrefs.renderWhitespace]}
+            {RENDER_WHITESPACE_LABELS[whitespaceShown]}
           </button>
           {menu === 'whitespace' ? (
             <span className="sb-eol-menu" role="menu" aria-label="空白符显示">
@@ -1044,12 +1082,13 @@ export function EditorStatusReadout({
                   key={choice}
                   type="button"
                   role="menuitemradio"
-                  aria-checked={displayPrefs.renderWhitespace === choice}
-                  className={`sb-eol-item${displayPrefs.renderWhitespace === choice ? ' on' : ''}`}
+                  aria-checked={whitespaceShown === choice}
+                  className={`sb-eol-item${whitespaceShown === choice ? ' on' : ''}`}
                   onClick={() => {
                     setMenu(null);
-                    if (displayPrefs.renderWhitespace !== choice) {
-                      saveEditorDisplayPrefs({ renderWhitespace: choice });
+                    if (whitespaceShown !== choice) {
+                      if (projectWhitespace === undefined) saveEditorDisplayPrefs({ renderWhitespace: choice });
+                      else setWorkspaceOverride('editor.renderWhitespace', choice);
                     }
                   }}
                 >

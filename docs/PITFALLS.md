@@ -701,3 +701,4 @@
 `$t.Replace("a`nb","c")` 在 CRLF 文件上匹配不到（文件里是 `a\r\nb`），命令 rc=0、看起来
 像改过了。判据：改完立刻 `Select-String` 复核目标行在不在；大段改写一律走 Edit 工具或
 单引号 here-string + 单行锚点，别拼 `\n`。
+359. **纯模型模块被"开机图里的 hook"静态 import 一次，PS-10 就是 +1 文件 / +20 KB 双红；改法是让登记动作走 `await import()` 懒边，而不是抬闸**（2026-12-01 EDW-P7 实拍）：`workspace-overrides.ts`（工作区覆盖模型，17 KB）要一个"活动项目根"登记点，最顺手的落点是 `use-project-session.ts`（开机图成员）——一 import 就 203→**204 文件 / 3,635→3,653 KB**，`ps10-eager-graph` 双双翻闸。改法：把登记包成 `async function syncActiveWorkspaceRoot(root)`，内部 `const { setActiveWorkspaceRoot } = await import('./workspace-overrides')`；开项目 / 关项目本就是 async 流程，`await` 一次拿到的是**同一份模块实例**（动态边与懒 chunk 里的静态引用共享 module record），改后回到 **203 文件 / 3,635 KB**（只 +1,339 B，全是几个入口文件里的注释与调用行）。口径：① 判断"会不会进图"看**引用方在图里**，不看模块自己多小；② 需要"写到同一份模块状态"但调用点在开机图里 ⇒ 一律 `await import()`，别为了少写一个 await 去抬闸；③ 抬闸要有批件（owner 出面授权），能靠懒边解决就别动闸——上一档抬到 3,640 KB 的余量只剩 7 KB，抬一档等于把下次的门也关掉。

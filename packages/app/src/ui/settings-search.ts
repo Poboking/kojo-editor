@@ -18,6 +18,8 @@
  */
 import { overrideCount } from './keybindings';
 import { loadLayoutPref, LAYOUT_PREF_DEFAULT } from './layout-pref';
+// EDW-P7：缩进那一行的「改没改」按项目覆盖表判（它没有全局项）
+import { workspaceOverrideFor } from './workspace-overrides';
 import {
   modifiedEditorDisplayKeys,
   type EditorDisplayPrefs,
@@ -145,6 +147,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'editor.restoreLastSession', section: 'editor', sectionLabel: '编辑器', label: '启动时恢复上次会话', keywords: ['restore session 恢复 上次 现场'], key: 'editor.restoreLastSession', isModified: () => loadRestoreLastSession() !== RESTORE_LAST_SESSION_DEFAULT },
   { id: 'general.settingsTransfer', section: 'general', sectionLabel: '通用', label: '设置导入导出', keywords: ['settings import export 备份 迁移'], key: 'general.settingsTransfer', isModified: () => false },
   // 排版四行（LayoutPrefRows 三行 + FindPrefRow 一行）
+  // 项目覆盖首批六项之一（EDW-P7）：缩进这项没有全局项，它只写项目层，改没改按项目覆盖表判。
+  { id: 'editor.indentation', section: 'editor', sectionLabel: '编辑器', label: '项目缩进', keywords: ['indentation 缩进 tab 空格 2 4 8 项目 工作区'], key: 'editor.indentation', isModified: () => workspaceOverrideFor('editor.indentation') !== undefined },
   { id: 'editor.wordWrap', section: 'editor', sectionLabel: '编辑器', label: '折行', keywords: ['word wrap 换行 滚动'], key: 'editor.wordWrap', isModified: wordWrapChanged },
   { id: 'editor.multiCursor', section: 'editor', sectionLabel: '编辑器', label: '多光标修饰键', keywords: ['multi cursor alt ctrl 多个光标'], key: 'editor.multiCursor', isModified: multiCursorChanged },
   { id: 'editor.columnSelection', section: 'editor', sectionLabel: '编辑器', label: '列选择', keywords: ['column selection 方块'], key: 'editor.columnSelection', isModified: columnSelectionChanged },

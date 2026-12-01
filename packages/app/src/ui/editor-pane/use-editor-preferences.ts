@@ -39,13 +39,13 @@ import {
   subscribeInlineCompletionPref,
   subscribeInlineMinShowDelayPref,
 } from '../inline-completion-pref';
-import { subscribeLayoutPref } from '../layout-pref';
+import { subscribeEffectiveLayoutPref } from '../layout-pref';
 import { subscribeFindSeedPref } from '../find-pref'; // FIND-STATE-PERSIST-B
 import {
   applyUiFontScalePref,
   editorDisplayFontPatch,
   editorDisplayOptionPatch,
-  subscribeEditorDisplayPrefs,
+  subscribeEffectiveDisplayPrefs,
 } from '../editor-display-prefs';
 import { isKojoTextLanguage } from './pane-helpers';
 import { loadCodeLensPref } from '../code-lens-pref';
@@ -132,7 +132,7 @@ export function useEditorPreferences(params: EditorPreferencesParams): Preferenc
       // readOnly / quickSuggestions，所以订阅回调不必复刻切标签那层的 overrides。
       // 「跟随体量档」时按**此刻屏幕上那份文档**的行数取档位值（糖预览在屏上就算投影的
       // 行数，与挂预览那一拍同口径）：从强制关翻回跟随档，大文件当场回到 huge 档的关值。
-      const layoutUnsub = subscribeLayoutPref(() => {
+      const layoutUnsub = subscribeEffectiveLayoutPref(() => {
         const model = ed.getModel();
         ed.updateOptions(layoutPrefPatch(model ? model.getLineCount() : 0));
         // 预览在屏：阅读栏宽（bounded + 88 列）盖在偏好补发之后——用户显式改折行偏好，
@@ -151,7 +151,9 @@ export function useEditorPreferences(params: EditorPreferencesParams): Preferenc
       // 字体族与体量正交但同一条偏好轴，一起发。行数按**此刻屏幕上那份 model** 取（糖预览在屏上
       // 就算投影行数，与挂预览那一拍同口径）：缩略图这一位在 huge 档恒关，偏好翻不回它，
       // 与档位表同一把尺；「跟随」档那两条内容判据（`.kojo` 正文 / 预览投影）也按同一份 model 现算。
-      const displayUnsub = subscribeEditorDisplayPrefs(() => {
+      // 订**生效**偏好（全局 ⊕ 当前项目覆盖）：换项目 / 改覆盖 / 取消覆盖都会走到这里，
+      // 与全局偏好改动同一条补发路径（EDW-P7）。
+      const displayUnsub = subscribeEffectiveDisplayPrefs(() => {
         const model = ed.getModel();
         // 缩略图「跟随」档的上下文按**此刻屏幕上这份 model** 取（与挂/撤预览那两拍同口径）：
         // 糖投影 → preview，真 `.kojo` 文件 → kojoText；两者都不是才按体量档决定画不画。
