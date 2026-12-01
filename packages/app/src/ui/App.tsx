@@ -41,16 +41,24 @@ import {
   upsertRecentFile,
   type RecentFileRecord,
 } from './recent-files';
-// 最近打开的口上作品（P0-6）：欢迎页一键重开的数据面与纯逻辑
+// 最近打开的口上作品（P0-6）：欢迎页一键重开的数据面与纯逻辑；同文件还住着
+// 「最近文件夹」分表（EDW-WS-MODEL 第一格，普通文件夹重启后仍在最近）
 import {
+  folderNameOf,
+  loadRecentFolders,
   loadRecentWorkspaceProjects,
   pickFirstBodyName,
   pickFirstEditableName,
   planRecentWorkspaceOpen,
   removeRecentWorkspaceProject,
+  sameRecentFolders,
+  saveRecentFolders,
   saveRecentWorkspaceProjects,
+  upsertRecentFolder,
   upsertRecentWorkspaceProject,
+  removeRecentFolder,
   workspaceProjectIdForPath,
+  type RecentFolder,
   type RecentWorkspaceProject,
 } from './recent-workspace-projects';
 import { clearRecoveredContents, restoreRootlessRecoveryGroups, setRecoveredContents } from './recovery-store';
@@ -661,6 +669,20 @@ export function App(): ReactElement {
   const recentWorkspacesRef = useRef(recentWorkspaces);
   recentWorkspacesRef.current = recentWorkspaces;
   /**
+   * 最近打开的**普通文件夹**（EDW-WS-MODEL 第一格）：与作品表分表（`recent-folders-v1`），
+   * 让"随手打开的目录"重启后仍在最近。写点只有两处：开文件夹成功那一拍 upsert、行内移除。
+   */
+  const [recentFolders, setRecentFolders] = useState<RecentFolder[]>([]);
+  const recentFoldersRef = useRef(recentFolders);
+  recentFoldersRef.current = recentFolders;
+  /** 最近文件夹落盘（失败静默；列表没变就不写盘。放在这里是因为「开文件夹」回调在它之前） */
+  const persistRecentFolders = useCallback((next: RecentFolder[]) => {
+    if (sameRecentFolders(recentFoldersRef.current, next)) return;
+    recentFoldersRef.current = next;
+    setRecentFolders(next);
+    if (kernel) void saveRecentFolders(kernel.storage.global(), next).catch(() => undefined);
+  }, [kernel]);
+  /**
    * `Ctrl+P` 空查询时置顶的「最近打开」（1020 编辑器体感批）：欢迎页那块用的是同一份
    * MM-7 记录，这里只取路径清单（最新在前）。数组身份跟着 state 走 ⇒ 面板的 memo 不乱重算。
    */
@@ -777,6 +799,8 @@ export function App(): ReactElement {
         loadRecentFiles(k.storage.global()).then(setRecentFiles).catch(() => undefined);
         // 最近打开的口上作品读回（P0-6）：读不到就是空列表，静默
         loadRecentWorkspaceProjects(k.storage.global()).then(setRecentWorkspaces).catch(() => undefined);
+        // 最近打开的普通文件夹读回（EDW-WS-MODEL 第一格）：同上，静默
+        loadRecentFolders(k.storage.global()).then(setRecentFolders).catch(() => undefined);
         // 崩溃探测（退出/崩溃守护批）：journal 非空 + 心跳超龄/缺失 = 上次不正常退出。
         // 探测结果只决定欢迎页横幅与恢复内容注入，**永不自动写游戏目录**
         if (isTauri()) {
@@ -1526,10 +1550,14 @@ export function App(): ReactElement {
     async (dir: string, opts?: Parameters<typeof openProject>[1]): Promise<boolean> => {
       const opened = await openFolderSession({ dir, name: basename(dir) }, { ...opts, keepView: true });
       if (!opened) return false;
+      // 会话立起来那一刻才记（脏确认被取消 ⇒ opened=false ⇒ 不记）：最近文件夹重启后仍在
+      persistRecentFolders(
+        upsertRecentFolder(recentFoldersRef.current, { dir, name: folderNameOf(dir), now: Date.now() }),
+      );
       await openProject(dir, { ...opts, keepView: true, preserveActive: true, detectionFailureIsOptional: true });
       return true;
     },
-    [openFolderSession, openProject],
+    [openFolderSession, openProject, persistRecentFolders],
   );
 
   const chooseAndOpen = useCallback(async () => {
@@ -2035,6 +2063,14 @@ export function App(): ReactElement {
       persistRecentWorkspaces(next);
     },
     [persistRecentWorkspaces],
+  );
+
+  /** 最近文件夹「移除」：同上，只摘记录（磁盘目录一字不动） */
+  const removeRecentFolderEntry = useCallback(
+    (dir: string) => {
+      persistRecentFolders(removeRecentFolder(recentFoldersRef.current, dir));
+    },
+    [persistRecentFolders],
   );
 
   /**
@@ -3133,6 +3169,9 @@ export function App(): ReactElement {
       recentWorkspaces={recentWorkspaces}
       onOpenWorkspaceProject={(rec) => void openRecentWorkspaceProject(rec)}
       onRemoveWorkspaceProject={removeRecentWorkspaceEntry}
+      recentFolders={recentFolders}
+      onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir)}
+      onRemoveRecentFolder={removeRecentFolderEntry}
       statPath={statPath}
       resumeRoot={resumeRoot}
       onResumeSession={resumeSession}

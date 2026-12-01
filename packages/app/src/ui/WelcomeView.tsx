@@ -3,10 +3,12 @@ import type { FileStat, RecentProject } from '@kojo/plugin-api';
 import { WORKSPACE_MANIFEST_FILE, join, pathKey } from '@kojo/plugin-api';
 import type { RecentFileRecord } from './recent-files';
 import {
+  RECENT_FOLDERS_DISPLAY_LIMIT,
   RECENT_WORKSPACE_PROJECTS_DISPLAY_LIMIT,
   workspaceMissingReason,
   workspaceProjectStatKey,
   workspaceRowState,
+  type RecentFolder,
   type RecentWorkspaceProject,
 } from './recent-workspace-projects';
 // 版本号单一真源 = app 包清单（与 `src/bootstrap.ts` 的 `APP_VERSION` 同一条路）：
@@ -34,6 +36,7 @@ export type WelcomeTutorialId = 'kojo' | 'sugar' | 'kojo2' | 'reference';
 /** 无接线时的稳定空表（模块级常量：不给探测 effect 每次渲染造新引用） */
 const NO_RECENT_FILES: readonly RecentFileRecord[] = [];
 const NO_RECENT_WORKSPACES: readonly RecentWorkspaceProject[] = [];
+const NO_RECENT_FOLDERS: readonly RecentFolder[] = [];
 
 /** 教程卡片的静态半边：标题 / 一句说明 / 图标。打开动作由宿主接线成内核意图。 */
 export interface WelcomeTutorialEntry {
@@ -127,6 +130,15 @@ interface Props {
   onOpenWorkspaceProject?: (rec: RecentWorkspaceProject) => void;
   /** 从列表移除（只动记录，不动磁盘上的作品目录） */
   onRemoveWorkspaceProject?: (projectId: string) => void;
+  /**
+   * 最近打开的**普通文件夹**（EDW-WS-MODEL 第一格）：与作品表分表，行内没有
+   * 「作品清单」概念，命中即直接开会话（是否可写仍走授权通道）。
+   * **可选**（additive）：旧渲染方不传 ⇒ 该小区不显示。
+   */
+  recentFolders?: readonly RecentFolder[];
+  onOpenRecentFolder?: (dir: string) => void;
+  /** 从列表移除（只动记录） */
+  onRemoveRecentFolder?: (dir: string) => void;
   /** 失效探测（A4）；resolve undefined = 探测不可用（浏览器壳等），行内不标记 */
   statPath: (path: string) => Promise<FileStat | null | undefined>;
   /** 最近一次打开的项目根（null = 无会话可继续）；退出/崩溃守护批 */
@@ -283,6 +295,9 @@ export function WelcomeView({
   recentWorkspaces,
   onOpenWorkspaceProject,
   onRemoveWorkspaceProject,
+  recentFolders,
+  onOpenRecentFolder,
+  onRemoveRecentFolder,
   statPath,
   resumeRoot,
   onResumeSession,
@@ -299,6 +314,8 @@ export function WelcomeView({
     0,
     RECENT_WORKSPACE_PROJECTS_DISPLAY_LIMIT,
   );
+  // 最近文件夹（EDW-WS-MODEL 第一格）：同一条展示上限纪律，未接线时为空表 ⇒ 小区不渲染
+  const folders = (recentFolders ?? NO_RECENT_FOLDERS).slice(0, RECENT_FOLDERS_DISPLAY_LIMIT);
   const opening = phase === 'opening';
   // 失效标记（A4）：逐条异步 stat，null = 目录不存在 → 行内灰态标记（仍可点、仍可移除）。
   // 结果按 pathKey+lastOpenedAt 缓存，recent 变化只补扫缓存缺失的键——不每帧重扫。
@@ -329,6 +346,34 @@ export function WelcomeView({
     };
     // statCache 在依赖里：补扫完自然转 idle（pending 为空即早退），不会成环
   }, [kernelReady, recent, statPath, statCache]);
+
+  // 失效探测（EDW-WS-MODEL 最近文件夹小区）：同款机制，缓存键 = pathKey(dir)（条目不随时间戳变）
+  const [folderStatCache, setFolderStatCache] = useState<Map<string, FileStat | null>>(new Map());
+  useEffect(() => {
+    if (!kernelReady) return;
+    const pending = folders.filter((r) => !folderStatCache.has(pathKey(r.dir)));
+    if (pending.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      pending.map(async (r): Promise<readonly [string, FileStat | null | undefined]> => {
+        try {
+          return [pathKey(r.dir), await statPath(r.dir)] as const;
+        } catch {
+          return [pathKey(r.dir), undefined] as const; // 探测不可用：不标记，不缓存
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setFolderStatCache((prev) => {
+        const next = new Map(prev);
+        for (const [k, v] of entries) if (v !== undefined) next.set(k, v);
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [kernelReady, folders, statPath, folderStatCache]);
 
   // 失效探测（MM-7 最近文件区）：同款机制、探测 r.path 而不是 r.rootDir——
   // null = 文件不存在 ⇒ 行内灰标「文件不存在」（仍可点，点了让 App 的重试逻辑说话）。
@@ -675,6 +720,54 @@ export function WelcomeView({
                           <button
                             className="welcome-recent-remove"
                             onClick={() => onRemoveWorkspaceProject?.(r.projectId)}
+                            title={`从列表移除：${r.dir}`}
+                            aria-label={`从列表移除：${r.dir}`}
+                          >
+                            移除
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ) : null}
+
+              {/* 最近文件夹（EDW-WS-MODEL 第一格）：普通目录也能一键回到上次的现场。
+                  行内只做「在不在」标记；可写与否仍走写域授权通道，本区不参与授权。 */}
+              {folders.length > 0 ? (
+                <section className="welcome-section welcome-folders" aria-labelledby="welcome-folders-title">
+                  <div className="welcome-section-head">
+                    <h2 className="welcome-section-title" id="welcome-folders-title">
+                      最近打开的文件夹
+                      <span className="welcome-section-count">{folders.length}</span>
+                    </h2>
+                  </div>
+                  <ul className="welcome-recent-list welcome-folder-list">
+                    {folders.map((r) => {
+                      const cached = folderStatCache.get(pathKey(r.dir));
+                      const missing = recentRowState(cached) === 'missing';
+                      return (
+                        <li
+                          key={r.dir}
+                          className={`welcome-recent-row welcome-folder-row${missing ? ' is-missing' : ''}`}
+                        >
+                          <button
+                            className="welcome-recent-open"
+                            onClick={() => onOpenRecentFolder?.(r.dir)}
+                            disabled={missing || !onOpenRecentFolder}
+                            title={missing ? `${r.dir}（所在文件夹已不在）` : `打开文件夹：${r.dir}`}
+                          >
+                            <span className="welcome-project-meta">
+                              <span className="welcome-project-when">{formatLastOpened(r.openedAt, now)}</span>
+                            </span>
+                            <span className="welcome-recent-path">{r.dir}</span>
+                            {missing ? (
+                              <span className="welcome-recent-badge is-missing">所在文件夹已不在</span>
+                            ) : null}
+                          </button>
+                          <button
+                            className="welcome-recent-remove"
+                            onClick={() => onRemoveRecentFolder?.(r.dir)}
                             title={`从列表移除：${r.dir}`}
                             aria-label={`从列表移除：${r.dir}`}
                           >

@@ -1945,10 +1945,38 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     `@函数` 命名空间却被塞进标签腿判。普查读数 7/6 → **0/0**。
     //     **余量归零**：下次动 `scanner.ts` / `label-targets.ts` / `type-check.ts` / `dataflow.ts`
     //     任一进图文件前，必须先出一笔负增长或抬闸需组长批。
+    //   - **EDW P1 第一批（2026-12-01，CLI 转发 / git 只读 / 自动保存切窗口档 / 设置导入导出）**：
+    //     现读数 **202 文件 / 3,602 KB · 3,688,939 B**（−11 B；文件数 202 不变）。
+    //     闸不动（≤202 / ≤3,602 KB）。归因：只有 `app/ui/App.tsx` **−11 B**（新增两个 effect 与
+    //     注释瘦身相互抵消）；`EditorPane.tsx` +786 / `SettingsPanel.tsx` +2,385 /
+    //     `autosave-pref.ts` +1,128 / `settings-search.ts` +880 **均不在开机图**（逐文件 blob 增量
+    //     为 0 才算不进图，文件数不变不能反推——上一条的教训）。新逻辑全部走动态边：
+    //     `ui/cli-open.ts` / `ui/settings-transfer.ts` / `ui/settings-transfer-row.tsx`（lazy）/
+    //     `ui/restore-session-pref.ts` 四枚一枚都不进图。
+    //   - **EDW-WS-MODEL 抬闸（2026-12-01，项目 owner HOMEJIA-MAYBE 亲批）**：
+    //     KB 闸 3,602 → **3,620**（机械余量 18,452 B ＝ 3,707,391 − 3,688,939）。
+    //     **批件口径**：① 批准人＝项目 owner（强于「组长批」），批准理由＝EDW-WS-MODEL 剩余四格
+    //     （普通文件夹进最近 / 附加根逐根授权 / Workspace Trust 前置闸 / 文件树展开位置恢复）
+    //     全都要落进已有开机图文件，余额 0 时无法开工；② **文件数闸 202 一字不动**——新逻辑只许
+    //     写进已在图里的模块（`recent-workspace-projects.ts` / `session-store.ts` / `WelcomeView`
+    //     / `FileTree` / `App`），或挂动态边；新增一枚静态入图模块即红；③ 抬闸不当余额花：
+    //     本批只许花在与四格直接相关的字节上，且收尾时把逐文件增量写回本条（照上两条的归因格式）。
+    //   - **EDW-WS-MODEL 前两格（2026-12-01，最近文件夹 + 文件树展开位置恢复）**：
+    //     现读数 **202 文件 / 3,613 KB · 3,699,999 B**（+11,060 B；闸 ≤202 / ≤3,620 KB，
+    //     余量 **7,392 B**）。逐文件归因（git blob，三项之和 = 总增量，逐字相等）：
+    //       · +4,370 B `app/ui/recent-workspace-projects.ts`（最近文件夹分表：清洗 / upsert /
+    //         摘除 / 逐条等值 / KV 读写的纯逻辑）
+    //       · +4,636 B `app/ui/WelcomeView.tsx`（「最近打开的文件夹」小区：列表 + 失效灰标 +
+    //         探测 effect，行内不参与授权）
+    //       · +2,054 B `app/ui/App.tsx`（读回 / 落盘 / 开文件夹成功即记 / 移除 / 两枚 prop）
+    //     不进图：`app/ui/FileTree.tsx` **+4,284 B**（树是项目态才加载的懒 chunk——判据同前：
+    //     逐文件 blob 增量与总增量之差恰等于它，故未计入图内字节）。
+    //     余项两格（附加根逐根授权 / Workspace Trust 前置闸）要在内核写域与项目加载路径上动，
+    //     预算也从这 7,392 B 里出；不够就再走一次抬闸申请，不许挤占判据。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,602 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤202 文件 / ≤3,620 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_602);
+    expect(totalKb).toBeLessThanOrEqual(3_620);
     expect(files.length).toBeLessThanOrEqual(202);
   });
 
