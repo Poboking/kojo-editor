@@ -191,12 +191,6 @@ export function recentFileStatKey(r: Pick<RecentFileRecord, 'path' | 'openedAt'>
   return `${pathKey(r.path)}\u0000${r.openedAt}`;
 }
 
-/** 乐观移除的纯函数半边：按 pathKey 摘条目，其余逐字保序（与内核 removeRecent 同口径） */
-export function removeRecentOptimistic(list: RecentProject[], rootDir: string): RecentProject[] {
-  const key = pathKey(rootDir);
-  return list.filter((r) => pathKey(r.rootDir) !== key);
-}
-
 /**
  * 取路径末段当卡片标题（盘符 / 共享名这类"整条路径当标题"读不出项目是谁）。
  * 分隔符两种都吃；末段为空（根目录）时原样退回整条路径——不猜、不空着。
