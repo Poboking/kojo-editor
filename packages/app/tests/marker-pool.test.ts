@@ -217,6 +217,24 @@ describe('marker-pool · (path, versionId) 缓存', () => {
     expect(h.runner.stats().hits).toBe(1);
   });
 
+  it('插件异步产物变了（文本版本没变）：显式失效后必须重算，不能吃旧缓存', () => {
+    let n = 0;
+    const light = contributor('light', { make: () => [{ line: 1, severity: 'info', message: `第 ${++n} 次` }] });
+    const h = harness({ contributors: [light] });
+    h.runner.refresh('/a.erb', () => TEXT);
+    expect(h.published[0]!.decorations[0]!.message).toBe('第 1 次');
+
+    // 同一 model、同一文本：默认仍吃缓存（这是 PERF-4 的承诺）
+    h.runner.refresh('/a.erb', () => TEXT);
+    expect(h.published.at(-1)!.decorations[0]!.message).toBe('第 1 次');
+
+    // 插件内存里的装饰真源变了（KW-14：回放 publish 出新台词标注）⇒ 宿主显式失效
+    h.runner.invalidate('/a.erb');
+    h.runner.refresh('/a.erb', () => TEXT);
+    expect(light.calls).toBe(2);
+    expect(h.published.at(-1)!.decorations[0]!.message).toBe('第 2 次');
+  });
+
   it('版本变了 → 不命中缓存（要重算）', async () => {
     const light = contributor('light', { make: () => [{ line: 1, severity: 'info', message: 'x' }] });
     const h = harness({ contributors: [light] });

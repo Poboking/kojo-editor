@@ -39,6 +39,7 @@ import type * as Monaco from '../monaco/entry';
 import type { Kernel } from '@kojo/kernel';
 import { pathKey } from '@kojo/plugin-api';
 import { languageForPath } from '../monaco/languages';
+import { isUntitledPath } from './untitled-document';
 
 /**
  * 按扩展名选语言（**兼容出口**：真源自 LANG-REGISTRY 起住在 `monaco/languages.ts`
@@ -356,6 +357,11 @@ export function createEditorModelPool(deps: PoolDeps): EditorModelPool {
    * 的既有预期零变化。
    */
   const maybeColdOrDispose = (path: string, rec: PoolRecord): void => {
+    // Untitled 没有盘面可恢复：干净件也立即 dispose，绝不进冷档 / 不挂补写盘监听。
+    if (isUntitledPath(path)) {
+      destroyRecord(path, rec);
+      return;
+    }
     const model = rec.entry?.model;
     const clean = model !== undefined
       && rec.baseline !== undefined
@@ -432,6 +438,24 @@ export function createEditorModelPool(deps: PoolDeps): EditorModelPool {
       const rec = recordOf(path);
       rec.kernel = kernel; // PS-12：最近一次 acquire 的 kernel（冷档补写盘用；app 级单例随会话存续）
       bindFileChanges(kernel);
+      // Untitled 默认是空初稿；带恢复快照时以快照建脏模型，仍不读盘、不进冷档。
+      if (isUntitledPath(path)) {
+        if (!rec.entry) {
+          const model = deps.createModel(path, opts?.text ?? '');
+          rec.entry = {
+            model,
+            encoding: opts?.encoding ?? 'utf-8',
+            eol: (opts?.eol ?? 'LF').toUpperCase(),
+            fromRecovery: opts?.text !== undefined,
+          };
+          rec.baseline = opts?.text !== undefined ? 0 : model.getAlternativeVersionId();
+          rec.units = opts?.text?.length ?? 0;
+          storeBase(path, opts?.text ?? '');
+        }
+        rec.refs += 1;
+        checkActiveWarn();
+        return rec.entry;
+      }
       // 恢复件特例优先于一切：只要调用方带了恢复内容且 model 还没建，就以恢复内容建
       // （model 已在池里 = 已在别处打开，恢复注入不再适用——快照语义本就是"重启后第一次"）。
       // **基线钉 0 落在建 model 的这一刻、落在池记录上**：恢复件的"未保存脏"不许依赖调用方

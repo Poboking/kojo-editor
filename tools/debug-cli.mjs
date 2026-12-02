@@ -329,8 +329,9 @@ export function clampOpenTimeout(value) {
  * （现场：CLI 报 `[FAIL] …又回到了欢迎页`，随后 `state().phase` 就是 `project`）。
  * 现在这一路的裁决只认 **state**：
  * - `opening === true`（`.welcome-open[disabled]`＝应用自己说"这一趟还在开"，`canOpen = kernelReady && !opening`）⇒ 不是失败；
- * - `projectOpened === true`（`state().project` 有根）⇒ 不是失败；
- * - 两条都不成立且仍 welcome 超过宽限 ⇒ 才是回流，报错带**屏上原样文案**。
+ * - `sessionOpened === true`（`state().sessionRoot` 有值：游戏项目或普通文件夹）⇒ 不是失败；
+ * - `projectOpened === true`（旧调试面的 `state().project` 有根）⇒ 不是失败；
+ * - 三条都不成立且仍 welcome 超过宽限 ⇒ 才是回流，报错带**屏上原样文案**。
  *
  * 口径：**只在明确有错时**返回 `{reason}`，正常中间态（opening / 弹窗在场 / 树已出）一律 null。
  * 入参（全部可选，缺字段按"没有信号"处理）：
@@ -339,7 +340,7 @@ export function clampOpenTimeout(value) {
  * - `toasts`：点完之后**新出现**的 `.toast`（KW-23 起与 `notices` 分族，别混：`.notice` 是常驻卡片、
  *    `.toast` 是通知中心那一片）—— 同样只按关键词判，不无条件算失败；
  * - `phase` / `hasTree` / `modal`：页面相位 / 文件树是否在场 / 写权限弹窗是否在场；
- * - `opening` / `projectOpened`：上面那两枚 state 裁决位；
+ * - `opening` / `projectOpened` / `sessionOpened`：上面那三枚 state 裁决位；
  * - `revertedMs`：点完「打开项目」至今的毫秒数 —— 超宽限仍停在 welcome 且无树＝回流。
  *
  * 返回的 `{reason, family}`：`family` 说清这句原文是**哪一族**给的（`notice` / `toast` / `welcome`），
@@ -353,6 +354,7 @@ export function classifyOpenFailure(snapshot) {
   if (s.hasTree === true) return null; // 树已出＝这一趟开了，正常
   if (s.modal === true) return null; // 写权限弹窗＝应用接受了目录，正常中间态
   if (s.opening === true) return null; // KW-36 P2：应用自己说"正在打开"＝慢盘的正常中间态
+  if (s.sessionOpened === true) return null; // 普通文件夹也是合法编辑器会话
   if (s.projectOpened === true) return null; // KW-36 P2：state 已有工程根＝这一趟成了
   const norm = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
   const KEYWORDS = ['打开', '失败', '不支持', '不是'];
@@ -1104,15 +1106,14 @@ async function cmdOpenProject(args, dir, flags) {
     process.platform === 'win32' ? String(a).toLowerCase() === String(b).toLowerCase() : String(a) === String(b);
   await withCdp(async (s, cdp) => {
     await waitFor(cdp, 'window.__kojoDebug !== undefined', { timeoutMs: 15000, label: '__kojoDebug 装载' });
-    // 0) 已开着同一个项目 ⇒ 幂等直过
-    //    但**只在真开着的时候**才直过：`state().project.rootDir` 是「上次会话」的持久值，
-    //    欢迎页上它照样有值（那一行就是「继续上次会话 <rootDir>」）。拿它当"已打开"判据，
-    //    页面重载后会打印「项目已开着」而什么都不做 ⇒ 调用方永远等不到文件树（实测死锁）。
+    // 0) 已开着同一个会话 ⇒ 幂等直过
+    //    但**只在真开着的时候**才直过：欢迎页会展示「上次会话」的持久值，
+    //    拿它当"已打开"判据会导致页面重载后打印「项目已开着」而什么都不做。
     const cur = await cdp.evalJs(
-      `(()=>{const s=__kojoDebug.state();if(s.phase==='welcome'||s.phase==='unknown')return null;return (s.project??{}).rootDir??null})()`,
+      `(()=>{const s=__kojoDebug.state();if(s.phase==='welcome'||s.phase==='unknown')return null;return s.sessionRoot??(s.project??{}).rootDir??null})()`,
     );
     if (cur && samePath(path.resolve(String(cur)), abs)) {
-      console.log(`[ok] 项目已开着：${abs}`);
+      console.log(`[ok] 会话已开着：${abs}`);
       return;
     }
     // 1) 目录对话框的自动应答——两条腿同一个 policy 口径（2026-10-26 era-pair 批）：
@@ -1160,9 +1161,8 @@ async function cmdOpenProject(args, dir, flags) {
     // 只有"点完之后新出现的"那条算信号，旧 toast 一律当背景（否则上一次失败会把下一次正常打开判死）。
     let preToastJson = '[]';
     try {
-      // 2) 首启「开发者的碎碎念」纸条会盖住整屏（一次性提示）：在场就按真实路径关掉
-      //    （ghost=关闭并记「看过」，同一浏览器档案不会再弹）。它是懒挂载的（Suspense fallback
-      //    本身就是一层 .modal-mask）——helper 等到落定为止，防「检查后 0.5s 弹上」吃掉后续点击。
+      // 2) 首启纸条（EDW-P0-ONBOARD 起**不再自弹**）：这段只是兜底——若真在场就按真实路径关掉
+      //    （ghost=关闭并记「看过」）。懒挂载竞态的老坑仍在：helper 等到落定为止，防「检查后 0.5s 弹上」吃掉后续点击。
       if (!(await dismissDevNoteMask(cdp))) {
         throw new Error('「开发者的碎碎念」纸条关不掉（ghost 点击未生效）——屏幕被遮罩盖住，如实红');
       }
@@ -1246,6 +1246,7 @@ async function cmdOpenProject(args, dir, flags) {
               errorToasts,
               opening: !!openBtn && openBtn.disabled === true,
               projectOpened: !!(st && st.project),
+              sessionOpened: !!(st && typeof st.sessionRoot === 'string' && st.sessionRoot),
             };
           })()`;
       const readProbe = async () => await cdp.evalJs(probeExpr).catch(() => null);
@@ -1283,7 +1284,7 @@ async function cmdOpenProject(args, dir, flags) {
               modal = 'yes';
               break;
             }
-            if (confirm && (confirm.projectOpened === true || confirm.opening === true)) continue;
+            if (confirm && (confirm.sessionOpened === true || confirm.projectOpened === true || confirm.opening === true)) continue;
             const shot = confirm ?? probe;
             // 文案带**应用的原文**并说清出自哪一族：新 toast 优先；退回欢迎页时即便 toast 文案
             // 与上一次逐字相同（底片去重把它当成旧的那条）也把屏上最后一条 error toast 原文带出来
@@ -1296,7 +1297,7 @@ async function cmdOpenProject(args, dir, flags) {
       }
       if (modal === '') {
         const stuck = lastProbe
-          ? `（最后一拍 state：phase=${lastProbe.phase} · 正在打开=${lastProbe.opening} · 工程根=${lastProbe.projectOpened}）`
+          ? `（最后一拍 state：phase=${lastProbe.phase} · 正在打开=${lastProbe.opening} · 工程根=${lastProbe.projectOpened} · 会话根=${lastProbe.sessionOpened}）`
           : '';
         throw new Error(
           `open-project 第 4 步 ${budgetMs}ms 内既没等到写权限审批弹窗、也没等到文件树，且没有可读的失败信号${stuck}` +
@@ -1308,16 +1309,20 @@ async function cmdOpenProject(args, dir, flags) {
         await cdpClick(cdp, flags.includes('--writable') ? '.modal .primary' : '.modal .ghost');
         console.log(flags.includes('--writable') ? '   写权限：已批准可写' : '   写权限：按只读浏览');
       }
-      // 5) 等项目态落定：文件树在场 + project.rootDir 就位
+      // 5) 等会话态落定：文件树在场 + sessionRoot 就位（游戏项目与普通文件夹同路）
       await waitFor(cdp, `!!document.querySelector('.file-tree')`, { timeoutMs: 90000, label: '文件树' });
-      const st = await waitFor(cdp, `(__kojoDebug.state().project ?? {}).rootDir ?? ''`, { timeoutMs: 90000, label: 'project.rootDir' });
+      const st = await waitFor(
+        cdp,
+        `(()=>{const s=__kojoDebug.state();return s.sessionRoot??(s.project??{}).rootDir??''})()`,
+        { timeoutMs: 90000, label: 'sessionRoot' },
+      );
       const state = await cdp.evalJs('__kojoDebug.state()');
       // 防假绿硬对拍（PITFALLS 230 的病根）：落盘读到的 rootDir 必须逐字（win 忽略大小写）等于请求目录
       if (!samePath(path.resolve(String(st)), abs)) {
         throw new Error(`打开的目录与请求不一致（假绿拦截）：请求 ${abs}，实际 ${st}`);
       }
-      console.log(`[ok] 项目已开：${st}`);
-      console.log(`   adapter=${state.project?.adapterId ?? '?'} · 标签=${state.tabs.count} · 通知=${state.notices.count}`);
+      console.log(`[ok] 会话已开：${st}`);
+      console.log(`   adapter=${state.project?.adapterId ?? '普通文件夹/无游戏上下文'} · 标签=${state.tabs.count} · 通知=${state.notices.count}`);
       for (const n of state.notices.items ?? []) console.log(`   notice: ${n}`);
     } catch (err) {
       failure = err;

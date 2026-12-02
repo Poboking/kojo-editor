@@ -262,6 +262,22 @@ describe('校验与装配', () => {
     expect(Object.keys(r.files)).toEqual(['README.md']);
   });
 
+  it('极简项目可关闭 README 与完整身份校验，仍保留附加文件和起手面', () => {
+    const r = assembleScaffold({
+      identity: { ...identity, workName: '', authorName: '', version: '' },
+      faces: [face],
+      stubExt: '.ERB',
+      readme: () => {
+        throw new Error('关闭 README 时不应求值');
+      },
+      includeReadme: false,
+      validateIdentity: false,
+      stub: () => '',
+      extraFiles: () => ({ 'CSV/A.csv': 'csv' }),
+    });
+    expect(Object.keys(r.files)).toEqual(['CSV/A.csv', 'F1.ERB']);
+  });
+
   it('assertExtra 在通用校验之后跑（适配器补自己的区间）', () => {
     const order: string[] = [];
     expect(() =>

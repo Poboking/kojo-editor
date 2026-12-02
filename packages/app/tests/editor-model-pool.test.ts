@@ -108,6 +108,62 @@ describe('model 池 · 并发与失败', () => {
   });
 });
 
+describe('model 池 · Untitled 生命周期', () => {
+  it('空初稿不读盘且干净；编辑后相对基线变脏；最后关闭立即 dispose（即使可进冷档）', async () => {
+    let version = 1;
+    const model = {
+      getAlternativeVersionId: () => version,
+      getValueLength: () => 0,
+      getValue: () => '',
+      isDisposed: () => false,
+      dispose: vi.fn(),
+      onDidChangeContent: vi.fn(() => ({ dispose: vi.fn() })),
+    } as unknown as import('../src/monaco/entry').editor.ITextModel;
+    const deps: PoolDeps = {
+      readText: vi.fn(async () => { throw new Error('虚拟文档不许读盘'); }),
+      createModel: vi.fn(() => model),
+      modelUnits: () => 0,
+      modelVersion: () => version,
+      writeText: vi.fn(async () => {}),
+    };
+    const pool = createEditorModelPool(deps);
+    const path = '__untitled__/1.erb';
+    const entry = await pool.acquire({} as never, path);
+    expect(deps.readText).not.toHaveBeenCalled();
+    expect(deps.createModel).toHaveBeenCalledWith(path, '');
+    expect(entry.encoding).toBe('utf-8');
+    expect(pool.baseline(path)).toBe(entry.model.getAlternativeVersionId());
+    expect(pool.savedBase(path)).toBe('');
+    version = 2;
+    expect(entry.model.getAlternativeVersionId()).not.toBe(pool.baseline(path));
+    await pool.acquire({} as never, path);
+    expect(pool.release(path)).toBe(1);
+    expect(model.dispose).not.toHaveBeenCalled();
+    expect(pool.release(path)).toBe(0);
+    expect(model.dispose).toHaveBeenCalledTimes(1);
+    expect(pool.stats().coldModels).toBe(0);
+  });
+
+  it('另存为转档复用同一 model（撤销栈续命），新路径不再被当作 Untitled', async () => {
+    const model = {
+      getAlternativeVersionId: () => 1,
+      getValueLength: () => 0,
+      dispose: vi.fn(),
+    } as unknown as import('../src/monaco/entry').editor.ITextModel;
+    const pool = createEditorModelPool({
+      readText: vi.fn(async () => { throw new Error('虚拟文档不许读盘'); }),
+      createModel: () => model,
+    });
+    const virtual = '__untitled__/1.erb';
+    const real = 'C:/作者区/a.erb';
+    const entry = await pool.acquire({} as never, virtual);
+    expect(pool.retargetPath(virtual, real)).toBe(true);
+    expect(pool.liveModel(real)).toBe(entry.model);
+    expect(pool.liveModel(virtual)).toBeUndefined();
+    expect(pool.refCount(real)).toBe(1);
+  });
+});
+
 describe('model 池 · 已保存基线', () => {
   it('基线随文件存续；最后一份引用释放时一并清掉', async () => {
     const h = harness({ 'a.erb': 'x' });

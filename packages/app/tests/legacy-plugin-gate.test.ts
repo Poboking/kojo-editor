@@ -69,6 +69,13 @@ describe('kojo1 插件激活门：显式启用 kojo1 才装那一家', () => {
     expect(BOOTSTRAP).not.toMatch(bare);
   });
 
+  it('kojo2 兼容的新建口上文件子路径不受 kojo1 封存门约束', () => {
+    expect(BOOTSTRAP).toContain("legacyImport(() => import('@kojo/plugin-ui-sugar-editor'))");
+    expect(BOOTSTRAP).toContain("import('@kojo/plugin-ui-sugar-editor/new-file')");
+    expect(BOOTSTRAP).not.toContain("legacyImport(() => import('@kojo/plugin-ui-sugar-editor/new-file'))");
+    expect(BOOTSTRAP).toContain('newKojoFile.createNewKojoFilePlugin()');
+  });
+
   it('门的真源只许动态取：bootstrap 不许静态 import 切流控制器', () => {
     expect(BOOTSTRAP).not.toMatch(/^import\s[^;]*from\s+'\.\/ui\/kojo2-flag'/m);
     expect(BOOTSTRAP).toContain(`await import('./ui/legacy-plugin-gate')`);

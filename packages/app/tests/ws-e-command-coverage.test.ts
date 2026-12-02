@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { COMMAND_PANEL_KEYBINDING_SPECS } from '../src/ui/keybinding-specs-commands';
 import { KEYBINDING_CATEGORY_ORDER, KEYBINDING_SPECS } from '../src/ui/keybinding-specs';
-import { parseKeybinding } from '../src/ui/commands';
+import { buildKeySequenceTree } from '../src/ui/shell-keys';
+import { chordKey, parseKeybinding } from '../src/ui/commands';
 
 /**
  * 批次 E（WS-14 编辑器组 / WS-16 命令面板覆盖面）的**覆盖面闸门**。
@@ -55,14 +56,34 @@ describe('批次 E · 命令都进了键位注册表', () => {
     }
   });
 
-  it('带缺省键的条目都是**可解析的单段和弦**（和弦序列走不了改键，不许混进这批）', () => {
+  it('每条缺省键都是可解析和弦，且多段键能走到真实注册命令', () => {
     const withKeys = BATCH_E_COMMANDS.map((id) => [id, specOf(id)?.keys] as const).filter(
       (pair) => pair[1] !== undefined,
     );
-    expect(withKeys.length).toBeGreaterThanOrEqual(6); // 8 枚组命令 + 聚焦资源管理器
+    expect(withKeys.length).toBeGreaterThanOrEqual(6);
+    const registry = MERGED_SPECS.map((spec) => ({
+      id: spec.id,
+      title: spec.title,
+      category: spec.category,
+      keybinding: spec.keys,
+      run: () => {},
+    }));
+    const tree = buildKeySequenceTree(registry);
     for (const [id, keys] of withKeys) {
-      expect(keys!.includes(' '), `${id} 的缺省键不该是和弦序列`).toBe(false);
-      expect(parseKeybinding(keys!), `${id} 的 ${keys} 解析不出来`).not.toBeNull();
+      const parts = keys!.trim().split(/\s+/);
+      if (parts.length === 1) {
+        const parsed = parseKeybinding(parts[0]!);
+        expect(parsed, `${id} 的 ${keys} 解析不出来`).not.toBeNull();
+        expect(registry.some((cmd) => cmd.id === id && cmd.keybinding === keys), `${id} 未注册单段键`).toBe(true);
+        continue;
+      }
+      let node = tree;
+      for (const part of parts) {
+        const parsed = parseKeybinding(part);
+        expect(parsed, `${id} 的 ${keys} 解析不出来`).not.toBeNull();
+        node = node.children.get(chordKey(parsed!)) ?? { children: new Map() };
+      }
+      expect(node.command?.id, `${id} 的 ${keys} 没有走到真实注册命令`).toBe(id);
     }
   });
 

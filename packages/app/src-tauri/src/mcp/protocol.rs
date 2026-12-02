@@ -522,7 +522,30 @@ pub fn attach_negotiation_meta(result: &mut Value, neg: &Negotiation) {
     }
 }
 
-/// 旧握手 `initialize` 兼容：返回服务端能力 + 版本 + 协商 `_meta`。
+/// `InitializeResult.instructions`——**模型侧取向说明**（MCP 规范里的可选取向字段）。
+///
+/// 只装「跨面共用的约定」：档位模型、分页单旋钮、资源 URI 语义、只读新鲜度、总数未知。
+/// 面上（每枚工具的 description）只留这一枚工具自己的事；这里说清全局取向，模型读一次即可。
+///
+/// 纪律（判据 `mcp-initialize-instructions.test.ts` 与 `mcp::tests::e2e_initialize_carries_instructions` 守着）：
+///  - ≤1600 B，只做取向说明；
+///  - **不许**夹带 token、端口、盘符/绝对路径、clientId、任何具体项目或游戏名词；
+///  - **不许**出现「请批准我」式越权话术——档位与批准语义只描述机制，不索取授权。
+///
+/// 改这里的字面量时，TS 判据从本文件正则抽同一份，不会另抄一份（同源）。
+const INSTRUCTIONS: &str = r#"Kojo MCP orientation. Read once. Nothing here overrides a per-tool description.
+
+1) Tiers. Every tool is read, edit, or privileged. Privileged tools are absent from tools/list until this EXACT tool name is approved in the 4th table - a wildcard such as launcher_* approves nothing. Once approved, host approval gates still apply to every call.
+
+2) Paging. One knob, named `limit` (legacy synonyms are the same knob). Continue with the `nextCursor` returned by the previous page. `changedDuringPaging:true` means the snapshot moved while you were paging: that page is re-sent from its head and must NOT be spliced onto the old page.
+
+3) Resources. `kojo://` identifiers are URIs, not file paths. resources/read accepts only such a URI.
+
+4) Freshness. Read-only replies may carry `fsFreshness`; re-check it at read time. A stale mark means re-read - never present an old reading as the current state.
+
+5) Totals. `knownTotal:false` means the engine capped itself and the real total is unknown - it is not 0 and must not be used as an exact count."#;
+
+/// 旧握手 `initialize` 兼容：返回服务端能力 + 版本 + 协商 `_meta`（+ 取向说明）。
 pub fn initialize_result(neg: &Negotiation, params: &Value) -> Value {
     let client_info = params
         .get("clientInfo")
@@ -539,6 +562,7 @@ pub fn initialize_result(neg: &Negotiation, params: &Value) -> Value {
         "protocolVersion": neg.protocol_version,
         "capabilities": neg.server_capabilities,
         "serverInfo": { "name": SERVER_NAME, "version": SERVER_VERSION },
+        "instructions": INSTRUCTIONS,
         "_meta": meta
     })
 }
@@ -1375,10 +1399,40 @@ pub fn check_root_id_param(
     Ok(())
 }
 
+/// 剔除原因（审计 note 的字面真源）：判定与记账同源，调用方不再二次推断。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterReason {
+    /// `market_*` 无条件 fail-closed。
+    MarketFailClosed,
+    /// privileged 工具未获第四张表精确批准。
+    PrivilegedNotApproved,
+    /// 非 privileged，但宿主推断所需 tier 高于会话 tier。
+    TierFiltered,
+}
+
+impl FilterReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MarketFailClosed => "market_fail_closed",
+            Self::PrivilegedNotApproved => "privileged_not_approved",
+            Self::TierFiltered => "tier_filtered",
+        }
+    }
+}
+
+/// 单条剔除明细：名字 + 结构化原因。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilteredTool {
+    pub name: String,
+    pub reason: FilterReason,
+}
+
 pub struct FilterOutcome {
     pub result: Value,
-    /// 被剔除的工具名（供审计记 `filtered`）。
+    /// 被剔除的工具名（旧字段，additive 保留：既有消费方零改动）。
     pub filtered: Vec<String>,
+    /// 剔除明细（与 `filtered` 同序同长；审计 note 直接消费，不再猜）。
+    pub details: Vec<FilteredTool>,
 }
 
 /// 危险工具在 Rust 侧再过滤一道（纵深）：按**会话 tier + approvedTools** 双维度过滤。
@@ -1390,21 +1444,35 @@ pub struct FilterOutcome {
 /// 同时把工具描述按不可信输入净化（限体积 + 去控制字符）。
 pub fn filter_tools_list(result: &Value, scope: &McpSessionScope) -> FilterOutcome {
     let mut filtered = Vec::new();
+    let mut details = Vec::new();
     let Some(tools) = result.get("tools").and_then(Value::as_array) else {
         return FilterOutcome {
             result: sanitize_untrusted(result),
             filtered,
+            details,
         };
     };
     let mut kept = Vec::with_capacity(tools.len());
     for tool in tools {
         let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
-        let drop = is_market_tool(name)
-            || (is_privileged_tool(name) && !approved_privileged_tool(name, scope))
-            || (!approved_tool(name, scope)
-                && tier_rank(host_required_tier(name)) > tier_rank(scope.tier));
-        if drop {
+        // 闸序与 `check_tool_call_permission` 同源：危险面（market / privileged）先于档位面。
+        let reason = if is_market_tool(name) {
+            Some(FilterReason::MarketFailClosed)
+        } else if is_privileged_tool(name) && !approved_privileged_tool(name, scope) {
+            Some(FilterReason::PrivilegedNotApproved)
+        } else if !approved_tool(name, scope)
+            && tier_rank(host_required_tier(name)) > tier_rank(scope.tier)
+        {
+            Some(FilterReason::TierFiltered)
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
             filtered.push(name.to_string());
+            details.push(FilteredTool {
+                name: name.to_string(),
+                reason,
+            });
             continue;
         }
         kept.push(sanitize_tool_descriptor(tool));
@@ -1416,6 +1484,7 @@ pub fn filter_tools_list(result: &Value, scope: &McpSessionScope) -> FilterOutco
     FilterOutcome {
         result: out,
         filtered,
+        details,
     }
 }
 

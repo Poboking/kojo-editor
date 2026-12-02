@@ -284,63 +284,664 @@ export function isAllErbBlank(text: string): boolean {
   return true;
 }
 
+// @erb-engine-names:begin
+/**
+ * 引擎内建变量名 —— **生成区间，勿手改**；由 `node tools/gen-erb-engine-names.mjs` 重生成。
+ *
+ * 真源：eratw-安卓移植计划 `specs/variables.yaml`
+ *       （反编译 C# `VariableData.cs` / `VariableCode.cs` / `ConstantData.cs` 等，逐条带行号锚）。
+ * 快照：`tools/data/variables.yaml`，sha256 = `f9e75fab0e459afb09ccbbfa736cfc1d25c8669efa2f7bdc1dfc5a0553f2a0fe`。
+ * 名数：161 条（A..Z 展开 26、伪变量族拆 3、GAMEBASE 旧拼拆 2）。
+ *
+ * `dim` / `kind` 是**引擎变量模型**的读数（`dim: 1` = 一维数组、`dim: 0` = 标量；
+ * `kind` = int / str / float / mixed）。
+ *
+ * 缺席（`undefined`）= **该名字的维度没被 spec 钉死，不猜**，消费方必须按「未知」fail-open：
+ * `character_vars` 与 `float_vars` 的子段结构不统一；`pseudo_vars` 段根本没有 `dim` 字段，
+ * 且成员形态不一（`RAND` 收一个上界、`CHARANUM` 是标量）——这两处任何"按段一把梭"的默认值
+ * 都会在真语料上炸（`RAND:n` 在 eraTW 4.981 里有 76,015 处）。
+ *
+ * 用途：补全与悬停给出维度/类型；维度诊断（`FLAG:a:b` 打在 1 维变量上）的真值来源。
+ */
+export interface ErbEngineNameEntry {
+  readonly name: string;
+  readonly section: string;
+  /** 数组维度（0 = 标量；缺席 = spec 未钉死，不猜，按未知处理） */
+  readonly dim?: number;
+  /** 值类型（`int` / `str` / `float` / `mixed`；缺席 = 未知） */
+  readonly kind?: string;
+}
+
+/** 全部引擎内建名（含来源段与维度/类型）；`ERB_ENGINE_RESERVED_IDENTIFIERS` 由此派生。 */
+export const ERB_ENGINE_NAMES: readonly ErbEngineNameEntry[] = [
+  { name: "A", section: "整数数组", dim: 1, kind: "int" },
+  { name: "ABL", section: "角色变量" },
+  { name: "ABLNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "ARG", section: "函数局部", dim: 1, kind: "int" },
+  { name: "ARGF", section: "函数局部", dim: 1, kind: "float" },
+  { name: "ARGS", section: "函数局部", dim: 1, kind: "str" },
+  { name: "ASSI", section: "整数数组", dim: 1, kind: "int" },
+  { name: "ASSIPLAY", section: "整数数组", dim: 1, kind: "int" },
+  { name: "B", section: "整数数组", dim: 1, kind: "int" },
+  { name: "BASE", section: "角色变量" },
+  { name: "BASENAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "BOUGHT", section: "整数数组", dim: 1, kind: "int" },
+  { name: "C", section: "整数数组", dim: 1, kind: "int" },
+  { name: "CALLNAME", section: "角色变量" },
+  { name: "CDFLAG", section: "角色变量" },
+  { name: "CDFLAGNAME1", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "CDFLAGNAME2", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "CDOWN", section: "角色变量" },
+  { name: "CFLAG", section: "角色变量" },
+  { name: "CFLAGNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "CHARANUM", section: "伪变量/常量", kind: "int" },
+  { name: "COUNT", section: "整数数组", dim: 1, kind: "int" },
+  { name: "CSTR", section: "角色变量" },
+  { name: "CSTRNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "CUP", section: "角色变量" },
+  { name: "D", section: "整数数组", dim: 1, kind: "int" },
+  { name: "DA", section: "多维数组", dim: 2, kind: "int" },
+  { name: "DAY", section: "整数数组", dim: 1, kind: "int" },
+  { name: "DAYNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "DB", section: "多维数组", dim: 2, kind: "int" },
+  { name: "DC", section: "多维数组", dim: 2, kind: "int" },
+  { name: "DD", section: "多维数组", dim: 2, kind: "int" },
+  { name: "DE", section: "多维数组", dim: 2, kind: "int" },
+  { name: "DITEMTYPE", section: "多维数组", dim: 2, kind: "int" },
+  { name: "DOWN", section: "整数数组", dim: 1, kind: "int" },
+  { name: "DOWNBASE", section: "角色变量" },
+  { name: "DRAWLINESTR", section: "伪变量/常量", kind: "str" },
+  { name: "E", section: "整数数组", dim: 1, kind: "int" },
+  { name: "EJAC", section: "整数数组", dim: 1, kind: "int" },
+  { name: "EMUERA_VERSION", section: "伪变量/常量", kind: "str" },
+  { name: "EQUIP", section: "角色变量" },
+  { name: "EQUIPNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "EX", section: "角色变量" },
+  { name: "EXNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "EXP", section: "角色变量" },
+  { name: "EXPLV", section: "整数数组", dim: 1, kind: "int" },
+  { name: "EXPNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "F", section: "整数数组", dim: 1, kind: "int" },
+  { name: "FLAG", section: "整数数组", dim: 1, kind: "int" },
+  { name: "FLAGNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "G", section: "整数数组", dim: 1, kind: "int" },
+  { name: "GAMEBASE_ALLOWVERSION", section: "GAMEBASE 常量", dim: 0, kind: "int" },
+  { name: "GAMEBASE_AUTHER", section: "GAMEBASE 常量", dim: 0, kind: "str" },
+  { name: "GAMEBASE_AUTHOR", section: "GAMEBASE 常量", dim: 0, kind: "str" },
+  { name: "GAMEBASE_DEFAULTCHARA", section: "GAMEBASE 常量", dim: 0, kind: "int" },
+  { name: "GAMEBASE_GAMECODE", section: "GAMEBASE 常量", dim: 0, kind: "int" },
+  { name: "GAMEBASE_INFO", section: "GAMEBASE 常量", dim: 0, kind: "str" },
+  { name: "GAMEBASE_NOITEM", section: "GAMEBASE 常量", dim: 0, kind: "int" },
+  { name: "GAMEBASE_TITLE", section: "GAMEBASE 常量", dim: 0, kind: "str" },
+  { name: "GAMEBASE_URL", section: "GAMEBASE 常量", dim: 0, kind: "str" },
+  { name: "GAMEBASE_VERSION", section: "GAMEBASE 常量", dim: 0, kind: "int" },
+  { name: "GAMEBASE_VERSIONNAME", section: "GAMEBASE 常量", dim: 0, kind: "str" },
+  { name: "GAMEBASE_YEAR", section: "GAMEBASE 常量", dim: 0, kind: "str" },
+  { name: "GLOBAL", section: "整数数组", dim: 1, kind: "int" },
+  { name: "GLOBALNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "GLOBALS", section: "字符串数组", dim: 1, kind: "str" },
+  { name: "GLOBALSNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "GOTJUEL", section: "角色变量" },
+  { name: "H", section: "整数数组", dim: 1, kind: "int" },
+  { name: "I", section: "整数数组", dim: 1, kind: "int" },
+  { name: "ISASSI", section: "角色变量" },
+  { name: "ISTIMEOUT", section: "伪变量/常量", kind: "int" },
+  { name: "ITEM", section: "整数数组", dim: 1, kind: "int" },
+  { name: "ITEMNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "ITEMPRICE", section: "整数数组", dim: 1, kind: "int" },
+  { name: "ITEMSALES", section: "整数数组", dim: 1, kind: "int" },
+  { name: "J", section: "整数数组", dim: 1, kind: "int" },
+  { name: "JUEL", section: "角色变量" },
+  { name: "K", section: "整数数组", dim: 1, kind: "int" },
+  { name: "L", section: "整数数组", dim: 1, kind: "int" },
+  { name: "LASTLOAD_NO", section: "伪变量/常量", kind: "int" },
+  { name: "LASTLOAD_TEXT", section: "伪变量/常量", kind: "str" },
+  { name: "LASTLOAD_VERSION", section: "伪变量/常量", kind: "int" },
+  { name: "LINECOUNT", section: "伪变量/常量", kind: "int" },
+  { name: "LOCAL", section: "函数局部", dim: 1, kind: "int" },
+  { name: "LOCALF", section: "函数局部", dim: 1, kind: "float" },
+  { name: "LOCALS", section: "函数局部", dim: 1, kind: "str" },
+  { name: "LOSEBASE", section: "整数数组", dim: 1, kind: "int" },
+  { name: "M", section: "整数数组", dim: 1, kind: "int" },
+  { name: "MARK", section: "角色变量" },
+  { name: "MARKNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "MASTER", section: "整数数组", dim: 1, kind: "int" },
+  { name: "MASTERNAME", section: "角色变量" },
+  { name: "MAXBASE", section: "角色变量" },
+  { name: "MONEY", section: "整数数组", dim: 1, kind: "int" },
+  { name: "MONEYLABEL", section: "伪变量/常量", kind: "str" },
+  { name: "MONEYNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "N", section: "整数数组", dim: 1, kind: "int" },
+  { name: "NAME", section: "角色变量" },
+  { name: "NEXTCOM", section: "整数数组", dim: 1, kind: "int" },
+  { name: "NICKNAME", section: "角色变量" },
+  { name: "NO", section: "角色变量" },
+  { name: "NOITEM", section: "整数数组", dim: 1, kind: "int" },
+  { name: "NOWEX", section: "角色变量" },
+  { name: "O", section: "整数数组", dim: 1, kind: "int" },
+  { name: "P", section: "整数数组", dim: 1, kind: "int" },
+  { name: "PALAM", section: "角色变量" },
+  { name: "PALAMLV", section: "整数数组", dim: 1, kind: "int" },
+  { name: "PALAMNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "PBAND", section: "整数数组", dim: 1, kind: "int" },
+  { name: "PLAYER", section: "整数数组", dim: 1, kind: "int" },
+  { name: "PREVCOM", section: "整数数组", dim: 1, kind: "int" },
+  { name: "Q", section: "整数数组", dim: 1, kind: "int" },
+  { name: "R", section: "整数数组", dim: 1, kind: "int" },
+  { name: "RAND", section: "伪变量/常量", kind: "int" },
+  { name: "RANDDATA", section: "整数数组", dim: 1, kind: "int" },
+  { name: "RELATION", section: "角色变量" },
+  { name: "RESULT", section: "整数数组", dim: 1, kind: "int" },
+  { name: "RESULTF", section: "浮点变量", dim: 0, kind: "float" },
+  { name: "RESULTS", section: "字符串数组", dim: 1, kind: "str" },
+  { name: "S", section: "整数数组", dim: 1, kind: "int" },
+  { name: "SAVEDATA_TEXT", section: "字符串数组", dim: 0, kind: "str" },
+  { name: "SAVESTR", section: "字符串数组", dim: 1, kind: "str" },
+  { name: "SAVESTRNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "SELECTCOM", section: "整数数组", dim: 1, kind: "int" },
+  { name: "SOURCE", section: "角色变量" },
+  { name: "SOURCENAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "STAIN", section: "角色变量" },
+  { name: "STAINNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "STR", section: "字符串数组", dim: 1, kind: "str" },
+  { name: "STRNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "T", section: "整数数组", dim: 1, kind: "int" },
+  { name: "TA", section: "多维数组", dim: 3, kind: "int" },
+  { name: "TALENT", section: "角色变量" },
+  { name: "TALENTNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "TARGET", section: "整数数组", dim: 1, kind: "int" },
+  { name: "TB", section: "多维数组", dim: 3, kind: "int" },
+  { name: "TCVAR", section: "角色变量" },
+  { name: "TCVARNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "TEQUIP", section: "角色变量" },
+  { name: "TEQUIPNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "TFLAG", section: "整数数组", dim: 1, kind: "int" },
+  { name: "TFLAGNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "TIME", section: "整数数组", dim: 1, kind: "int" },
+  { name: "TIMENAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "TRAINNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "TSTR", section: "字符串数组", dim: 1, kind: "str" },
+  { name: "TSTRNAME", section: "CSV 常量名字表", dim: 1, kind: "str" },
+  { name: "U", section: "整数数组", dim: 1, kind: "int" },
+  { name: "UP", section: "整数数组", dim: 1, kind: "int" },
+  { name: "V", section: "整数数组", dim: 1, kind: "int" },
+  { name: "W", section: "整数数组", dim: 1, kind: "int" },
+  { name: "WINDOW_TITLE", section: "伪变量/常量", kind: "str" },
+  { name: "X", section: "整数数组", dim: 1, kind: "int" },
+  { name: "Y", section: "整数数组", dim: 1, kind: "int" },
+  { name: "Z", section: "整数数组", dim: 1, kind: "int" },
+  { name: "__FILE__", section: "伪变量/常量", kind: "mixed" },
+  { name: "__FUNCTION__", section: "伪变量/常量", kind: "mixed" },
+  { name: "__INT_MAX__", section: "伪变量/常量", kind: "int" },
+  { name: "__INT_MIN__", section: "伪变量/常量", kind: "int" },
+  { name: "__LINE__", section: "伪变量/常量", kind: "mixed" },
+];
+
+export const ERB_ENGINE_NAME_LIST: readonly string[] = ERB_ENGINE_NAMES.map((e) => e.name);
+// @erb-engine-names:end
+
+// @erb-event-labels:begin
+/**
+ * 引擎事件标签名 —— **生成区间，勿手改**；由 `node tools/gen-erb-event-labels.mjs` 重生成。
+ *
+ * 真源：4.981 `IdentifierDictionary.cs::IsEventLabelName` 的 switch 全体 case
+ * （快照 `tools/data/IdentifierDictionary.4.981.cs`，EOL 归一化 sha256 `ab05d95d…`）。
+ * 引擎对这批标签**允许多处定义且全部执行**（#ONLY → #PRI → 普通 → #LATER 四桶），
+ * 非事件函数才是后装载者生效（`SortLabel` 直接赋值；`SortLabels` 是死代码）。
+ * 故 `erb.duplicate-function` 按本集合豁免事件族，逐条提示只会制造假问题。
+ */
+export const ERB_EVENT_LABEL_NAMES: readonly string[] = [
+  "BEFORE_ERROR",
+  "BEFORE_THROW",
+  "EVENTBUY",
+  "EVENTCOM",
+  "EVENTCOMEND",
+  "EVENTEND",
+  "EVENTFIRST",
+  "EVENTLOAD",
+  "EVENTSHOP",
+  "EVENTTRAIN",
+  "EVENTTURNEND",
+];
+
+const ERB_EVENT_LABEL_NAME_SET: ReadonlySet<string> = new Set(ERB_EVENT_LABEL_NAMES);
+
+/** 大小写不敏感（eraTW `emuera.config` 首行 `IGNORE CASE:YES`）。 */
+export function isErbEventLabelName(name: string): boolean {
+  return ERB_EVENT_LABEL_NAME_SET.has(name.trim().toUpperCase());
+}
+// @erb-event-labels:end
+
+// @erb-instruction-specs:begin
+/**
+ * ERB 语句 ISA 规约 —— **生成区间，勿手改**；由 `node tools/gen-erb-instruction-specs.mjs` 重生成。
+ *
+ * 真源：eratw `specs/isa.yaml`（快照 `tools/data/isa.yaml`，EOL 归一化 sha256
+ * `71817091…`），逐条锚 1.824 `FunctionIdentifier.cs` / `Process.cs`：
+ * 全量 177 指令 / 69 种 arg_form / 266 个注册别名 / 64 条带 errors。
+ *
+ * **本区间只带悬停可达的那 72 条**（条目名或别名命中 `ERB_STATEMENT_DIRECTIVES`）。
+ * 全量留在快照里供审计；plugin-api 在 PS-10 开机图内，整表 65 KB 会撞 ≤3,430 KB 闸。
+ * 生成时按可达面取子集，判据双向对拍：可达面不漏、不可达面不收。
+ *
+ * `argForm` / `semantics` / `errors` 是**引擎原话**（中文 prose，带行锚），
+ * 消费方只做“有则追加”的展示，不拿它猜实参个数——形态到可判定判据的转换必须有 C# 锚。
+ */
+export interface ErbInstructionSpec {
+  readonly name: string;
+  readonly kind: string;
+  readonly argForm: string;
+  readonly semantics: string;
+  readonly errors: string;
+  readonly source: string;
+  readonly aliases: readonly string[];
+  readonly confidence: string;
+}
+
+export const ERB_INSTRUCTION_SPECS: readonly ErbInstructionSpec[] = [
+  { name: "PRINT", kind: "display", argForm: "varies by alias: STR_NULLABLE / STR_EXPRESSION / FORM_STR_NULLABLE / SP_PRINTV",
+    semantics: "PRINT 家族统一实现:按语句名后缀决定行为——V=逐项输出表达式,S=输出字符串表达式,FORM=展开文本中 {表达式},FORMS=先求值为字符串再对该字符串二次按 FORM 展开,K=字符串类型转换,D=使用调试配色,SINGLE=单行独立显示,C/LC=右/左对齐定宽输出(宽度取 Config.PrintCLength,非操作数),L=末尾换行,W=末尾换行并等待按键,N=语句名不换行但实现同时置 PRINT_WAITINPUT,故实际仍换行并等待按键(见 source 注释块勘误)。SkipPrint 期间整条跳过。", errors: "语句名解析失败时抛 ExeEE(构造期)。",
+    source: "FunctionIdentifier.cs:73-229", aliases: ["PRINT", "PRINTL", "PRINTW", "PRINTV", "PRINTVL", "PRINTVW", "PRINTS", "PRINTSL", "PRINTSW", "PRINTFORM", "PRINTFORML", "PRINTFORMW", "PRINTFORMS", "PRINTFORMSL", "PRINTFORMSW", "PRINTK", "PRINTKL", "PRINTKW", "PRINTVK", "PRINTVKL", ""], confidence: "high" },
+  { name: "PRINT_RECT", kind: "display", argForm: "SpPrintShapeArgument (SP_PRINT_RECT)",
+    semantics: "在控制台打印矩形色块,参数为尺寸/位置序列(px 或百分比)。", errors: "参数无效时抛 CodeEE。",
+    source: "FunctionIdentifier.cs:444-473", aliases: ["PRINT_RECT"], confidence: "high" },
+  { name: "CUSTOMDRAWLINE", kind: "display", argForm: "CreateArgument: 1 raw primitive (mandatory) → ExpressionArgument const string",
+    semantics: "用参数字符串重复填充一行作为分隔线输出,随后换行。实现类覆写 CreateArgument 自行取参,不走 FunctionArgType 注册表;参数缺失抛 CodeEE（FunctionIdentifier.cs:510-527）。", errors: "参数缺失抛 CodeEE。",
+    source: "FunctionIdentifier.cs:506-538", aliases: ["CUSTOMDRAWLINE"], confidence: "high" },
+  { name: "DEBUGPRINT", kind: "debug", argForm: "ExpressionArgument (STR_NULLABLE / FORM_STR_NULLABLE)",
+    semantics: "把字符串输出到调试窗口(不进入主文字流);L 变体输出后换行,FORM 变体展开表达式。", errors: "",
+    source: "FunctionIdentifier.cs:540-568", aliases: ["DEBUGPRINT", "DEBUGPRINTL", "DEBUGPRINTFORM", "DEBUGPRINTFORML"], confidence: "high" },
+  { name: "SETBIT", kind: "variable", argForm: "BitArgument (BIT_ARG)",
+    semantics: "对目标整型变量的指定位做位运算:SETBIT 置 1、CLEARBIT 清 0、INVERTBIT 取反;可一次指定多个位。", errors: "位号越界(0-63 之外)抛 CodeEE。",
+    source: "FunctionIdentifier.cs:731-760", aliases: ["SETBIT", "CLEARBIT", "INVERTBIT"], confidence: "high" },
+  { name: "VARSET", kind: "variable", argForm: "SpVarSetArgument (SP_VAR_SET)",
+    semantics: "把数组变量的指定下标范围(缺省为全数组)内所有元素统一赋为给定值;START/END 给反时自动交换。", errors: "",
+    source: "FunctionIdentifier.cs:1625-1669", aliases: ["VARSET"], confidence: "high" },
+  { name: "CVARSET", kind: "variable", argForm: "SpCVarSetArgument (SP_CVAR_SET)",
+    semantics: "对全部角色(或指定角色号范围)的角色变量统一赋值;字符串键必须已在常量表中定义。", errors: "范围越界、目标不是角色变量、字符串键未定义时抛 CodeEE。",
+    source: "FunctionIdentifier.cs:1671-1732", aliases: ["CVARSET"], confidence: "high" },
+  { name: "SPLIT", kind: "variable", argForm: "SpSplitArgument (SP_SPLIT)",
+    semantics: "用分隔符把字符串拆分为子串:段数写入计数变量,结果写入字符串数组变量(超出数组容量时截断)。", errors: "",
+    source: "Process.cs:1561-1576", aliases: ["SPLIT"], confidence: "high" },
+  { name: "ARRAYSHIFT", kind: "variable", argForm: "SpArrayShiftArgument (SP_SHIFT_ARRAY)",
+    semantics: "把一维数组从指定下标起整体移位腾出空间,用指定值填充(可限制参与填充的区域范围)。第二参数为移位量,第三参数为起始下标,第四、五参数为填充范围。", errors: "目标不是一维数组抛 CodeEE;移位量不能为 0;填充相关参数为负抛 CodeEE。",
+    source: "Process.cs:1614-1660", aliases: ["ARRAYSHIFT"], confidence: "high" },
+  { name: "ARRAYREMOVE", kind: "variable", argForm: "SpArrayControlArgument (SP_CONTROL_ARRAY)",
+    semantics: "从一维数组的指定下标开始删除指定个数的元素,其余元素前移补齐。", errors: "目标不是一维数组抛 CodeEE;起始下标为负抛 CodeEE。",
+    source: "Process.cs:1661-1677", aliases: ["ARRAYREMOVE"], confidence: "high" },
+  { name: "ARRAYSORT", kind: "variable", argForm: "SpArraySortArgument (SP_SORTARRAY)",
+    semantics: "对一维数组的指定范围按升/降序排序;第二参数为排序方向,第三、四参数为范围。", errors: "目标不是一维数组抛 CodeEE;下标为负抛 CodeEE。",
+    source: "Process.cs:1678-1710", aliases: ["ARRAYSORT"], confidence: "high" },
+  { name: "ARRAYCOPY", kind: "variable", argForm: "SpCopyArrayArgument (SP_COPY_ARRAY)",
+    semantics: "把第一个数组的内容复制到第二个数组(数组以变量名指定)。勘误 2026-10-18：原文写反，源码 VariableEvaluator.cs:947-960 CopyArray(var1, var2) 执行 array2[i]=array[i]（第一→第二），Process.cs:1770 CopyArray(array3[0], array3[1]) 传参顺序即书写顺序。", errors: "参数不是变量名、不是数组、是角色变量或常量、维度不一致、类型不一致时抛 CodeEE。",
+    source: "Process.cs:1711-1772", aliases: ["ARRAYCOPY"], confidence: "high" },
+  { name: "SWAP", kind: "variable", argForm: "SpSwapVarArgument (SP_SWAPVAR)",
+    semantics: "交换两个变量的值(整型或字符串)。", errors: "两变量类型不同抛 CodeEE。",
+    source: "Process.cs:1371-1395", aliases: ["SWAP"], confidence: "high" },
+  { name: "TIMES", kind: "variable", argForm: "SpTimesArgument (SP_TIMES)",
+    semantics: "把目标整型变量乘以语句中书写的小数系数后写回(截断取整);配置允许时用非严格浮点算法。", errors: "",
+    source: "FunctionIdentifier.cs:1314-1342", aliases: ["TIMES"], confidence: "high" },
+  { name: "ADDCHARA", kind: "variable", argForm: "ExpressionArrayArgument (INT_ANY)",
+    semantics: "按 CSV 角色号把角色加入角色列表;ADDSPCHARA 加入 SP 角色(SP 未启用时抛错);DELCHARA 删除参数指定的角色。", errors: "SP 角色未在配置启用时抛 CodeEE。",
+    source: "FunctionIdentifier.cs:1344-1397", aliases: ["ADDCHARA", "ADDSPCHARA", "DELCHARA"], confidence: "high" },
+  { name: "SWAPCHARA", kind: "variable", argForm: "SpSwapCharaArgument (SP_SWAP)",
+    semantics: "交换角色列表中两个角色的位置。", errors: "",
+    source: "FunctionIdentifier.cs:1413-1428", aliases: ["SWAPCHARA"], confidence: "high" },
+  { name: "PICKUPCHARA", kind: "variable", argForm: "ExpressionArrayArgument (INT_ANY)",
+    semantics: "重排角色列表,只保留参数指定的角色(顺序按参数)。", errors: "角色号越界抛 CodeEE(MASTER/ASSI/TARGET 变量除外)。",
+    source: "Process.cs:1267-1283", aliases: ["PICKUPCHARA"], confidence: "high" },
+  { name: "RESET_STAIN", kind: "variable", argForm: "ExpressionArgument (INT_EXPRESSION)",
+    semantics: "把指定角色的污渍(stain)数据重置为默认值。", errors: "",
+    source: "Process.cs:1557-1560", aliases: ["RESET_STAIN"], confidence: "high" },
+  { name: "RESETCOLOR", kind: "display", argForm: "ExpressionArgument (VOID)",
+    semantics: "把前景色恢复为配置默认色。", errors: "",
+    source: "FunctionIdentifier.cs:1491-1503", aliases: ["RESETCOLOR"], confidence: "high" },
+  { name: "RESETBGCOLOR", kind: "display", argForm: "ExpressionArgument (VOID)",
+    semantics: "把背景色恢复为配置默认色。", errors: "",
+    source: "FunctionIdentifier.cs:1505-1517", aliases: ["RESETBGCOLOR"], confidence: "high" },
+  { name: "SETCOLOR", kind: "display", argForm: "SpColorArgument (SP_COLOR)",
+    semantics: "设置前景色,参数为 0xRRGGBB 整数或 R,G,B 三分量。", errors: "分量超出 0-255 抛 CodeEE。",
+    source: "Process.cs:1409-1439", aliases: ["SETCOLOR"], confidence: "high" },
+  { name: "SETCOLORBYNAME", kind: "display", argForm: "STR (常量字符串)",
+    semantics: "按颜色名称(如 RED)设置前景色。", errors: "颜色名无效或为 transparent 抛 CodeEE。",
+    source: "Process.cs:1440-1454", aliases: ["SETCOLORBYNAME"], confidence: "high" },
+  { name: "SETBGCOLOR", kind: "display", argForm: "SpColorArgument (SP_COLOR)",
+    semantics: "设置背景色,参数为 0xRRGGBB 整数或 R,G,B 三分量。", errors: "分量超出 0-255 抛 CodeEE。",
+    source: "Process.cs:1455-1492", aliases: ["SETBGCOLOR"], confidence: "high" },
+  { name: "FONTBOLD", kind: "display", argForm: "ExpressionArgument (VOID)",
+    semantics: "把文字样式追加为粗体。", errors: "",
+    source: "FunctionIdentifier.cs:1574-1589", aliases: ["FONTBOLD"], confidence: "high" },
+  { name: "FONTITALIC", kind: "display", argForm: "ExpressionArgument (VOID)",
+    semantics: "把文字样式追加为斜体。", errors: "",
+    source: "FunctionIdentifier.cs:1591-1606", aliases: ["FONTITALIC"], confidence: "high" },
+  { name: "FONTREGULAR", kind: "display", argForm: "ExpressionArgument (VOID)",
+    semantics: "把文字样式重置为常规。", errors: "",
+    source: "FunctionIdentifier.cs:1608-1623", aliases: ["FONTREGULAR"], confidence: "high" },
+  { name: "FONTSTYLE", kind: "display", argForm: "ExpressionArgument (INT_EXPRESSION_NULLABLE)",
+    semantics: "按位掩码设置字体样式:1=粗体,2=斜体,4=删除线,8=下划线。", errors: "",
+    source: "Process.cs:1508-1530", aliases: ["FONTSTYLE"], confidence: "high" },
+  { name: "SETFONT", kind: "display", argForm: "STR_EXPRESSION_NULLABLE",
+    semantics: "按名称设置后续输出使用的字体;空参数恢复默认字体。段宽随字体变,每段按其字体实测像素宽定位(非静态格表)。", errors: "",
+    source: "Process.cs:1531-1534", aliases: ["SETFONT"], confidence: "high" },
+  { name: "ALIGNMENT", kind: "display", argForm: "STR (常量字符串)",
+    semantics: "设置当前行对齐方式,参数为 LEFT/CENTER/RIGHT。", errors: "参数非法抛 CodeEE。",
+    source: "Process.cs:1535-1552", aliases: ["ALIGNMENT"], confidence: "high" },
+  { name: "REUSELASTLINE", kind: "display", argForm: "ExpressionArgument (FORM_STR_NULLABLE)",
+    semantics: "把最后一行显示内容替换为参数字符串(临时行)。", errors: "",
+    source: "FunctionIdentifier.cs:668-681", aliases: ["REUSELASTLINE"], confidence: "high" },
+  { name: "CLEARLINE", kind: "display", argForm: "ExpressionArgument (INT_EXPRESSION)",
+    semantics: "从当前行向上删除指定数量的显示行并刷新。", errors: "",
+    source: "FunctionIdentifier.cs:683-697", aliases: ["CLEARLINE"], confidence: "high" },
+  { name: "BAR", kind: "display", argForm: "SpBarArgument (SP_BAR)",
+    semantics: "按 (当前值, 最大值, 长度) 生成进度条字符串输出;BARL 变体输出后换行。", errors: "",
+    source: "FunctionIdentifier.cs:1289-1312", aliases: ["BAR", "BARL"], confidence: "high" },
+  { name: "PRINTBUTTON", kind: "display", argForm: "SpButtonArgument (SP_BUTTON)",
+    semantics: "输出一个可点击按钮:显示文本与按钮值(整型或字符串);文本中的换行被移除。", errors: "",
+    source: "Process.cs:1107-1124", aliases: ["PRINTBUTTON"], confidence: "high" },
+  { name: "PRINTBUTTONC", kind: "display", argForm: "SpButtonArgument (SP_BUTTON)",
+    semantics: "以定宽对齐方式输出按钮;PRINTBUTTONC 右对齐,PRINTBUTTONLC 左对齐。", errors: "",
+    source: "Process.cs:1125-1144", aliases: ["PRINTBUTTONC", "PRINTBUTTONLC"], confidence: "high" },
+  { name: "PRINTPLAIN", kind: "display", argForm: "ExpressionArgument (STR_NULLABLE / FORM_STR_NULLABLE)",
+    semantics: "以无样式纯文本形式输出字符串(不套用用户配色);PRINTPLAINFORM 变体展开表达式。", errors: "",
+    source: "Process.cs:1145-1154", aliases: ["PRINTPLAIN", "PRINTPLAINFORM"], confidence: "high" },
+  { name: "DRAWLINE", kind: "display", argForm: "ExpressionArgument (VOID)",
+    semantics: "输出一行默认样式分隔线并换行。", errors: "",
+    source: "Process.cs:1155-1161", aliases: ["DRAWLINE"], confidence: "high" },
+  { name: "DRAWLINEFORM", kind: "display", argForm: "ExpressionArgument (FORM_STR)",
+    semantics: "用参数字符串(可含表达式)重复填充一行作为分隔线输出并换行。", errors: "",
+    source: "Process.cs:1162-1170", aliases: ["DRAWLINEFORM"], confidence: "high" },
+  { name: "TOOLTIP_SETDELAY", kind: "display", argForm: "ExpressionArgument (INT_EXPRESSION)",
+    semantics: "设置工具提示弹出延迟(毫秒)。", errors: "负值抛 CodeEE。",
+    source: "FunctionIdentifier.cs:2023-2041", aliases: ["TOOLTIP_SETDELAY"], confidence: "high" },
+  { name: "WAIT", kind: "input", argForm: "ExpressionArgument (VOID)",
+    semantics: "等待用户按键;FORCEWAIT 变体禁止用消息跳过来中断等待。", errors: "",
+    source: "FunctionIdentifier.cs:762-784", aliases: ["WAIT", "FORCEWAIT"], confidence: "high" },
+  { name: "WAITANYKEY", kind: "input", argForm: "ExpressionArgument (VOID)",
+    semantics: "等待任意按键(不限回车)。", errors: "",
+    source: "FunctionIdentifier.cs:786-798", aliases: ["WAITANYKEY"], confidence: "high" },
+  { name: "TWAIT", kind: "input", argForm: "SpSwapCharaArgument (SP_SWAP)",
+    semantics: "先执行一次普通按键等待,再进行限时输入:参数 1 为时限毫秒数,参数 2 非 0 时为定时等待(无需回车)。", errors: "",
+    source: "FunctionIdentifier.cs:800-825", aliases: ["TWAIT"], confidence: "high" },
+  { name: "INPUT", kind: "input", argForm: "SpInputsArgument (SP_INPUT)",
+    semantics: "请求用户输入整数存入 RESULT;可带默认值与是否接受鼠标输入标志;消息跳过激活时直接采用默认值。", errors: "",
+    source: "FunctionIdentifier.cs:827-869", aliases: ["INPUT"], confidence: "high" },
+  { name: "INPUTS", kind: "input", argForm: "SpInputsArgument (SP_INPUTS)",
+    semantics: "请求用户输入字符串存入 RESULTS;可带默认值与鼠标输入标志;消息跳过激活时直接采用默认值。", errors: "",
+    source: "FunctionIdentifier.cs:871-913", aliases: ["INPUTS"], confidence: "high" },
+  { name: "ONEINPUT", kind: "input", argForm: "SpInputsArgument (SP_INPUT)",
+    semantics: "请求单键整数输入(一个按键即完成);可带默认值;消息跳过激活时直接采用默认值。", errors: "",
+    source: "FunctionIdentifier.cs:915-957", aliases: ["ONEINPUT"], confidence: "high" },
+  { name: "TINPUT", kind: "input", argForm: "SpTInputsArgument (SP_TINPUT)",
+    semantics: "限时整数输入:参数为时限毫秒、默认值、是否接受鼠标、是否显示剩余时间、超时提示语(缺省用配置);超时取默认值;TONEINPUT 为单键变体。", errors: "",
+    source: "FunctionIdentifier.cs:1003-1050", aliases: ["TINPUT", "TONEINPUT"], confidence: "high" },
+  { name: "TINPUTS", kind: "input", argForm: "SpTInputsArgument (SP_TINPUTS)",
+    semantics: "限时字符串输入,行为同 TINPUT;TONEINPUTS 为单键变体。", errors: "",
+    source: "FunctionIdentifier.cs:1052-1099", aliases: ["TINPUTS", "TONEINPUTS"], confidence: "high" },
+  { name: "BINPUT", kind: "input", argForm: "SpInputsArgument (SP_INPUT)",
+    semantics: "等待用户点击画面上已有的整数值按钮,结果存入 RESULT;若无可点击按钮则直接采用默认值;无按钮且无默认值时抛错。执行前先换行并强制刷新显示。", errors: "无可用按钮且未提供默认值抛 CodeEE。",
+    source: "FunctionIdentifier.cs:2113-2215", aliases: ["BINPUT"], confidence: "high" },
+  { name: "AWAIT", kind: "display", argForm: "ExpressionArgument (EXPRESSION_NULLABLE)",
+    semantics: "暂停指定毫秒数后继续;无参数时无限等待。", errors: "参数为负或超过 10000 抛 CodeEE。",
+    source: "FunctionIdentifier.cs:2581-2606", aliases: ["AWAIT"], confidence: "high" },
+  { name: "CALL", kind: "flow", argForm: "SpCallArgment (SP_CALL / SP_CALLFORM)",
+    semantics: "调用用户定义函数并把实参绑定到其 ARG 变量;JUMP 变体不保留返回点(单向跳转);FORM 变体函数名为表达式;TRY 变体在函数不存在时**跳过本行**(继续执行紧随的下一条语句);TRYC 变体在函数不存在时改跳对应的 CATCH 块。不写 RESULT/RESULTS。注:本反编译版本(1.824)未实现\"被调函数体运行期出错转入 CATCH\"——IS_TRYC 无任何运行期读取者,见上方形态清单注释块。", errors: "运行期函数不存在且非 TRY/TRYC 变体抛 CodeEE(NotDefinedFunc, FunctionIdentifier.cs:3579-3581);装载期常量名查不到且非 try 时置 FunctionoNotFoundName 交 ErbLoader.cs:1615-1625 转成 isError 解析错(:3532-3536);实参转换失败运行期抛 CodeEE(:3592-3596)、装载期 Warn(:3550-3555);目标是事件名(:CalledFunction.cs:100-103)或 #FUNCTION 方法名(:106-109)一律抛 CodeEE 且不受 try 影响。",
+    source: "FunctionIdentifier.cs:3489-3600", aliases: ["JUMP", "CALL", "TRYJUMP", "TRYCALL", "JUMPFORM", "CALLFORM", "TRYJUMPFORM", "TRYCALLFORM", "TRYCJUMP", "TRYCCALL", "TRYCJUMPFORM", "TRYCCALLFORM"], confidence: "high" },
+  { name: "CALLF", kind: "call", argForm: "SpCallFArgment (SP_CALLF / SP_CALLFORMF)",
+    semantics: "调用用户 #FUNCTION 方法并对结果求值,但不跳转、结果不写入 RESULT(仅供副作用/校验);CALLFORMF 变体函数名为表达式。", errors: "函数未定义抛 CodeEE;解析期未找到函数报解析错误。",
+    source: "FunctionIdentifier.cs:1101-1167", aliases: ["CALLF", "CALLFORMF"], confidence: "high" },
+  { name: "TRYCALLF", kind: "call", argForm: "SpCallFArgment (SP_CALLF / SP_CALLFORMF)",
+    semantics: "同 CALLF,但函数不存在时静默跳过**本行**(顺序执行下一条),不报错。装载期 :1264-1267 catch-all 直接 return(不产生 warn),运行期 :1285 用 ?.GetValue 做空操作。flag 与 CALLF 相同(38,不含 IS_TRY),try 性只在实现类上。", errors: "",
+    source: "FunctionIdentifier.cs:1237-1287", aliases: ["TRYCALLF", "TRYCALLFORMF"], confidence: "high" },
+  { name: "GOTO", kind: "flow", argForm: "SpCallArgment (SP_CALL / SP_CALLFORM)",
+    semantics: "跳转到同一函数内的 $ 标签;GOTOFORM 变体标签名为表达式;TRYGOTO 在标签不存在时静默跳过**本行**;TRYCGOTO 在标签不存在时跳到对应 CATCH 块。注:本反编译版本(1.824)无\"目标行运行期出错转入 CATCH\"机制(IS_TRYC 无读取者),与 CALL 条目一致。", errors: "标签不存在且非 TRY 变体抛 CodeEE;解析期常量标签不存在报解析错误。",
+    source: "FunctionIdentifier.cs:3629-3719", aliases: ["GOTO", "TRYGOTO", "GOTOFORM", "TRYGOTOFORM", "TRYCGOTO", "TRYCGOTOFORM"], confidence: "high" },
+  { name: "BREAK", kind: "flow", argForm: "ExpressionArgument (VOID)",
+    semantics: "跳出当前循环:对 REPEAT/FOR 先把计数器按步长补进一次再退出,WHILE/DO 直接退出。", errors: "",
+    source: "FunctionIdentifier.cs:3302-3320", aliases: ["BREAK"], confidence: "high" },
+  { name: "CONTINUE", kind: "flow", argForm: "ExpressionArgument (VOID)",
+    semantics: "进入当前循环的下一次迭代:REPEAT/FOR 先步进计数并判断是否继续;WHILE 重新判断条件;DO 重新判断 LOOP 条件。", errors: "不在可识别的循环结构内抛 ExeEE。",
+    source: "FunctionIdentifier.cs:3322-3383", aliases: ["CONTINUE"], confidence: "high" },
+  { name: "RETURN", kind: "flow", argForm: "ExpressionArrayArgument (INT_ANY)",
+    semantics: "从当前函数返回调用者;参数依次写入 RESULT: 0/1/2…,无参数时 RESULT=0。", errors: "",
+    source: "FunctionIdentifier.cs:3242-3272", aliases: ["RETURN"], confidence: "high" },
+  { name: "RETURNF", kind: "flow", argForm: "ExpressionArgument (EXPRESSION_NULLABLE)",
+    semantics: "从 #FUNCTION 函数返回值;无参数返回 0/空串。", errors: "在非 #FUNCTION 函数中使用为解析错误;返回类型与函数声明不符为解析警告。",
+    source: "FunctionIdentifier.cs:3444-3487", aliases: ["RETURNF"], confidence: "high" },
+  { name: "RESTART", kind: "flow", argForm: "ExpressionArgument (VOID)",
+    semantics: "跳回当前函数开头重新执行。", errors: "",
+    source: "FunctionIdentifier.cs:3288-3300", aliases: ["RESTART"], confidence: "high" },
+  { name: "BEGIN", kind: "flow", argForm: "STR (常量字符串)",
+    semantics: "结束当前函数,把执行状态切换为指定的 BEGIN 入口(如 TITLE/SHOW_STATUS)并重置显示样式;FORCE_BEGIN 为强制变体(当前实现行为一致)。", errors: "",
+    source: "FunctionIdentifier.cs:2922-2954", aliases: ["BEGIN"], confidence: "high" },
+  { name: "SAVEGLOBAL", kind: "io", argForm: "ExpressionArgument (VOID)",
+    semantics: "把全局变量写入全局存档文件。", errors: "",
+    source: "FunctionIdentifier.cs:1801-1813", aliases: ["SAVEGLOBAL"], confidence: "high" },
+  { name: "LOADGLOBAL", kind: "io", argForm: "ExpressionArgument (VOID)",
+    semantics: "从全局存档文件读取全局变量;RESULT 记录 1=成功,0=失败。", errors: "",
+    source: "FunctionIdentifier.cs:1815-1834", aliases: ["LOADGLOBAL"], confidence: "high" },
+  { name: "RESETDATA", kind: "io", argForm: "ExpressionArgument (VOID)",
+    semantics: "重置全部变量数据为初始值并重置显示样式。", errors: "",
+    source: "FunctionIdentifier.cs:1836-1849", aliases: ["RESETDATA"], confidence: "high" },
+  { name: "DELDATA", kind: "io", argForm: "ExpressionArgument (INT_EXPRESSION)",
+    semantics: "删除指定编号存档槽的存档文件。", errors: "槽号为负或过大抛 CodeEE。",
+    source: "FunctionIdentifier.cs:1944-1957", aliases: ["DELDATA"], confidence: "high" },
+  { name: "SAVEDATA", kind: "io", argForm: "SpSaveDataArgument (SP_SAVEDATA)",
+    semantics: "把游戏数据保存到指定槽位,第二个参数为存档描述文本。", errors: "槽号为负或超 int 上限、描述含换行抛 CodeEE;保存失败打印错误信息。",
+    source: "Process.cs:1327-1349", aliases: ["SAVEDATA"], confidence: "high" },
+  { name: "LOADDATA", kind: "io", argForm: "ExpressionArgument (INT_EXPRESSION)",
+    semantics: "从指定槽位读取存档并切换到读档后状态;读档成功后清空调用栈。", errors: "槽号为负或超 int 上限、存档损坏抛 CodeEE;读取失败抛 ExeEE。",
+    source: "Process.cs:1841-1863", aliases: ["LOADDATA"], confidence: "high" },
+  { name: "DATA", kind: "data", argForm: "STR_NULLABLE / FORM_STR_NULLABLE(原始文本行；DATA 取前者 FunctionIdentifier.cs:4017，DATAFORM 取后者 :4018)",
+    semantics: "DATA/DATAFORM 数据行:声明数据内容供 PRINT_DATA 等语句随机抽取;运行时本身无独立行为,由消费方读取。", errors: "",
+    source: "FunctionIdentifier.cs:4017-4018", aliases: ["DATA", "DATAFORM"], confidence: "high" },
+  { name: "RANDOMIZE", kind: "other", argForm: "ExpressionArgument (INT_EXPRESSION_NULLABLE)",
+    semantics: "以参数为种子重置随机序列;启用 UseNewRandom 配置时仅发出警告并忽略。", errors: "UseNewRandom 时输出警告。",
+    source: "FunctionIdentifier.cs:1734-1755", aliases: ["RANDOMIZE"], confidence: "high" },
+  { name: "PLAYSOUND", kind: "other", argForm: "SpHtmlPrint (SP_HTML_PRINT)",
+    semantics: "播放 sound 目录下的音频文件,第二参数为重复次数(最小 1);文件不存在时静默跳过。", errors: "音频格式不兼容抛 CodeEE。",
+    source: "FunctionIdentifier.cs:2608-2652", aliases: ["PLAYSOUND"], confidence: "high" },
+  { name: "STOPSOUND", kind: "other", argForm: "ExpressionArgument (VOID)",
+    semantics: "停止全部正在播放的音效。", errors: "",
+    source: "FunctionIdentifier.cs:2654-2676", aliases: ["STOPSOUND"], confidence: "high" },
+  { name: "SKIPDISP", kind: "other", argForm: "ExpressionArgument (INT_EXPRESSION)",
+    semantics: "设置显示跳过标志(参数非 0 开启);RESULT 记录设置后的状态;跳过期间所有 PRINT 类输出被抑制。", errors: "",
+    source: "Process.cs:1587-1592", aliases: ["SKIPDISP"], confidence: "high" },
+  { name: "GETTIME", kind: "other", argForm: "ExpressionArgument (VOID)",
+    semantics: "把当前时间写入 RESULT(YYYYMMDDHHMMSSmmm 数字形式)与 RESULTS(yyyy/MM/dd HH:mm:ss 字符串)。", errors: "",
+    source: "Process.cs:1396-1408", aliases: ["GETTIME"], confidence: "high" },
+  { name: "THROW", kind: "other", argForm: "ExpressionArgument (FORM_STR_NULLABLE)",
+    semantics: "以参数字符串为消息抛出脚本异常,可被 TRYC 结构捕获。", errors: "总是抛 CodeEE(消息为参数值)。",
+    source: "Process.cs:1796-1797", aliases: ["THROW"], confidence: "high" },
+  { name: "DOTRAIN", kind: "other", argForm: "ExpressionArgument (INT_EXPRESSION)",
+    semantics: "切换到指定命令编号的训练执行状态(DO TRAIN 流程)。", errors: "当前系统状态不允许、参数为负或超出 TRAINNAME 数组范围抛 CodeEE。",
+    source: "Process.cs:1931-1954", aliases: ["DOTRAIN"], confidence: "high" },
+];
+
+const ERB_INSTRUCTION_SPEC_BY_NAME: ReadonlyMap<string, ErbInstructionSpec> = new Map(
+  ERB_INSTRUCTION_SPECS.flatMap((spec) => [spec.name, ...spec.aliases].map((n) => [n.toUpperCase(), spec] as const)),
+);
+
+/** 按条目名或任一注册别名查（大小写不敏感）；查不到 = 不猜。 */
+export function erbInstructionSpecOf(name: string): ErbInstructionSpec | undefined {
+  return ERB_INSTRUCTION_SPEC_BY_NAME.get(name.trim().toUpperCase());
+}
+// @erb-instruction-specs:end
+
+// @erb-engine-error-texts:begin
+/**
+ * 引擎报错原话 —— **生成区间，勿手改**；由 `node tools/gen-erb-error-texts.mjs` 重生成。
+ *
+ * 真源：eratw-安卓移植计划 `specs/error-texts.yaml`（原版 `Lang.Error` 文案表）。
+ *       日文原文 `MinorShift.Emuera.Runtime.Utils.EvilMask/Lang.cs`、
+ *       中文译文 `MinorShift.Emuera.Properties.lang.emuera-zhs.xml`，
+ *       抛出点锚在 `ArgumentBuilder.cs` / `ArgumentParser.cs` / `ErbLoader.cs`。
+ * 快照：`tools/data/error-texts.yaml`，sha256 = `d83904f70174296a400eb4d241320793dab6f0e1d1db21150a9a0fe2f1ffb0b4`。
+ * 条数：104（wired 54 / registered 50）。
+ *
+ * 为什么要有这张表：这些文案是**玩家实际看到过的原文**（线上项目数千玩家校验），
+ * 编辑器自己另写一套措辞，作者按引擎原话去搜社区/提问时就对不上号。凡引擎有原话的诊断，
+ * 一律以原文为锚，编辑器要补充定位信息就**追加**在原文之后，不改写原文。
+ *
+ * 字段口径：
+ * - `args` = `string.Format` 占位符个数（`{0}`…`{args-1}`），与 yaml 逐条自洽；
+ * - `status` = `wired`（引擎确实会抛）/ `registered`（键已登记、调用点仍用旧串）；
+ * - `zhs` = 中文原文**逐字**（只做按序号原位替换，不 trim、不改引号形态、不修误译——
+ *   照抄纪律见上游 ADR-005）。
+ *
+ * 日文原文、英文译文与抛出点锚不在运行时表里：它们只在审计时用，随 yaml 快照留在
+ * `tools/data/`，由 `tests/engine-error-texts.test.ts` 读。
+ */
+export interface ErbEngineErrorText {
+  /** `string.Format` 占位符个数（`{0}`…`{args-1}`） */
+  readonly args: number;
+  /** `wired` = 引擎真会抛；`registered` = 键已登记、调用点仍用旧串 */
+  readonly status: 'wired' | 'registered';
+  /** 简体中文原话（逐字；占位符留在原位） */
+  readonly zhs: string;
+}
+
+/** 全部引擎报错原话（键 = `Lang.Error` 的键名，去掉 `Error.` 前缀；按 id 升序） */
+export const ERB_ENGINE_ERROR_TEXTS: Readonly<Record<string, ErbEngineErrorText>> = {
+  AbnormalPrint: { args: 0, status: "wired", zhs: "PRINT异常" },
+  AbnormalPrintdata: { args: 0, status: "registered", zhs: "PRINTDATA异常" },
+  ArgIsConst: { args: 1, status: "registered", zhs: "第{0}参数不能指定为只读变量" },
+  ArgIsNotRequired: { args: 0, status: "wired", zhs: "不需要参数" },
+  ArgIsNotVariable: { args: 1, status: "wired", zhs: "第{0}参数必须为变量" },
+  ArgIsOoRBit: { args: 2, status: "registered", zhs: "第{0}参数({1})超出范围(0-63)" },
+  ArgsCountNotMatches: { args: 3, status: "wired", zhs: "{0}函数: 需要{1}个参数，但传入了{2}个" },
+  ArgsNotFitExpr: { args: 4, status: "wired", zhs: "{0}函数: 参数数量({1})不满足{2}+{3}n" },
+  ArgsNotNeeded: { args: 1, status: "wired", zhs: "{0}函数: 不需要参数" },
+  ArraycopyArgIsCharaVar: { args: 2, status: "registered", zhs: "ARRAYCOPY命令的第{0}参数\"{1}\"是一个角色变量(不支持)" },
+  ArraycopyArgIsNotArray: { args: 2, status: "registered", zhs: "ARRAYCOPY命令的第{0}参数\"{1}\"不是一个数组变量" },
+  AssertArgIs0: { args: 0, status: "registered", zhs: "ASSERT的参数为0" },
+  AwaitArgIsNegative: { args: 1, status: "registered", zhs: "AWAIT命令:指定了一个负值({0})" },
+  AwaitArgIsOver10Seconds: { args: 1, status: "registered", zhs: "AWAIT命令:指定了一个超过10秒的值({0}ms)" },
+  BarNotPositive: { args: 0, status: "registered", zhs: "BAR的长度不为正值" },
+  CallCharaVarAsVar: { args: 1, status: "wired", zhs: "角色变量\"{0}\"被当作非角色变量调用" },
+  CalledFailedFunc: { args: 0, status: "wired", zhs: "调用了一个加载时解析失败的函数" },
+  CanNotInterpretSharpLine: { args: 0, status: "registered", zhs: "解析#行失败" },
+  CanNotOmitRefArg: { args: 2, status: "wired", zhs: "@{0}的第{1}个参数是引用形式因此无法省略" },
+  CanNotRecognizeArg: { args: 1, status: "wired", zhs: "无法识别第{0}参数" },
+  CanNotRenameKey: { args: 1, status: "registered", zhs: "发现词法解析中无法被替换(rename)的符号{0}" },
+  CanNotUseInstruction: { args: 1, status: "registered", zhs: "不能使用{0}命令" },
+  DifferentArraycopyArgsDim: { args: 0, status: "registered", zhs: "ARRAYCOPY命令的两个参数维度不一致" },
+  DifferentArraycopyArgsType: { args: 0, status: "registered", zhs: "ARRAYCOPY命令的两个参数的数组变量类型不一致" },
+  DivideByZero: { args: 0, status: "registered", zhs: "除数为0的除法运算" },
+  DuplicateCharaNo: { args: 1, status: "registered", zhs: "同一个角色登记编号({0})被多次指定" },
+  EmptyRefVar: { args: 1, status: "wired", zhs: "引用类型变量\"{0}\"缺少引用对象" },
+  EmptyTwoSBrackets: { args: 0, status: "registered", zhs: "空的[[]]" },
+  ExtraCharacterAfterArg: { args: 0, status: "wired", zhs: "参数后面有一个多余的字符" },
+  GetSize0DCharaVar: { args: 1, status: "wired", zhs: "试图获取一个非数组角色变量\"{0}\"的长度" },
+  GetSizeCharaVarWithoutDim: { args: 2, status: "wired", zhs: "试图获取一个{0}维角色变量\"{1}\"的长度" },
+  GetSizeDimError: { args: 2, status: "wired", zhs: "试图获取一个{0}维数组变量\"{1}\"的长度" },
+  GetSizeNonExistDim: { args: 1, status: "wired", zhs: "试图获取一个不存在该维度的数组变量\"{0}\"的长度" },
+  IgnoreArgBecauseNotInt: { args: 0, status: "wired", zhs: "第二个参数因为不是整型数值而被忽略" },
+  IncorrectArg: { args: 1, status: "wired", zhs: "第{0}参数的类型错误" },
+  Instruction: { args: 0, status: "wired", zhs: "命令:" },
+  InstructionNotClosed: { args: 3, status: "registered", zhs: "在{0}没有对应{1}情况下运行到{2}语句" },
+  InvalidCharacterAfterInstruction1: { args: 1, status: "registered", zhs: "以命令开始的行在命令后有半角空格和水平制表符以外的文字(此警告可以用系统配置「{0}」来无视)" },
+  InvalidCharacterAfterInstruction2: { args: 0, status: "registered", zhs: "以命令开始的行在命令后有半角空格和水平制表符以外的文字" },
+  InvalidColorName: { args: 1, status: "registered", zhs: "指定的颜色名\"{0}\"无效" },
+  InvalidElse: { args: 1, status: "wired", zhs: "在IF-ENDIF以外使用了\"{0}\"" },
+  IsNotInt: { args: 1, status: "wired", zhs: "{0}不是整型" },
+  IsNotStr: { args: 1, status: "wired", zhs: "{0}不是字符串型" },
+  IsNotVar: { args: 1, status: "wired", zhs: "{0}不是变量" },
+  IsUsableOnly1DVar: { args: 1, status: "registered", zhs: "{0}仅对1位数组以及数组型角色变量有效" },
+  LoaddataArgIsNegative: { args: 1, status: "registered", zhs: "LOADDATA的参数被指定为负数({0})" },
+  MacroOverLimit: { args: 1, status: "registered", zhs: "宏展开的次数超过单次展开上限值{0}(可能是因为自我调用・循环调用)" },
+  MaxBarNotPositive: { args: 0, status: "registered", zhs: "BAR的最大值不为正值" },
+  MissingArg: { args: 0, status: "wired", zhs: "缺少参数" },
+  MissingArgAfterComma: { args: 0, status: "wired", zhs: ",'后面必须存在一个参数" },
+  MissingCorresponding: { args: 2, status: "wired", zhs: "缺少\"{0}\"对应的\"{1}\"" },
+  MissingNoskip: { args: 1, status: "wired", zhs: "缺少NOSKIP系列命令对应的{0}" },
+  MissingPrintdataStrdata: { args: 1, status: "wired", zhs: "缺少PRINTDATA系列命令或STRDATA系列命令对应的{0}" },
+  MissingTryc: { args: 0, status: "wired", zhs: "缺少对应的TRYC系统命令" },
+  MissingTrycalllist: { args: 1, status: "wired", zhs: "缺少TRYCALLLIST系列命令对应的{0}" },
+  MissingTwoSBrackets: { args: 0, status: "registered", zhs: "没有对应\"]]\"的\"[[\"" },
+  MissingVarArg: { args: 1, status: "wired", zhs: "变量\"{0}\"缺少必要的参数" },
+  Multiply10kToStr: { args: 1, status: "registered", zhs: "字符串无法与超过10000的值({0})进行相乘运算" },
+  MultiplyNegativeToStr: { args: 1, status: "registered", zhs: "字符串无法与负值({0})进行相乘运算" },
+  NotDefinedLabelName: { args: 1, status: "wired", zhs: "当前函数中不存在指定的标签名\"${0}\"" },
+  NotEnoughArgs: { args: 2, status: "wired", zhs: "{0}函数: 至少需要{1}个参数" },
+  NotEnoughArguments: { args: 0, status: "wired", zhs: "参数过少" },
+  OmittedArg1: { args: 0, status: "wired", zhs: "必要的参数被省略了。Emuera自动补0" },
+  OmittedArg2: { args: 0, status: "wired", zhs: "必要的参数被省略了。Emuera自动补0，但在eramaker中的行为未定义" },
+  OoRArrayRemove: { args: 2, status: "registered", zhs: "命令ARRAYREMOVE的第二个参数({0})超出了数组\"{1}\"的范围" },
+  OoRArrayShift: { args: 2, status: "registered", zhs: "命令ARRAYSHIFT的第四个参数({0})超出了数组\"{1}\"的范围" },
+  OoRArraySort: { args: 2, status: "registered", zhs: "命令ARRAYSORT的第三参数({0})超出了数组\"{1}\"的范围" },
+  OoRCharaVar: { args: 3, status: "registered", zhs: "角色数组变量\"{0}\"的第{1}参数({2})超出数组范围" },
+  OoRCharaVarArg: { args: 3, status: "wired", zhs: "角色数组变量\"{0}\"的第{1}个变量({2})超出角色登记编号的最大范围" },
+  OoRCvarsetArg: { args: 2, status: "registered", zhs: "CVARSET命令的第{0}参数({1})超出角色范围" },
+  OoRForcekanaArg: { args: 0, status: "registered", zhs: "命令FORCEKANA的参数超过可指定范围(0～3)" },
+  OoRInstructionArg: { args: 4, status: "wired", zhs: "{0}命令的第{1}个参数({2})超出数组\"{3}\"的范围" },
+  OoRPickupcharaArg: { args: 2, status: "registered", zhs: "命令PICKUPCHARA的第{0}个参数的值({1})超过角色列表的范围" },
+  OoRSavecharaArg: { args: 1, status: "registered", zhs: "SAVECHARA第{0}参数的值超出角色登记编号的范围" },
+  OoRVarArg: { args: 3, status: "wired", zhs: "数组变量\"{0}\"的第{1}参数({2})超出数组范围" },
+  OutsideSelectcase: { args: 1, status: "wired", zhs: "在SELECTCASE语法的分支以外包含命令\"{0}\"" },
+  RefUndefinedChara: { args: 0, status: "registered", zhs: "试图引用一个尚未定义的角色" },
+  SavedataArgIsNegative: { args: 1, status: "registered", zhs: "对SAVEDATA的参数使用负值({0})" },
+  SavetextContainNewLineCharacter: { args: 0, status: "registered", zhs: "SAVEDATA对的提示文本使用了换行符号（由于会导致存档损坏，不能使用换行符）" },
+  SetIntToStr: { args: 1, status: "wired", zhs: "尝试将整数赋值给非整数型变量\"{0}\"" },
+  SetStrToInt: { args: 1, status: "wired", zhs: "尝试将字符串赋值给非字符串变量\"{0}\"" },
+  SetcolorArgLessThan0: { args: 0, status: "registered", zhs: "SETCOLOR的参数指定了小于0的值" },
+  SetcolorArgOver255: { args: 0, status: "registered", zhs: "SETCOLOR的参数指定了超过0的值" },
+  TooLargeLoaddataArg: { args: 1, status: "registered", zhs: "LOADDATA的参数值({0})过大" },
+  TooLargeSavedataArg: { args: 1, status: "registered", zhs: "SAVEDATA的参数值过大({0})" },
+  TooLongBar: { args: 0, status: "registered", zhs: "BAR过长" },
+  TooManyArg: { args: 0, status: "wired", zhs: "参数过多" },
+  TooManyFuncArgs: { args: 1, status: "wired", zhs: "{0}函数: 参数过多" },
+  TransparentUnsupported: { args: 0, status: "wired", zhs: "不能将透明(Transparent)指定为颜色" },
+  UnexpectedCharacter: { args: 1, status: "registered", zhs: "词法解析中出现意料之外的字符'{0}'" },
+  UnexpectedDatalist: { args: 0, status: "registered", zhs: "缺少PRINTDATA系列命令对应的DATALIST" },
+  UnexpectedEndcatch: { args: 0, status: "wired", zhs: "缺少CATCH对应的ENDCATCH" },
+  UnexpectedEndif: { args: 0, status: "wired", zhs: "缺少IF对应的ENDIF" },
+  UnexpectedEndlist: { args: 0, status: "wired", zhs: "缺少DATALIST对应的ENDLIST" },
+  UnexpectedEndselect: { args: 0, status: "wired", zhs: "应对selectcase无endselect文。" },
+  UnexpectedFullWidthSpace: { args: 1, status: "registered", zhs: "发现意料之外的全角空格(此警告可以用系统配置「{0}」来无视)" },
+  Use2EqualToAssign: { args: 0, status: "wired", zhs: "使用”==”作为赋值运算符" },
+  VarNameAlreadyUsed: { args: 1, status: "wired", zhs: "变量名\"{0}\"已经被使用" },
+  VarStartedHalfDigit: { args: 1, status: "wired", zhs: "变量名\"{0}\"以半角数字开始" },
+  WrongFormat: { args: 0, status: "wired", zhs: "格式错误" },
+  XmlGetError: { args: 2, status: "registered", zhs: "XML_GET函数:\"{0}\"的解析错误:{1}" },
+  XmlGetPathError: { args: 2, status: "registered", zhs: "XML_GET函数:XPath\"{0}\"的解析错误:{1}" },
+  ZeroDVarHasArg: { args: 1, status: "wired", zhs: "变量\"{0}\"不是数组却带了一个参数" },
+  tooLongEncodetouniArg: { args: 2, status: "registered", zhs: "ENCODETOUNI的参数过长（目前共{0}字符。最大{1}字符）" },
+};
+
+/**
+ * 按序号原位替换 `{0}`…`{n}`（引擎 `string.Format` 的同口径最小实现）。
+ *
+ * 三条纪律与上游一致：**只替换、不 trim、不改引号形态**；缺参数时把占位符原样留下
+ * （让缺参可见，而不是悄悄插一个空串）。未登记的 id ⇒ `undefined`，**绝不编造文案**——
+ * 未登记是上游漏了表，该由审计闸报错，不在这里猜。
+ */
+export function formatEngineErrorText(
+  id: string,
+  values: readonly (string | number)[] = [],
+): string | undefined {
+  if (!Object.prototype.hasOwnProperty.call(ERB_ENGINE_ERROR_TEXTS, id)) return undefined;
+  const text = ERB_ENGINE_ERROR_TEXTS[id]!.zhs;
+  return text.replace(/\{(\d+)\}/g, (whole, digits: string) => {
+    const value = values[Number(digits)];
+    return value === undefined ? whole : String(value);
+  });
+}
+// @erb-engine-error-texts:end
+
+/**
+ * 引擎保留名 = **spec 权威名单 ∪ 语料实证补充名**（ERBDIAG-ERATW）。
+ *
+ * spec 那一半来自 eratw 的 `specs/variables.yaml`（反编译 C# 逐条带行号锚），
+ * 由 `tools/gen-erb-engine-names.mjs` 生成到上方标记区间（共 161 枚）——
+ * 覆盖过去手抄表漏掉的 `COUNT` / `Y` / `__INT_MAX__` / `ITEMSALES` / `GLOBALS` 等
+ * （语料闸门曾把这几枚定性为 `engine-builtin-vocab-gap`，见
+ * `plugins/erb-parser/tests/undefined-name.corpus.test.ts` 的 RESIDUAL_LEDGER）。
+ *
+ * 语料补充那一半只有 `NOW`：反编译 spec 里查无此名，但 eraTW 语料高频用作循环时刻量，
+ * 未定义名诊断不得报它——故保留。判据：任何新增名必须能给出 C# 锚或语料实证，不许拍脑袋。
+ */
 export const ERB_ENGINE_RESERVED_IDENTIFIERS: readonly string[] = [
-  // —— 调用协议槽 / 作用域标量 / 引擎时间与循环量 ——
-  'ARG',
-  'ARGS',
-  'RESULT',
-  'RESULTS',
-  'ASSI',
-  'ASSIPLAY',
-  'MASTER',
-  'TARGET',
-  'PLAYER',
-  'DAY',
-  'TIME',
-  'MONEY',
-  'NOW',
-  'CHARANUM',
-  'LINECOUNT',
-  'SELECTCOM',
-  'PREVCOM',
-  'STR',
-  'NAME',
-  'CALLNAME',
-  'MASTERNAME',
-  'TRAINNAME',
-  'BASE',
-  'MAXBASE',
-  // —— 变量族头（`GETNUM/CSV*` 第一参、也可直接带 `:` 索引）——
-  'ABL',
-  'CFLAG',
-  'CDFLAG',
-  'EQUIP',
-  'EX', // `EXP` 族的 Emuera 别名（语料 1,740 处 `EX:…`，全无 #DIM）
-  'EXP',
-  'FLAG',
-  'JUEL',
-  'MARK',
-  'NOWEX',
-  'PALAM',
-  'SOURCE',
-  'STAIN',
-  'TALENT',
-  'TCVAR',
-  'TEQUIP',
-  'TFLAG',
-  // —— 内置标量 / 数组 / 系统变量 ——
-  'BASENAME',
-  'DRAWLINESTR',
-  'EQUIPNAME',
-  'ABLNAME',
-  'EXPNAME',
-  'GAMEBASE_TITLE',
-  'GAMEBASE_VERSION',
-  'ITEM',
-  'NICKNAME',
-  'NO',
-  'NOITEM',
-  'RAND',
+  ...new Set([...ERB_ENGINE_NAME_LIST, 'NOW']),
 ];
 
 /**

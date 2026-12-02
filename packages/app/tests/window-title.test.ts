@@ -68,7 +68,7 @@ describe('窗口标题 · 会话两态（windowTitleForSession）', () => {
 
   it('接线单源：App 只问这一族，不在渲染侧另拼字符串', () => {
     const app = readFileSync(fileURLToPath(new URL('../src/ui/App.tsx', import.meta.url)), 'utf8');
-    expect(app).toContain('windowTitleForSession(project?.rootDir, workspaceSession?.name)');
+    expect(app).toContain('windowTitleForSession(project?.rootDir, workspaceSession?.name ?? folderSession?.name)');
     // 旧那枚只认目录名的调用不得在标题这一格复活（游戏会话那格由第二参缺席保证同形）
     expect(app).not.toContain('windowTitleFor(sessionRoot)');
   });

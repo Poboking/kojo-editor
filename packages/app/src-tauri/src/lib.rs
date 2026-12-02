@@ -57,6 +57,12 @@ mod mcp;
 /// 最终命中仍走本文件的 matcher；失效键与 `SearchTextCache` 同源。
 mod search_index;
 
+/// 命令行 / 第二实例的「打开这个路径」转发（EDW-OS-GIT）：argv 纯解析 + 一张待取清单。
+mod cli_open;
+
+/// 最小 Git 只读面（EDW-OS-GIT）：状态与单文件 diff；只读、不走 shell、不猜仓库根。
+mod git_ops;
+
 /* --------------------- 写允许域（审阅 M3：纵深防御） --------------------- */
 //
 // JS 层 kernel io 的 writablePaths 白名单是第一道闸；本层是第二道闸：
@@ -1985,6 +1991,151 @@ async fn revoke_workspace_root(
         extra_snapshot.len()
     );
     Ok(())
+}
+
+/// 「允许编辑器写入这个附加根」——**原生是/否确认框**与登记绑在同一条命令内
+/// （EDW-WS-MODEL 第三格：多根工作区按根声明能力）。
+///
+/// 与会话级附加根的关系：附加根默认只是浏览 / 检索 / 监视根（不进写允许域，
+/// 文件树根头那枚「只读」标签就是这条事实）。作者要把其中一根升成可写时，
+/// 仍旧只走铁律 6 的法定形态——**授权凭对话框里那一次点击，不凭 JS 递来的字符串**：
+/// 本命令拿路径只用来"给作者看落在哪"，按下「是」才 `push_extra_root` +
+/// `record_approved_root` 并整表落盘；按下「否」/关掉 ⇒ 内存与磁盘一个字节不动。
+///
+/// 弹框前两道闸（都失败即不弹、不登记）：
+/// 1. [`confirm_target_guard`]：此刻确实是文件夹、且不是一整卷根；
+/// 2. [`extra_root_guard`]：与调用方递来的受保护根（游戏目录 / 口上域 / 存档）
+///    **双向重叠**即拒——游戏目录必须保持只读，附加根也不例外。
+#[tauri::command]
+async fn confirm_extra_root(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, WriteDomainState>,
+    root: String,
+    forbid_roots: Option<Vec<String>>,
+) -> Result<bool, String> {
+    use tauri::Manager;
+    if is_unc_like(&root) {
+        return Err(format!("这个文件夹不能是网络路径（{root}）"));
+    }
+    let forbid: Vec<PathBuf> = forbid_roots
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| !f.trim().is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let target = PathBuf::from(&root);
+    let (canon, description) = run_blocking("confirm_extra_root", move || {
+        let canon = canonicalize_deep(&target)
+            .map_err(|e| format!("找不到这个文件夹：{}（{e}）", target.display()))?;
+        confirm_target_guard(&canon)?;
+        extra_root_guard(&canon, &forbid)?;
+        Ok::<(PathBuf, String), String>((canon.clone(), confirm_dialog_description(&target, &canon)))
+    })
+    .await?;
+    let answer = rfd::AsyncMessageDialog::new()
+        .set_level(rfd::MessageLevel::Info)
+        .set_title("允许编辑器写入这个文件夹？")
+        .set_description(description)
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show()
+        .await;
+    if !matches!(answer, rfd::MessageDialogResult::Yes) {
+        eprintln!(
+            "[confirm_extra_root] 未授权（{answer:?}）：{}",
+            human_root_path(&canon)
+        );
+        return Ok(false);
+    }
+    // 对话框与登记住在同一条命令内：按「是」才进两份清单并落盘
+    let snapshot = {
+        let mut guard = state
+            .extra_roots
+            .lock()
+            .map_err(|_| "write domain state poisoned".to_string())?;
+        push_extra_root(&mut guard, &canon);
+        guard.clone()
+    };
+    let app_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir: {e}"))?;
+    write_workspace_roots(&app_dir, &snapshot)?;
+    record_approved_root(&state, &app_dir, &canon)?;
+    invalidate_canon_roots(&state);
+    eprintln!(
+        "[confirm_extra_root] 经系统确认框授权附加根：{}（常驻根共 {} 个）",
+        human_root_path(&canon),
+        snapshot.len()
+    );
+    Ok(true)
+}
+
+/// 附加根的落点闸（纯函数，可单测）：与任一受保护根双向重叠 ⇒ 拒，且**在弹框之前**。
+///
+/// 与 `choose_workspace_root` 里那段判定同一口径（那一处是"选项目位置"），
+/// 区别只在这里拿到的是一枚已经解析好的规范化路径。
+fn extra_root_guard(canon: &Path, forbid: &[PathBuf]) -> Result<(), String> {
+    for f in forbid {
+        if paths_overlap(canon, f) {
+            return Err(format!(
+                "这个文件夹不能交给编辑器写入：它与受保护的目录重叠（{}）。\n\
+                 游戏目录必须保持只读——如果确实要写这里，请把它复制到别处再打开。",
+                f.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// 「把附加根改回只读」——全仓第二条**收窄**写允许域的命令（第一条是
+/// [`revoke_workspace_root`]）：接受一个路径参数，但只能把授权拿掉。
+///
+/// 做三件事：①从 `extra_roots` 与 `approved_roots` 两份清单里移除同一目录的全部写法；
+/// ②两份清单整表落盘；③失效规范化备忘录。**不在清单里 ⇒ `Ok(false)`**（已经只读，
+/// 幂等，不报错——作者连点两次不该收到一句黑话）。
+#[tauri::command]
+async fn revoke_extra_root(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, WriteDomainState>,
+    path: String,
+) -> Result<bool, String> {
+    use tauri::Manager;
+    if path.trim().is_empty() {
+        return Err("要改回只读的文件夹不能是空路径。".to_string());
+    }
+    let target = PathBuf::from(path.trim());
+    let (extra_snapshot, approved_snapshot, removed) = {
+        let mut extra = state
+            .extra_roots
+            .lock()
+            .map_err(|_| "write domain state poisoned".to_string())?;
+        let removed_extra = remove_same_root(&mut extra, &target);
+        let extra_snapshot = extra.clone();
+        drop(extra);
+        let mut approved = state
+            .approved_roots
+            .lock()
+            .map_err(|_| "write domain state poisoned".to_string())?;
+        let removed_approved = remove_same_root(&mut approved, &target);
+        let approved_snapshot = approved.clone();
+        (extra_snapshot, approved_snapshot, removed_extra + removed_approved)
+    };
+    if removed == 0 {
+        return Ok(false);
+    }
+    let app_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app_data_dir: {e}"))?;
+    write_workspace_roots(&app_dir, &extra_snapshot)?;
+    write_approved_roots(&app_dir, &approved_snapshot)?;
+    invalidate_canon_roots(&state);
+    eprintln!(
+        "[revoke_extra_root] 附加根已改回只读：{}（常驻根剩 {} 个）",
+        target.display(),
+        extra_snapshot.len()
+    );
+    Ok(true)
 }
 
 /// 目录选择对话框：**只选不读不写、不登记任何授权**（2026-10-27 导入来源批）。
@@ -4855,8 +5006,15 @@ pub fn run() {
         // 前台）→ 第二进程立即退出，不弹 Web UI 对话框。
         // 取舍：官方插件第二实例以 exit(0) 退出（exit code 非零未满足字面），换取
         // 官方维护的跨进程通知细节——行为口径「直接退出 + 聚焦已有窗口」逐条达成。
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            use tauri::Manager;
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            use tauri::{Emitter, Manager};
+            // EDW-OS-GIT：第二实例带来的路径不是噪音，是"替用户点开一下"的请求——
+            // 入单 + 广播，主窗口接住；前端没接住也不会丢（清单还在，下次挂载会领）。
+            let paths = cli_open::open_paths_from_args(&args);
+            if !paths.is_empty() {
+                app.state::<cli_open::CliIntake>().push(&paths);
+                let _ = app.emit(cli_open::CLI_OPEN_EVENT, paths);
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
@@ -4864,6 +5022,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(cli_open::CliIntake::default())
         .manage(WriteDomainState::default())
         .manage(WatchState::default())
         .manage(SearchState::default())
@@ -4904,6 +5063,15 @@ pub fn run() {
         })
         .setup(|app| {
             use tauri::Manager;
+            // EDW-OS-GIT：冷启动 argv（`kojo-editor <path>` / 拖到 exe 上）先入单，
+            // 前端挂载时经 `cli_take_open_paths` 领；这里不判路径类型（那是前端的活）。
+            {
+                let argv: Vec<String> = std::env::args().collect();
+                let paths = cli_open::open_paths_from_args(&argv);
+                if !paths.is_empty() {
+                    app.state::<cli_open::CliIntake>().push(&paths);
+                }
+            }
             // 崩溃取证最先装（P0-3）：后续 setup 代码 panic 也在抓取面内。
             // 失败不阻断启动（取证设施自己是最后顺位），内部已出声。
             if let Ok(app_dir) = app.path().app_data_dir() {
@@ -4974,11 +5142,18 @@ pub fn run() {
             choose_file,
             choose_workspace_root,
             revoke_workspace_root,
+            // 附加根逐根授权（EDW-WS-MODEL 第三格）：升可写走确认框，收窄走幂等撤销
+            confirm_extra_root,
+            revoke_extra_root,
             pick_directory,
             pick_save_path,
             workspace_roots,
             export_file,
             app_data_dir,
+            cli_open::cli_take_open_paths,
+            git_ops::git_status,
+            git_ops::git_diff,
+        git_ops::clone_repository,
             register_write_domain,
             confirm_write_domain,
             clear_write_domain,
@@ -5068,6 +5243,10 @@ mod shell_tests;
 /// 崩溃取证的判据（panic 落盘 / 截断 / 轮转 / 时间戳锚点）独立成文件。
 #[cfg(test)]
 mod diagnostics_tests;
+
+/// 命令行转发与最小 Git 只读面的判据（argv 解析 / porcelain 解析 / 相对路径闸）独立成文件。
+#[cfg(test)]
+mod cli_git_tests;
 
 /// 启动器进程原语的**一次性实测探针**（挂起创建 / Job 收尸 / 应用退出 / 日志泵 / env / argv）。
 /// 只有测试内容：问的是"能不能"与"代价多少"，不是生产模块（结论见文件头注与提交信息）。
@@ -5347,6 +5526,26 @@ mod write_domain_tests {
         assert!(paths_overlap(&game, &packs), "游戏目录本身算重叠");
         assert!(paths_overlap(&base, &game), "游戏目录的上级算重叠（选中它等于把游戏圈进来）");
         assert!(!paths_overlap(&sibling, &game), "同前缀兄弟目录不算重叠");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 附加根落点闸（EDW-WS-MODEL 第三格）：受保护根同目录 / 之下 / 之上三种重叠全拒，
+    /// 无关目录放行，空清单放行。**拒发生在弹框之前**——这条纯函数就是那道闸。
+    #[test]
+    fn extra_root_guard_rejects_overlap_with_protected_roots() {
+        let base = temp_root("extra-guard");
+        let game = mkdir(&base.join("game"));
+        let packs = mkdir(&game.join("ERB").join("口上"));
+        let work = mkdir(&base.join("作者工作区"));
+        let forbid = vec![game.clone(), packs.clone()];
+        assert!(crate::extra_root_guard(&game, &forbid).is_err(), "游戏根本身必须拒");
+        assert!(crate::extra_root_guard(&packs, &forbid).is_err(), "游戏目录里的口上域必须拒");
+        assert!(
+            crate::extra_root_guard(&base, &forbid).is_err(),
+            "游戏目录的上级必须拒（选它等于把游戏圈进写域）"
+        );
+        assert!(crate::extra_root_guard(&work, &forbid).is_ok(), "与游戏无关的目录应放行");
+        assert!(crate::extra_root_guard(&work, &[]).is_ok(), "没有受保护根时放行");
         let _ = std::fs::remove_dir_all(&base);
     }
 

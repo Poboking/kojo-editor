@@ -6,7 +6,7 @@
  * - 循环：`FOR … NEXT` / `WHILE … WEND` / `REPEAT … REND` / `DO … LOOP`
  *   （`LOOP <条件>` 的**尾随条件**也翻：`DO` 一族在盘上只以这一形出现）；
  * - 跳转与出口：`GOTO` / `JUMP` / `$标签` / `BREAK` / `CONTINUE` / `RESTART` / `CATCH`；
- * - **TRY 系九枚**（`TRYC{GOTO,JUMP,CALL}` ±`FORM` 六枚 + `TRY{CALL,GOTO,JUMP}LIST` 三枚）：
+ * - **TRY 系开块十一枚**（`TRYC{GOTO,JUMP,CALL}` ±`FORM` 六枚 + `TRY{CALL,GOTO,JUMP}LIST` 三枚）：
  *   糖层**无写形**（写形归工包 F），本层只给**中性显示形** `试探 原形 <记号> <原文>`；
  * - 数据表：`PRINTDATA[…]` / `DATAFORM` / `DATA` / `ENDDATA` / `STRDATA`（开词族同源，`数据表 原形 …`）；
  * - 数据表**分组**记号 `DATALIST` / `ENDLIST`（糖层无写形、批 N 刻意不投影）⇒ 中性显示形
@@ -26,7 +26,7 @@
  *    预览里同一种块只会有一种中文写法。
  * 2. **本层只有两类显示词形**（`声明…` / `大小` / `预处理 <记号原文>`，以及 TRY 系的 `试探`
  *    与分组记号的 `分组` / `分组结束`）：
- *    前者是**文件级声明**、后者是**糖层无写形的控制流**（TRY 系九枚的写形归工包 F），
+ *    前者是**文件级声明**、后者是**糖层无写形的控制流**（TRY 系开块十一枚的写形归工包 F），
  *    登记进 `KEYWORDS` = 承诺"写得回去"⇒ 覆盖率闸会要求作者用一种写不回去的写法，故留在本文件、
  *    **不进词表**（显示形靠本表的记号名单触发，与 `KEYWORDS` 无关）。
  *    逐字钉值见 `tests/control-word-single-source.test.ts`。
@@ -107,7 +107,7 @@ const PRE_DEBUG_W = word('inline.preprocDebug');
 const PRE_NDEBUG_W = word('inline.preprocNonDebug');
 
 /**
- * TRY 系九枚的**中性显示形**词头（`试探 原形 TRYCGOTO *先, LABEL:目标`）。
+ * TRY 系开块十一枚的**中性显示形**词头（`试探 原形 TRYCGOTO *先, LABEL:目标`）。
  *
  * 为什么这一枚也**不进 `KEYWORDS`**（同上面预处理那条理由，但更硬）：
  * 糖层对 TRY 系**连写形都还没有**（`keywords.ts:213` 的欠账、写形归工包 F），
@@ -130,7 +130,7 @@ const PRE_NDEBUG_W = word('inline.preprocNonDebug');
 const TRY_W = '试探';
 
 /**
- * TRY 系九枚（= 糖层无写形、只给中性显示形的那九枚）。
+ * TRY 系开块十一枚（= 糖层无写形、只给中性显示形的那十一枚）。
  *
  * **名单从 `sugar-ident.ts` 派生**，本层不抄第二份：那两集合是识别核里"哪几枚开块、配哪个闭合"的
  * 唯一真源。`statement.ts` 认领的 `TRYCALL` / `TRYCALLFORM` / `TRYJUMP`（单行语句，不在这九枚里）
@@ -452,7 +452,7 @@ function renderListGroup(kind: string, payload: string): string {
 }
 
 /**
- * TRY 系九枚 ⇒ 中性显示形（**只读面**，不改编译/转译产物、不新增写形）。
+ * TRY 系开块十一枚 ⇒ 中性显示形（**只读面**，不改编译/转译产物、不新增写形）。
  *
  * 裸记号（无载荷）也给中性形而不返 `null`：那九枚**是已知结构**，落 `未识别语句` 就是在
  * 谎报"工具没读懂"；`needExpr` 那条"空表达式不猜"判据管的是**条件位**（猜错条件比留白更坏），
@@ -554,7 +554,7 @@ function renderBody(body: string, input: NativeDisplayInput): string | null {
   if (DATA_GROUPING_NEUTRAL.has(kind)) {
     return kind === 'STRDATA' ? renderDataOpen(kind, payload) : renderListGroup(kind, payload);
   }
-  // TRY 系九枚：糖层无写形 ⇒ 中性显示形（名单在 `sugar-ident`，本层不抄第二份）。
+  // TRY 系开块十一枚：糖层无写形 ⇒ 中性显示形（名单在 `sugar-ident`，本层不抄第二份）。
   // 位置在两张表**之前**：这九枚与 `OPENERS` / `STANDALONE` 的记号零交集，先拦先赢，
   // 工包 F 哪天真给了写形，把这条分支删掉就回到 `OPENERS` 的正常轨道。
   if (TRY_NEUTRAL_OPEN.has(kind)) return renderTry(kind, payload);

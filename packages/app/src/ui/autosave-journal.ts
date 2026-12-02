@@ -44,7 +44,7 @@ export interface JournalEntry {
 
 export interface JournalManifest {
   v: 1;
-  /** 快照时打开的项目根（null = 无项目时产生过快照——理论不可达，防御性保留） */
+  /** 快照时打开的项目根（null = 只有 Untitled 文档或独立编辑器状态） */
   root: string | null;
   savedAt: number;
   /** 键 = 文件绝对路径（原样，不做归一——manifest 由写入方单源生成） */

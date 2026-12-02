@@ -11,7 +11,8 @@
  * - **省略可选**：合法写法 ⇒ 一条不产。
  *
  * 判据四条（每条都带"回退即红"的牙）：
- * 1. **扫描形状闸**：语料里多给调用点仍 = 111（组长 2026-11-24 实测；掉了 = 扫描/目录被改坏）；
+ * 1. **扫描形状闸**：多给调用点数 / 老判据少给差集按**语料内容指纹**查表取期望（登记表见下）；
+ *    指纹不符的盘 ⇒ 响亮地红（不 skip、不放宽），红消息带当前盘实测读数供登记；
  * 2. **翻转闸**：多给 / 省略可选 / 「ARG 家族的少给」三类落点，规则层一条不产；
  * 3. **对拍闸**：本文件自带一份**独立**分类器（只用 `erbCallSitesOf` 给的 `given` + 形参表），
  *    它与 `arity.ts` 的 `arityOutcomeOf` 必须逐位同结论，且规则层产出 == `missing-required` 全集；
@@ -36,6 +37,12 @@ import {
   type ArityOutcome,
 } from '../src/arity';
 import { normalizedUpper, splitErbLines, visibleCodeLineList } from '../src/references';
+import {
+  corpusFingerprint,
+  discoverCorpusFingerprints,
+  resolvePinnedRow,
+  type PinnedRow,
+} from '../../../../tools/corpus-fingerprint.mjs';
 
 const SMOKE = process.env.KOJO_SMOKE_PROJECT ?? process.env.KOJO_CORPUS_DIR;
 
@@ -53,6 +60,38 @@ function dialectFiles(root: string): string[] {
   }
   return out.sort();
 }
+
+/**
+ * **按盘钉数登记表**（2026-11-30 指纹批，口径同 `preproc-dead-range.test.ts`）：
+ * 一行 = 一份语料盘 + 那份盘上的实测读数。匹配只走**内容指纹**
+ * （`tools/corpus-fingerprint.mjs`：逐扩展名计数 + 相对路径|字节数摘要），`label` 只给人看——
+ * 盘改名不影响判据；指纹不符的盘一律红（不 skip、不放宽），红消息同时给出
+ * 「期望指纹 / 当前盘指纹 / 当前盘实测读数」，登记新行不用再跑一遍猜。
+ *
+ * 读数口径：
+ * - `extra`：独立分类器判出的「多给」调用点数；
+ * - `legacyGap`：`legacyStrictMissing − missing-required`——老判据（只认显式 `=`）
+ *   判出的少给里，被引擎合成默认值那一坨摘掉后的余量。
+ *
+ * **历史档（不进上表，不编指纹）**：`extra 115 / legacyGap 44,681`，来源提交 `dea3980b`
+ * （2026-11-29 重钉，上游 45 名填账同批）；那份 11-29 语料盘本机已不在位，指纹未采集、
+ * 未复测。若该盘回到盘上：先 `node tools/corpus-fingerprint.mjs --print <目录>` 取指纹，
+ * 再用本闸实测读数在上表补一行（fp + expect 都取实测）。
+ */
+interface ArityReadings {
+  readonly extra: number;
+  readonly legacyGap: number;
+}
+
+const ARITY_PINNED: readonly PinnedRow<ArityReadings>[] = [
+  {
+    // 2026-11-30 在本机当前盘实测登记（`resolvePinnedRow` 红消息「当前盘实测读数」原样取来）：
+    // files 4,258 · missing-required 473 · legacyStrictMissing 45,079 ⇒ legacyGap 44,606。
+    label: 'digest 39c2310a060d（erb 4,640 / erh 191 / als 23）= 本机当前 eraTW4.981-261017-EAGLOV3 盘',
+    fp: { erb: 4640, erh: 191, als: 23, digest: '39c2310a060d' },
+    expect: { extra: 111, legacyGap: 44_606 },
+  },
+];
 
 /* ==================== 独立分类器（对拍的另一边：不复用 `arity.ts` 的任何算式） ==================== */
 
@@ -237,8 +276,23 @@ describe('ERBDIAG-C · 用户函数实参 × 真语料', () => {
           production.size,
       );
 
-      // ① 扫描形状闸：多给调用点在语料里仍然是 111 处（组长 2026-11-24 实测同数）
-      expect(counts.extra, '语料里的多给调用点数（扫描/目录形状变了就该红）').toBe(111);
+      // ① 扫描形状闸（**按盘登记**，2026-11-30 指纹批）：先算这份盘的实测数，再按指纹取该盘期望。
+      //    登记表外的盘 ⇒ 红，且红消息里带着这份盘的实测数（= 它"该是多少"）；不 skip、不放宽。
+      const live: ArityReadings = {
+        extra: counts.extra,
+        legacyGap: legacyStrictMissing - counts['missing-required'],
+      };
+      const gate = resolvePinnedRow(
+        'ERBDIAG-C · 用户函数实参 × 真语料（arity.corpus.test.ts）',
+        ARITY_PINNED,
+        corpusFingerprint(SMOKE!),
+        { ...live, legacyStrictMissing, missingRequired: counts['missing-required'], files: files.length },
+        () => discoverCorpusFingerprints(),
+      );
+      expect(gate.ok, gate.message).toBe(true);
+      const exp = gate.row?.expect;
+
+      expect(counts.extra, `登记表行「${gate.row?.label}」的期望 extra vs 当前盘实测`).toBe(exp?.extra);
 
       // ② 翻转闸：引擎容忍的三档一条不产（多给 / 省略可选 / 个数不可证）
       expect(producedIn('extra'), '「多给」不得产出诊断（引擎 ConvertArg 只吃到 fixedArgCount）').toEqual([]);
@@ -247,10 +301,11 @@ describe('ERBDIAG-C · 用户函数实参 × 真语料', () => {
 
       // ③ 假阳闸：老判据（只认显式 `=`）判出的"少给"绝大多数是引擎合成默认值那一坨；
       //    新判据产出的集合必须是它的真子集，且**每一条产出都能被对拍解释**。
+      //    余量期望值随登记表行走（同 ① 的指纹口径）。
       expect(
-        legacyStrictMissing - counts['missing-required'],
+        live.legacyGap,
         '引擎合成默认值的那些槽（ARG 家族 / 裸名私有变量）必须整条摘掉'
-      ).toBe(44_606);
+      ).toBe(exp?.legacyGap);
       const producedNotExplainable = [...production.keys()].filter((k) => !keys['missing-required'].has(k)).slice(0, 20);
       expect(producedNotExplainable, '规则层产出的每一条都必须是对拍判出的 missing-required').toEqual([]);
 

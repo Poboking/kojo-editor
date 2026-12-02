@@ -61,6 +61,10 @@ describe('P2 · classifyOpenFailure：state 是唯一裁决（慢盘不许假红
     expect(classify({ ...slowDisk, projectOpened: true, opening: false })).toBeNull();
   });
 
+  it('②b 普通文件夹只有 sessionRoot、没有 project ⇒ 同样是成功会话', () => {
+    expect(classify({ ...slowDisk, sessionOpened: true, projectOpened: false })).toBeNull();
+  });
+
   it('③ 两枚裁决位都不成立、仍 welcome 超宽限 ⇒ 才是真回流（旧档位零放宽）', () => {
     const v = classify({ ...slowDisk });
     expect(v).not.toBeNull();
@@ -161,6 +165,7 @@ describe('P2 · cmdOpenProject 的源形状：判死前以 state 复拍，成功
     expect(b).toContain(`const openBtn = d.querySelector('.welcome-open')`);
     expect(b).toContain('opening: !!openBtn && openBtn.disabled === true');
     expect(b).toContain('projectOpened: !!(st && st.project)');
+    expect(b).toContain("sessionOpened: !!(st && typeof st.sessionRoot === 'string' && st.sessionRoot)");
   });
 
   it('② 两族分开交进判据（不再把 toast 并进 notices）', () => {
@@ -174,7 +179,7 @@ describe('P2 · cmdOpenProject 的源形状：判死前以 state 复拍，成功
     const b = body();
     expect(b).toContain('const confirm = await readProbe()');
     expect(b).toContain('if (confirm?.hasTree)');
-    expect(b).toContain('if (confirm && (confirm.projectOpened === true || confirm.opening === true)) continue;');
+    expect(b).toContain('if (confirm && (confirm.sessionOpened === true || confirm.projectOpened === true || confirm.opening === true)) continue;');
     expect(b).toContain('const shot = confirm ?? probe');
     expect(b).toContain('saidOnScreen(shot, reverted)');
     // 既有出口形态逐字保留（固定文案 + exit 1 那条口径由 debug-cli-open-failure 钉着）
@@ -186,12 +191,14 @@ describe('P2 · cmdOpenProject 的源形状：判死前以 state 复拍，成功
     expect(b).toContain('let lastProbe = null');
     expect(b).toContain('正在打开=${lastProbe.opening}');
     expect(b).toContain('工程根=${lastProbe.projectOpened}');
+    expect(b).toContain('会话根=${lastProbe.sessionOpened}');
   });
 
   it('⑤ 成功路径的硬对拍一个字没动（防假绿的 PITFALLS 230 那条腿）', () => {
     const b = body();
     expect(b).toContain(`await waitFor(cdp, \`!!document.querySelector('.file-tree')\``);
-    expect(b).toContain('project.rootDir');
+    expect(b).toContain('s.sessionRoot??(s.project??{}).rootDir');
+    expect(b).toContain("label: 'sessionRoot'");
     expect(b).toContain('打开的目录与请求不一致（假绿拦截）');
   });
 

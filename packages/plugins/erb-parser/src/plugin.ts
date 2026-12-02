@@ -64,7 +64,8 @@ import {
 } from './offload';
 import { parseErbText, scanControlFlow } from './scanner';
 import { checkStructure, erbDocumentSymbols } from './structure';
-import { buildStructureFixes } from './structure-fix';
+import { buildStructureFixes, buildSemanticFixes } from './structure-fix';
+import { planExtractFunction } from './extract-function';
 import { provideErbCompletion, provideErbHover, type ErbHoverAdapterFacts } from './completion';
 import { erbFoldingRanges } from './folding';
 import { buildDimReferenceIndex, buildReferenceIndex, dimNameShapesOf, erbCallTargetDecorations, erbReferenceLocationsAt, referencesOf, scanFileNames, splitErbLines, visibleCodeLineList, type FileDimRefs, type FileRefs } from './references';
@@ -82,7 +83,9 @@ import { definitionTargetsAt, erbReferencesAt, functionAt, labelDefinitionLocati
 import {
   callHierarchySymbolOf,
   incomingCalls,
+  incomingUnprovable,
   outgoingCalls,
+  outgoingUnprovable,
   resolveEnclosingFunction,
 } from './symbols';
 import { erbSemanticTokens } from './semantic-tokens';
@@ -91,9 +94,23 @@ import { arityParamsOf, collectArityDiagnostics, type ArityCatalog } from './ari
 import { collectBuiltinArgDiagnostics } from './builtins';
 import { collectUndefinedNameDiagnostics, type UndefinedNameDiagnosticsInput } from './undefined-name';
 import {
+  baselineOfRecord,
+  buildBaselineFrom,
+  buildSuppressActions,
   collectErbSemanticDiagnostics,
+  DIAGNOSTIC_RULE_KEYS,
+  emptyGovernanceRecord,
+  GOVERNANCE_STORAGE_KEY,
+  governanceProjectOf,
+  policyOfRecord,
+  sanitizeGovernanceRecord,
+  upsertGovernanceRecord,
+  type BaselineProblem,
+  type DiagnosticRuleKey,
   type ErbSemanticDiagnosticsOptions,
   type ErbSemanticDiagnosticsResult,
+  type GovernanceRecord,
+  type RuleSwitchPolicy,
 } from './offload';
 import {
   dimDeclarationSitesOf,
@@ -298,6 +315,10 @@ function functionLocationsOf(refs: readonly ErbFunctionRef[]): EditorSymbolLocat
  *
  * `referencesAvailable` 必填：增量更新后反向引用保守失效，那一刻"空"不是"没有调用关系"，
  * 宿主据此换一句可见说明（铁律 4 不静默）。
+ *
+ * `unprovable`（REFAC 调用层级批）：被双向清单剔除的可枚举点位逐条上交一句说明（归属不到
+ * 调用者 / 目标不在项目名录），不静默漏掉；动态拼接 / 变量名作函数名等索引不收的形态由
+ * 面板扫描边界说明统一交代。空数组 ⇒ 该格缺省不出现。
  */
 export function provideErbCallHierarchy(
   request: EditorLanguageServiceRequest,
@@ -315,12 +336,19 @@ export function provideErbCallHierarchy(
       return { kind: 'callHierarchy', subject: null, incoming: [], outgoing: [], referencesAvailable };
     }
     const subject = callHierarchySymbolOf(fact);
+    const incoming = incomingCalls(idx, null, subject.normalizedName);
+    const outgoing = outgoingCalls(idx, subject);
+    const unprovable = [
+      ...incomingUnprovable(idx, null, subject.normalizedName),
+      ...outgoingUnprovable(idx, subject),
+    ];
     return {
       kind: 'callHierarchy',
       subject,
-      incoming: incomingCalls(idx, null, subject.normalizedName),
-      outgoing: outgoingCalls(idx, subject),
+      incoming,
+      outgoing,
       referencesAvailable,
+      ...(unprovable.length > 0 ? { unprovable } : {}),
     };
   } catch {
     // 判据抛错 ⇒ 弃权：宿主那侧可见地报"这一轮没有供方应答"，不把异常伪装成"没有调用关系"。
@@ -464,8 +492,37 @@ export function createErbParserPlugin(): Plugin {
       let lastFailures: readonly ErbIndexFileFailure[] = [];
       /** 当前项目根（事件载荷用） */
       let currentRoot = '';
+      /**
+       * 当前项目的诊断治理态（ERBDIAG-GOV U2）：规则/码开关策略 + 基线棘轮。
+       *
+       * 缺省空 = 全不关闭、基线为空（与改动前逐字同形；开关只提供能力，不为先上屏
+       * 默认打开任何一项）。记录落插件存储域（`storage`），按项目根键归一；读盘 /
+       * 写盘调度见下方 `loadGovernance` / `persistGovernance`。
+       */
+      let governancePolicy: RuleSwitchPolicy = {
+        disabledCodes: new Set(),
+        disabledRules: new Set(),
+        missingRequiredEnabled: false,
+      };
+      let governanceBaseline = baselineOfRecord(governanceProjectOf(emptyGovernanceRecord(), ''));
+      let governanceRecord: GovernanceRecord = emptyGovernanceRecord();
       /** 代际号：项目切换 / 扫描根变更时作废过期构建的结果 */
       let generation = 0;
+
+      /**
+       * 治理改态 ⇒ 逐文件装饰失效广播（ERBDIAG-GOV 面板接线批）。
+       *
+       * 开关 / 基线 / 影子档翻转改的是插件内存态，缓冲区文本版本没变，既有
+       * `file.changed` 刷新链不会自然触发；这里对已索引的每份文件发既有事件
+       * `editor.decorationsInvalidated`（宿主按路径重算波浪线与问题面板）。
+       * 索引未构建 ⇒ 不发、不猜路径。
+       */
+      function invalidateGovernanceDecorations(): void {
+        if (index === null) return;
+        for (const path of index.files.keys()) {
+          ctx.bus.emit('editor.decorationsInvalidated', { filePath: path });
+        }
+      }
 
       /**
        * 作者工作区全部根（IDX-ROOT）。**每次现读、绝不缓存**：`roots()` 同步读内存数组、
@@ -1612,6 +1669,45 @@ export function createErbParserPlugin(): Plugin {
         });
       }
 
+      /**
+       * 读当前项目的治理记录进持有态（ERBDIAG-GOV U2）。
+       * 读盘 / 清洗抛错一律回退空记录——治理数据丢了可以重设，不许炸启动（与会话
+       * 记录清洗同一门风）。
+       */
+      async function loadGovernance(): Promise<void> {
+        let record: GovernanceRecord;
+        try {
+          record = sanitizeGovernanceRecord(await storage.get<unknown>(GOVERNANCE_STORAGE_KEY));
+        } catch {
+          record = emptyGovernanceRecord();
+        }
+        governanceRecord = record;
+        const proj = governanceProjectOf(record, pathKey(currentRoot));
+        governancePolicy = policyOfRecord(proj);
+        governanceBaseline = baselineOfRecord(proj);
+      }
+
+      /**
+       * 持有态整份落盘：只写插件存储域这一条法定通道，不开放任意目标路径参数。
+       * 写失败记 warn 不回滚内存态（本次会话治理判定照旧；下次启动重读盘）。
+       */
+      async function persistGovernance(): Promise<void> {
+        const record: GovernanceRecord = {
+          v: 1,
+          projects: {
+            ...governanceRecord.projects,
+            [pathKey(currentRoot)]: {
+              disabledCodes: [...governancePolicy.disabledCodes],
+              disabledRules: [...governancePolicy.disabledRules],
+              baseline: Object.fromEntries(governanceBaseline.entries),
+              missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
+            },
+          },
+        };
+        governanceRecord = record;
+        await storage.set(GOVERNANCE_STORAGE_KEY, record);
+      }
+
       const service: ErbParserService = {
         async parseFile(path: string): Promise<ErbFile> {
           const tf = await io.readText(path);
@@ -1694,6 +1790,86 @@ export function createErbParserPlugin(): Plugin {
           if (index === null) return [];
           return referencesOf(index, name);
         },
+
+        /* ---------------- 诊断治理（ERBDIAG-GOV U2：规则开关 + baseline） ----------------
+           纯读内存态 / 经存储域落盘；不碰游戏目录、不开任意写路径。 */
+
+        /** 治理读数：当前项目被关闭的码 / 规则名单 + 基线条目数 + 影子档放行态（面板治理面与命令面读这一份） */
+        governanceSnapshot: () => ({
+          disabledCodes: [...governancePolicy.disabledCodes],
+          disabledRules: [...governancePolicy.disabledRules],
+          baselineCount: governanceBaseline.entries.size,
+          missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
+        }),
+
+        /** 按码关闭 / 恢复一枚码；治理账码在纯函数层拒关，这里只做名单翻转 + 落盘 */
+        async setDiagnosticCodeDisabled(code: string, disabled: boolean): Promise<void> {
+          const upper = code.toUpperCase();
+          const nextCodes = new Set(governancePolicy.disabledCodes);
+          if (disabled) nextCodes.add(upper);
+          else nextCodes.delete(upper);
+          governancePolicy = {
+            disabledCodes: nextCodes,
+            disabledRules: governancePolicy.disabledRules,
+            missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
+          };
+          await persistGovernance();
+          invalidateGovernanceDecorations();
+        },
+
+        /** 按规则关闭 / 恢复一整条规则；未登记的规则名直接忽略（不造第二份名单） */
+        async setDiagnosticRuleDisabled(rule: string, disabled: boolean): Promise<void> {
+          if (!DIAGNOSTIC_RULE_KEYS.includes(rule as DiagnosticRuleKey)) return;
+          const nextRules = new Set(governancePolicy.disabledRules);
+          const key = rule as DiagnosticRuleKey;
+          if (disabled) nextRules.add(key);
+          else nextRules.delete(key);
+          governancePolicy = {
+            disabledCodes: governancePolicy.disabledCodes,
+            disabledRules: nextRules,
+            missingRequiredEnabled: governancePolicy.missingRequiredEnabled,
+          };
+          await persistGovernance();
+          invalidateGovernanceDecorations();
+        },
+
+        /**
+         * 把给定的当前诊断冻结成基线（存量零红；传入条目由调用方从问题账汇总）。
+         * 基线按键计数棘轮：之后只拦增长，收敛后由调用方重钉。
+         */
+        async freezeDiagnosticBaseline(problems: readonly BaselineProblem[]): Promise<void> {
+          const baseline = buildBaselineFrom(problems);
+          governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), { baseline });
+          governanceBaseline = baselineOfRecord(governanceProjectOf(governanceRecord, pathKey(currentRoot)));
+          await persistGovernance();
+          invalidateGovernanceDecorations();
+        },
+
+        /** 清空当前项目基线（回到全部新红；开关名单不动） */
+        async clearDiagnosticBaseline(): Promise<void> {
+          governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), { baseline: {} });
+          governanceBaseline = baselineOfRecord(governanceProjectOf(governanceRecord, pathKey(currentRoot)));
+          await persistGovernance();
+          invalidateGovernanceDecorations();
+        },
+
+        /**
+         * 显式放行 / 收回影子档 `arity/missing-required`（U11）。
+         * 默认关：这一档现有事实区分不开私有数组形参与真缺参，开启即承担整档假阳风险；
+         * 落插件存储域按项目持久化，不写源文件。
+         */
+        async setMissingRequiredEnabled(enabled: boolean): Promise<void> {
+          governancePolicy = {
+            disabledCodes: governancePolicy.disabledCodes,
+            disabledRules: governancePolicy.disabledRules,
+            missingRequiredEnabled: enabled,
+          };
+          governanceRecord = upsertGovernanceRecord(governanceRecord, pathKey(currentRoot), {
+            missingRequiredEnabled: enabled,
+          });
+          await persistGovernance();
+          invalidateGovernanceDecorations();
+        },
       };
 
       // 响应式：项目打开 → 自动构建（根 = 口上根 ∪ 只读基座库根 ∪ 工作区根，见 startBuild）；项目关闭 → 清空
@@ -1707,6 +1883,10 @@ export function createErbParserPlugin(): Plugin {
           index = null;
           generation++;
           activeSignature = '';
+          // 治理态（规则开关 + 基线）随项目根现取；读盘失败保守回退空记录（不阻塞索引）
+          void loadGovernance().catch((err: unknown) =>
+            ctx.log.warn(`Governance record load failed: ${String(err)}`),
+          );
           ctx.log.info(`Project opened; indexing (project roots: ${projectRoots.length})…`);
           // 不阻塞事件（构建可能数秒）；结果通过 kojo.functionChanged 广播
           void startBuild(generation).catch((err: unknown) => {
@@ -1721,6 +1901,14 @@ export function createErbParserPlugin(): Plugin {
           projectRoots = [];
           currentRoot = '';
           activeSignature = '';
+          // 治理态随项目一起退场：不关留下一个项目的开关名单 / 基线 / 影子档给下一个项目
+          governancePolicy = {
+            disabledCodes: new Set(),
+            disabledRules: new Set(),
+            missingRequiredEnabled: false,
+          };
+          governanceBaseline = baselineOfRecord(governanceProjectOf(emptyGovernanceRecord(), ''));
+          governanceRecord = emptyGovernanceRecord();
           generation++;
           // 待增量处理的那批路径属于这个项目：一起丢掉（定时器也撤掉，别在关项目后读盘）
           clearPendingFileChanges();
@@ -1869,6 +2057,8 @@ export function createErbParserPlugin(): Plugin {
               // code）逐条不变——`maxSuggestions: 0` 只掐掉 `message` 尾巴那截"你是不是想写"。
               ...(file.bulk === true ? { maxSuggestions: 0 } : {}),
             },
+            // 治理闸（U2）：项目级开关策略 + 基线快照；缺省空态与旧行为逐字同形
+            governance: { policy: governancePolicy, baseline: governanceBaseline },
           });
           for (const failure of result.failedRules) {
             ctx.log.warn(`ERB diagnostic rule '${failure.rule}' failed for ${file.path}: ${failure.message}`);
@@ -1912,6 +2102,83 @@ export function createErbParserPlugin(): Plugin {
             diagnostics: [fix.diagnostic],
             edits: fix.edits,
             // 有 `edits` 时宿主不调 `run`；仍给以满足契约（并在无改写通道的宿主下无害退化）
+            run: () => undefined,
+          }));
+        },
+      });
+
+      /* ---------------- 💡 忽略此条诊断（行尾 `; kojo:ignore` 指令；ERBDIAG-GOV U1） ----------------
+
+       与结构修复同一门槛：只对能写的路径供；位置闸与 `scope:'document'` 例外口径一致。
+       抑制清单随文件走——写进源文件自身的 ERB 注释，不落外部配置；动作幂等：
+       指令已点名该码就不再出动作，多枚码合并进同一条（细则见 `suppress.ts` 头注）。
+       治理账码（规则失败账 / 非法指令自身）不出忽略动作。 */
+      ctx.slots.register('ui.editor.codeAction', {
+        id: 'erb-suppress',
+        order: 31,
+        provideActions: ({ path, text, line, diagnostics, scope }) => {
+          if (!isDialect(path) || text.length === 0) return [];
+          if (line === undefined && scope !== 'document') return [];
+          if (!io.isWritable(path)) return [];
+          return buildSuppressActions(text, diagnostics ?? [], line).map((action) => ({
+            title: action.title,
+            kind: 'quickfix' as const,
+            diagnostics: [action.diagnostic],
+            edits: action.edits,
+            run: () => undefined,
+          }));
+        },
+      });
+
+      /* ---------------- 💡 提取到新函数（ERBDIAG-REFAC 卡 ①；重构族，不产诊断） ----------------
+
+       选中若干行 → 计划把选区替换成对新函数的调用，并在文末追加 `@NEW_FUNC(形参…)`
+       函数体。纯计划器见 `extract-function.ts` 头注（fail-open 拒绝清单 / 可逆 / 预览=落地）。
+       - 只对**非空选区**的区间请求供；`scope:'document'` 批量口径下不答（重构按选区走）；
+       - 只对能写的路径供（与上面两条 quickfix 同一道只读闸）；
+       - 计划被拒绝（跨边界 / 含声明 / 块未闭合 / 自由变量搬不动 …）⇒ 本次不出动作，不留痕；
+       - 动作不带 `diagnostics`：它是编辑动作，不复用诊断码体系。 */
+      ctx.slots.register('ui.editor.codeAction', {
+        id: 'erb-extract-function',
+        order: 32,
+        provideActions: ({ path, text, selection, scope }) => {
+          if (!isDialect(path) || text.length === 0) return [];
+          if (scope === 'document') return [];
+          if (!selection || selection.startLine < 1 || selection.endLine < selection.startLine) return [];
+          if (!io.isWritable(path)) return [];
+          const plan = planExtractFunction(text, selection);
+          if (!plan.ok) return [];
+          return [
+            {
+              title: plan.title,
+              kind: 'refactor' as const,
+              edits: plan.edits,
+              run: () => undefined,
+            },
+          ];
+        },
+      });
+
+      /* ---------------- 💡 语义诊断快修（ERBDIAG-REFAC 卡 ② · U13） ----------------
+
+       给 FMT / FLOW 两栏里证明得了安全的码位配 quickfix：尾部多余实参（EXTRA）、
+       零读局部 `#DIM`（UNUSED_LOCAL_DIM）。纯计划器见 `structure-fix.ts` 末尾
+       「语义诊断快修」节头注——其余六枚码位为什么不可机械修，逐条写在那张处置表里。
+       - 只对能写的路径供；位置闸与 scope:'document' 例外口径与上面两条 quickfix 一致；
+       - 按 code+行精确应答宿主点明的波浪线；抑制指令已在源头过滤，被抑制的诊断进不来；
+       - 每条动作改完复检同码归零（计划器内 recheckZero 兜底 + 测试闭环钉死）。 */
+      ctx.slots.register('ui.editor.codeAction', {
+        id: 'erb-semantic-fix',
+        order: 33,
+        provideActions: ({ path, text, line, diagnostics, scope }) => {
+          if (!isDialect(path) || text.length === 0) return [];
+          if (line === undefined && scope !== 'document') return [];
+          if (!io.isWritable(path)) return [];
+          return buildSemanticFixes(text, line, diagnostics ?? [], path).map((fix) => ({
+            title: fix.title,
+            kind: 'quickfix' as const,
+            diagnostics: [fix.diagnostic],
+            edits: fix.edits,
             run: () => undefined,
           }));
         },

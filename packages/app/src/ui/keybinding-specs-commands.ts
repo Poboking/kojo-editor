@@ -89,7 +89,7 @@ const STATUS_BAR_SPECS: readonly KeybindingSpec[] = [
  * - `Ctrl+Shift+E` 聚焦资源管理器：与 VS Code 一致（E = Explorer）；宿主表里
  *   `Ctrl+Shift+` 族只有 f/h/m/p/s/y/t，E 是空位。
  *
- * 项目类三条**刻意不给缺省键**：「关闭项目」「打开最近项目」都是换现场的动作，
+ * 项目类其余动作**刻意不给缺省键**：「关闭项目」「打开最近项目」都是换现场的动作，
  * 误按的代价是作者当前的工作区被切走——与「关闭编辑器组」同一取舍（见静态表那条注释）。
  * 「在资源管理器中显示当前文件」也不给：它与标签/面包屑右键同义，桌面壳专属（浏览器里点了必失败），
  * 用 `when` 灰在面板里反而更诚实。
@@ -110,7 +110,7 @@ const GROUP_AND_PROJECT_SPECS: readonly KeybindingSpec[] = [
   // 标题与 `ShellLayout` 的 shellCommands 逐字相同（键位页与面板两处一个名字）。
   { id: 'workbench.searchEverywhere', title: '全局搜索（Search Everywhere）', category: '工作台', rebindable: true, note: '双击 Shift 呼出（设置里可关）；面板内 Alt+1..4 / Ctrl+Tab 切范围' },
   { id: 'workbench.closeProject', title: '关闭项目', category: '项目', rebindable: true },
-  { id: 'workbench.openProjectFolder', title: '打开项目文件夹…', category: '项目', rebindable: true },
+  { id: 'workbench.openProjectFolder', title: '打开项目文件夹…', category: '项目', keys: 'ctrl+k ctrl+o', rebindable: true },
   { id: 'workbench.openRecentProjects', title: '打开最近项目…', category: '项目', rebindable: true, note: '与项目名旁「更多」菜单同一张表' },
   { id: 'workbench.showFileInOsExplorer', title: '在资源管理器中显示当前文件', category: '项目', rebindable: true, note: '仅桌面壳；系统文件管理器里选中它' },
   // 真另存为（1028 批）：转档式另存为——buffer 转到新路径继续编辑，原盘文件一字节不动。

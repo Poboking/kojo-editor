@@ -29,8 +29,11 @@
  *   node tools/mcp-inventory.mjs --print --markdown
  *   node tools/mcp-inventory.mjs --json                   # 机器可读摘要（稳定 schema，见下）
  *   node tools/mcp-inventory.mjs --root <dir> --print     # 对拍夹具（见 tools/tests/mcp-inventory.test.ts）
+ *   node tools/mcp-inventory.mjs --check                  # 缺源闸：missingSources 非空 ⇒ exit 1 并逐条点名
  *
  * 输出格式优先级：`--markdown`（人类草案）> `--json`（机器摘要）> `--print` / 缺省（全量 JSON）。
+ * `--check` 可与上述任一格式 / `--root` 叠加：输出格式照旧，退出码以缺源判定为准；
+ * 只给 `--check`（无格式开关）时打一行人话结论。
  *
  * `--json` 机器摘要（自身 schemaVersion 从 1 起，与全量 JSON 的 SCHEMA_VERSION 独立演进）：
  *   { schemaVersion, generatedBy, counts, gaps[], writeLegs }
@@ -45,7 +48,7 @@
  * （real-sources-io.ts 的 ioTools ∪ real-sources.ts 的 buildUiSupplemental），缺口登记读
  * MCP_TOOL_GAP_MAP，**不硬编码、不猜**；腿源缺席时如实标注（sourcesMissing）。
  *
- * 退出码：0 = 完成（盘点草案不是质量闸，缺源不判红）；2 = 参数错。
+ * 退出码：0 = 完成（默认盘点草案不是质量闸，缺源不判红）；1 = `--check` 且 missingSources 非空；2 = 参数错。
  */
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -291,6 +294,7 @@ const WIRED_REASON_CLASS = 'wired';
  */
 function wiringCostFor(source, gap, reason) {
   if (reason === WIRED_REASON_CLASS) return { cost: 'wired', priority: null };
+  if (INTENTIONALLY_UNREGISTERED.has(gap)) return { cost: 'intentionally-unregistered', priority: 'P4' };
   if (source === 'plugins') return { cost: 'needs-UI', priority: 'P3' };
   if (source === 'rust') {
     // 与 deferredReason 同序同则：危险档 → mcp 内建 → 写/UI 混合桶（再细分）→ 只读原语兜底。
@@ -317,8 +321,29 @@ function wiringCostFor(source, gap, reason) {
   return { cost: 'unknown', priority: 'P3' };
 }
 
+/**
+ * 已判性「刻意不登记」名单（WP-5，2026-11-28）：机器读数必须与文档结论一致——
+ * 不能一边在 `docs/mcp/README.md` §10.5 写「刻意不登记」，一边在 inventory 里标成
+ * 「保留缺口，宿主后续按需补」。每条带判性理由；新增条目必须同批更新该文档段落。
+ *
+ * 注：`read_file_bytes_raw` 不在此表——它已由结构化面 `fs.readFilesRaw` 覆盖（wired）。
+ */
+const INTENTIONALLY_UNREGISTERED = new Map([
+  [
+    'updater_relaunch',
+    '重启动作：进程生命周期属面向人的操作，MCP 不提供触发器（避免模型把宿主重启当普通工具）。',
+  ],
+  [
+    // debug 源里的 gap name 就是 `actions`（无 `debug.` 前缀）。
+    'actions',
+    '注入面不可达：调试 API 的 actions 不是稳定读数面，没有可核对的落地观察件。',
+  ],
+]);
+
 /** 剩余缺口的显式原因（按类别生成，不逐条编造；诚实标注「有真源但本波未接线」）。 */
 function deferredReason(source, gap) {
+  const judged = INTENTIONALLY_UNREGISTERED.get(gap);
+  if (judged) return `刻意不登记（已判性）：${judged}`;
   if (source === 'rust') {
     if (/^(launcher_|market_|open_url_external$|export_file$|remove_|rename_path$)/.test(gap)) {
       return '危险工具（privileged）：默认不进 tools/list，须宿主经第四张表逐会话批准。';
@@ -690,6 +715,13 @@ function markdownDraft(inv) {
 
 /* ---------------- CLI ---------------- */
 
+/** 缺源闸的逐条原因（只说「为什么判缺失」，不复述盘点口径）。 */
+function missingSourceReason(src) {
+  return src === `${SOURCES.pluginsDir}/*`
+    ? '目录不存在或无可解析的 .ts/.tsx 源码（槽贡献读数为 0）'
+    : '文件不存在或不可读（该源读数为 0）';
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const rootIdx = argv.indexOf('--root');
@@ -699,18 +731,34 @@ async function main() {
     return;
   }
   const root = rootIdx >= 0 ? path.resolve(argv[rootIdx + 1]) : path.resolve(import.meta.dirname, '..');
+  const wantCheck = argv.includes('--check');
   const wantMarkdown = argv.includes('--markdown');
   const wantMachine = argv.includes('--json');
   const wantPrint = argv.includes('--print') || wantMarkdown || wantMachine || argv.length === 0;
-  if (!wantPrint) return;
+  if (!wantPrint && !wantCheck) return;
   const inv = await buildInventory(root);
   // 格式优先级（见文件头）：--markdown（人类草案）> --json（机器摘要）> --print / 缺省（全量 JSON）。
-  const out = wantMarkdown
-    ? inv.markdown
-    : wantMachine
-      ? `${JSON.stringify(machineSummary(inv), null, 2)}\n`
-      : `${JSON.stringify(inv, null, 2)}\n`;
-  process.stdout.write(out);
+  if (wantPrint) {
+    const out = wantMarkdown
+      ? inv.markdown
+      : wantMachine
+        ? `${JSON.stringify(machineSummary(inv), null, 2)}\n`
+        : `${JSON.stringify(inv, null, 2)}\n`;
+    process.stdout.write(out);
+  }
+  if (!wantCheck) {
+    process.exitCode = 0;
+    return;
+  }
+  // --check：守体检没守的那一条——某条接线指向的源已经不存在了（mcp-health 不读 missingSources）。
+  // 输出格式照旧（上面已按开关打完），退出码以缺源判定为准；只给 --check 时补一行人话结论。
+  if (inv.missingSources.length > 0) {
+    process.stderr.write(`mcp-inventory --check: FAIL — ${inv.missingSources.length} 处真源缺失（接线指向的源已不存在）\n`);
+    for (const src of inv.missingSources) process.stderr.write(`  - ${src}：${missingSourceReason(src)}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  if (!wantPrint) process.stdout.write('mcp-inventory --check: PASS — 四处真源齐全（missingSources = 0）\n');
   process.exitCode = 0;
 }
 

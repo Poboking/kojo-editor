@@ -64,7 +64,7 @@
  */
 import type * as Monaco from '../monaco/entry';
 import { CJK_AMBIGUOUS_WHITELIST, CJK_WORD_SEPARATORS } from '../monaco/word-separators';
-import { loadLayoutPref, type LayoutPref } from './layout-pref';
+import { loadEffectiveLayoutPref, type LayoutPref } from './layout-pref';
 import { loadFindSeedPref, type FindSeedPref } from './find-pref';
 
 /** 大文件阈值（行）：≥ 此行数即降级若干"全文级"Monaco 特性 */
@@ -420,7 +420,8 @@ export function findPrefPatch(pref: FindSeedPref = loadFindSeedPref()): EditorOp
  */
 export function layoutPrefPatch(
   lineCount = 0,
-  pref: LayoutPref = loadLayoutPref(),
+  // 生效值 = 全局偏好 ⊕ 当前项目覆盖（workspace-overrides）；loadLayoutPref() 仍是全局那份
+  pref: LayoutPref = loadEffectiveLayoutPref(),
 ): EditorOptionPatch {
   return {
     wordWrap:

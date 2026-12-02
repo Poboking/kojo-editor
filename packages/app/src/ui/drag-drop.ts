@@ -56,10 +56,9 @@ export const UNKNOWN_FILE_REASON = '这类文件本软件打不开';
 /** 文件落地面里目录仍不给开（stat 落地处剔下时给的理由） */
 export const DIRECTORY_REASON = '拖进来要是文件，不是文件夹';
 export const UNREADABLE_REASON = '找不到这个文件，或当前读不了它';
-/** 未打开项目时拖文件的拒绝理由：逐文件进聚合通知（宿主不再单独弹 gate） */
-export const PROJECT_GATE_MESSAGE = '没打开游戏项目之前，文件拖不进来：请先在欢迎页选好游戏目录。';
 /** 一次拖了多个文件夹：第一个生效，其余进聚合通知 */
 export const ONE_DIRECTORY_REASON = '文件夹一次只打开一个，其余先忽略';
+/** 欢迎页没有可继承的文件夹根：第一枚文件生效，其余明确忽略 */
 /** opening/boot 态拖入：项目还没就绪，什么都接不住——说一句，不静默 */
 export const NOT_READY_MESSAGE = '正在准备界面，等就绪后再拖一次就能打开了。';
 
@@ -77,6 +76,11 @@ export function isProjectDetectionError(e: unknown): boolean {
  *  壳层零游戏名词（铁律 1）：支持哪些游戏是适配器的事，这里不点名，只说"不认识"。 */
 export function notGameDirMessage(dir: string): string {
   return `「${basename(dir)}」不是可识别的游戏目录。`;
+}
+
+/** 普通文件夹已先建立，适配器识别只是增强失败时的非终止提示。 */
+export function folderOpenedMessage(dir: string): string {
+  return `「${basename(dir)}」已作为普通文件夹打开。`;
 }
 
 /** 拖拽这条路径检测失败：顺势引导去「导入项目」向导的人话 */
@@ -205,10 +209,14 @@ export async function splitByStat(
   const files: string[] = [];
   const unreadable: string[] = [];
   for (const p of paths) {
-    const st = await io.stat(p);
-    if (st === null) unreadable.push(p);
-    else if (st.isDirectory) directories.push(p);
-    else files.push(p);
+    try {
+      const st = await io.stat(p);
+      if (st === null) unreadable.push(p);
+      else if (st.isDirectory) directories.push(p);
+      else files.push(p);
+    } catch {
+      unreadable.push(p);
+    }
   }
   return { directories, files, unreadable };
 }
@@ -222,17 +230,22 @@ export interface DropRouting {
   /** 当前项目根目录（null = 未开）；拖入同一个目录视作重载 */
   readonly currentProjectDir: string | null;
   readonly openFile: (path: string) => void;
-  readonly openProject: (dir: string) => void;
-  readonly reloadProject: () => void;
+  /**
+   * 欢迎页拖入文件（一个或多个）：宿主以**第一个文件的父目录**建立轻量 folder session，
+   * 再按拖入顺序把每个文件都开成标签（EDW-WS-MODEL 第五格「松散多文件工作区」）。
+   */
+  readonly openFilesInFolder: (paths: readonly string[]) => void | Promise<void>;
+  readonly openProject: (dir: string) => void | Promise<void>;
+  readonly reloadProject: () => void | Promise<void>;
   readonly notify: (message: string) => void;
 }
 
 /**
  * drop 落地总路由（宿主调用）：
- * - 文件夹是项目入口（欢迎页与项目态同权，对标 VSCode）：第一个生效，其余进聚合通知；
+ * - 文件夹是会话入口（欢迎页与项目态同权，对标 VSCode）：第一个生效，其余进聚合通知；
  * - 项目态换目录 → 交给宿主 openProject（SAFE-1 起换根脏确认收口在它的守卫里，
  *   与 recent 点击 / chooseAndOpen 同一条决策链）；拖入当前目录 → 重载；
- * - 文件只在项目态开标签；欢迎页拖文件逐个给 gate 理由；
+ * - 项目态文件直接开标签；欢迎页文件以父目录建立轻量 folder session 后打开；
  * - 所有拒绝聚合成**一条**人话通知，绝不静默丢弃。
  */
 export async function routeDroppedPaths(r: DropRouting): Promise<void> {
@@ -243,16 +256,18 @@ export async function routeDroppedPaths(r: DropRouting): Promise<void> {
       rejected.push({ path: dir, reason: ONE_DIRECTORY_REASON });
       continue;
     }
-    if (r.projectOpen && r.currentProjectDir === dir) r.reloadProject();
-    else r.openProject(dir);
+    if (r.projectOpen && r.currentProjectDir === dir) await r.reloadProject();
+    else await r.openProject(dir);
   }
   if (split.files.length > 0) {
+    const { files, rejected: badExt } = classifyDrop(split.files);
+    rejected.push(...badExt);
     if (r.projectOpen) {
-      const { files, rejected: badExt } = classifyDrop(split.files);
       for (const f of files) r.openFile(f);
-      rejected.push(...badExt);
-    } else {
-      for (const f of split.files) rejected.push({ path: f, reason: PROJECT_GATE_MESSAGE });
+    } else if (files.length > 0) {
+      // 松散多文件工作区（EDW-WS-MODEL 第五格）：欢迎态拖进来的文件**全部**开标签，
+      // 不再"只认第一个"——父目录会话由宿主以首个文件的父目录建立。
+      await r.openFilesInFolder(files);
     }
   }
   if (rejected.length > 0) r.notify(formatRejections(rejected));

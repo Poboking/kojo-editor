@@ -32,6 +32,10 @@ const base = {
   tauri: true,
   kernelReady: true,
   onOpenDirectory: () => {},
+  onNewFile: () => {},
+  onOpenFile: () => {},
+  newFileKeybinding: 'Ctrl+N' as string | null,
+  openFileKeybinding: 'Ctrl+O' as string | null,
   onOpenRecent: () => {},
   onRemoveRecent: () => {},
   onClearRecent: () => {},
@@ -66,9 +70,63 @@ describe('欢迎页 · 去标签栏（用户反馈第 2 条）', () => {
 });
 
 describe('欢迎页 · 卡片', () => {
+  it('主 CTA 是任意文件夹入口，安全提示给的是可走通的授权入口', () => {
+    const html = render();
+    expect(html).toContain('aria-label="开始工作"');
+    expect(html).toContain('任意文件夹先按普通文件夹打开，再尝试识别游戏');
+    // EDW-P0-AUTH（2026-12-01）：不再说"不会自动授予写权限"这种没有下文的死路——
+    // 只读态有确定入口（状态栏徽章 → 原生确认框），文案必须指向它。
+    expect(html).toContain('允许编辑器写入这个文件夹');
+    expect(html).not.toContain('不会自动授予写权限');
+    expect(html).not.toContain('打开目录即自动识别游戏');
+  });
+
   it('卡片有 aria-label="欢迎"（region 语义，替代旧 tabpanel）', () => {
     const html = render();
     expect(html).toContain('class="welcome-card" role="region" aria-label="欢迎"');
+  });
+});
+
+describe('欢迎页 · ERB 编辑器优先入口', () => {
+  it('主入口是新建文件与打开文件；打开文件夹保留为次级入口', () => {
+    const html = render();
+    const text = html.replace(/<[^>]+>/g, '');
+    const newFile = text.indexOf('新建文件从空白 ERB 开始Ctrl+N');
+    const openFile = text.indexOf('打开文件…Ctrl+O');
+    const openFolder = text.indexOf('打开文件夹…');
+    expect(newFile).toBeGreaterThan(-1);
+    expect(openFile).toBeGreaterThan(newFile);
+    expect(openFolder).toBeGreaterThan(openFile);
+  });
+
+  it('快捷键提示读取有效键位；解绑后不保留旧 kbd 文案', () => {
+    const rebound = parse(render({ newFileKeybinding: 'Alt+N', openFileKeybinding: 'Alt+O' }));
+    const actions = rebound.querySelectorAll('.welcome-actions > button');
+    expect(actions[0]?.querySelector('kbd')?.textContent).toBe('Alt+N');
+    expect(actions[1]?.querySelector('kbd')?.textContent).toBe('Alt+O');
+    const unbound = parse(render({ newFileKeybinding: null, openFileKeybinding: null }));
+    expect(unbound.querySelectorAll('.welcome-start kbd.hint')).toHaveLength(0);
+  });
+
+  it('品牌先报 ERB 编辑器身份，不再把口上当成第一定位', () => {
+    const html = render();
+    expect(html).toContain('ERB 编辑器 · 结构感知 × 一切皆插件');
+    expect(html).not.toContain('era 口上编辑器');
+  });
+
+  it('三个开始动作都有语义图标；快捷键用 kbd 表达', () => {
+    const doc = parse(render());
+    const start = doc.querySelector('.welcome-start')!;
+    const actions = Array.from(start.querySelectorAll<HTMLButtonElement>('.welcome-actions > button'));
+    expect(actions).toHaveLength(3);
+    expect(actions.map((button) => button.querySelector('svg')?.getAttribute('viewBox'))).toEqual([
+      '0 0 16 16',
+      '0 0 16 16',
+      '0 0 16 16',
+    ]);
+    expect(start.querySelectorAll('kbd.hint')).toHaveLength(2);
+    expect(actions[0]!.querySelector('kbd')?.textContent).toBe('Ctrl+N');
+    expect(actions[1]!.querySelector('kbd')?.textContent).toBe('Ctrl+O');
   });
 });
 
@@ -191,6 +249,29 @@ function hasAncestor(el: Element | null, tagName: string): boolean {
   }
   return false;
 }
+
+describe('欢迎页 · 开始工作控件的统一节拍', () => {
+  it('主行动独占一行，两个次级行动并列；窄屏再收回单列', () => {
+    const actions = cssSrc.match(/\.welcome-actions\s*\{[^}]*\}/)?.[0];
+    expect(actions).toContain('display: grid');
+    expect(actions).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+    expect(cssSrc).toMatch(/\.welcome-action,\s*\.welcome-resume\s*\{[^}]*grid-column:\s*1 \/ -1/);
+    expect(cssSrc).toMatch(/\.welcome-screen \.welcome-action-secondary\s*\{[^}]*grid-column:\s*span 1/);
+    expect(cssSrc).toMatch(/@media\s*\(max-width:\s*560px\)\s*\{[\s\S]*?\.welcome-actions\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  });
+
+  it('次级行动保持 44px 命中区，主行动不再用彩色泛光抢注意力', () => {
+    const secondary = [...cssSrc.matchAll(/\.welcome-screen \.welcome-action-secondary\s*\{([^}]*)\}/g)]
+      .map((match) => match[0]!)
+      .find((rule) => rule.includes('min-height'));
+    expect(secondary).toContain('min-height: 44px');
+    expect(secondary).toContain('box-shadow: var(--edge-raise)');
+    const primary = cssSrc.match(/\.welcome-screen \.welcome-new-file\s*\{[^}]*\}/)?.[0];
+    expect(primary).toContain('box-shadow:');
+    expect(primary).toContain('var(--shadow-1)');
+    expect(primary).not.toMatch(/rgb\(var\(--accent-rgb\)/);
+  });
+});
 
 describe('欢迎页 · 两态重构：首屏只留三件事', () => {
   it('main 首屏同权重信息块恰为 3（品牌头 + 主 CTA 区 + 最近项目区），折叠层不计入', () => {

@@ -526,6 +526,48 @@ export function subscribe(listener: () => void): () => void {
   };
 }
 
+/* ---------------- 治理读数宿主座（ERBDIAG-GOV 面板接线批） ---------------- */
+
+/**
+ * 与服务 `governanceSnapshot` 同形的只读投影（结构同构；面板不反向依赖插件实现）。
+ * 名单 / 基线数 / 影子档状态全部以服务内存态为唯一真源，面板不在本地再算一份。
+ */
+export interface GovernanceSnapshotView {
+  /** 被按码关闭的码名单（大写归一） */
+  readonly disabledCodes: readonly string[];
+  /** 被按规则关闭的规则键名单 */
+  readonly disabledRules: readonly string[];
+  /** 当前项目基线冻结条目数 */
+  readonly baselineCount: number;
+  /** 影子档 `arity/missing-required` 是否被项目治理显式放行 */
+  readonly missingRequiredEnabled: boolean;
+}
+
+/**
+ * 面板 → 宿主的治理读数能力座（模块级单座，与 `problem-fix` 宿主座同法）。
+ *
+ * 座为 `null`（未装配 / 已卸载）⇒ 面板不画治理区——能力缺席是可见的（没有治理段），
+ * 不是按了没反应的死按钮（铁律 4）。纯读：座上两个 getter 都不许带写动作。
+ */
+export interface GovernanceHost {
+  /** 项目级治理快照；无服务 / 取不到 ⇒ `null`（面板如实按未接入处理，不猜空名单） */
+  readonly snapshot: () => GovernanceSnapshotView | null;
+  /** 某路径当前打开文本；未打开 ⇒ `null`（抑制指令解析用；不读盘猜） */
+  readonly documentOf: (path: string) => { readonly text: string } | null;
+}
+
+let governanceHost: GovernanceHost | null = null;
+
+/** 装配 / 更换治理读数座；卸载清座传 `null`。 */
+export function setGovernanceHost(host: GovernanceHost | null): void {
+  governanceHost = host;
+}
+
+/** 读当前治理读数座；缺省 `null`。 */
+export function readGovernanceHost(): GovernanceHost | null {
+  return governanceHost;
+}
+
 /* ---------------- 诊断计数的唯一派生（面板 / 状态栏 / 文件树共用） ---------------- */
 
 /** 三档计数（`info` 也数——面板表头要给人看；文件树只取错误/警告两档，见 `FileTree`） */

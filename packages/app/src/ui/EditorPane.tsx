@@ -51,7 +51,8 @@ import { reportLargeFileTier, subscribeLargeFileNotices } from './large-file-not
 import { subscribeRenameNotices } from './rename-preview';
 import { SaveWarningDialog } from './SaveWarningDialog';
 import { applySizeTier, quickSuggestionsFor } from './editor-options';
-import { AUTOSAVE_IDLE_MS, decideAutosave, loadAutosavePref } from './autosave-pref';
+import { AUTOSAVE_IDLE_MS, autosaveFiresOn, decideAutosave, loadAutosavePref, type AutosaveTrigger } from './autosave-pref';
+import { workspaceAutosaveBlocked } from './workspace-trust';
 import { ErbReadonlyAskDialog, ErbUnlockDialog, SugarViewIntroDialog } from './SugarViewDialogs';
 import { decideExternalChange, isSelfWriteEcho, matchOpenedPath, openExternalChangeDiff } from './external-change';
 import { applyDiskText } from './disk-text-sync';
@@ -116,7 +117,8 @@ import { isInWorkspaceFile } from './file-area';
 // KW16 标签色轨批（2026-11-02）：「这份文件此刻能不能动手」那句判据从本文件的八处内联
 // 表达式收进 `editor-editability.ts`（同一把尺子，两处消费：这里 + 标签栏色轨）。
 // 搬家不改语义——解锁集合的真源仍是本组件那一只 ref，模块只是经它读、经它判。
-import { canEditNow, notifyEditabilityChange } from './editor-editability';
+import { isUntitledPath } from './untitled-document';
+import { canEditNow, notifyEditabilityChange, useEditabilityRevision } from './editor-editability';
 // C1 反向下行批：光标位点广播的载荷构造 + 连续相同载荷去重（纯逻辑，单测在 app/tests）
 import { createCursorBroadcaster, cursorMovedPayload } from './cursor-broadcast';
 // 问题汇总：refreshMarkers 逐文件整份发布两层波浪线（erb-parser / condition-extractor）到 problem-store
@@ -333,6 +335,8 @@ interface Props {
   onDirtyChange?: (path: string, dirty: boolean) => void;
   /** 注册编辑器动作句柄（宿主"保存并关闭 / 全部保存"流程用；卸载时以 null 注销） */
   registerActions?: (actions: EditorPaneActions | null) => void;
+  /** Untitled 首次保存：交给宿主选真实落点；绝不直接写虚拟路径 */
+  onSaveUntitled?: (path: string) => Promise<boolean>;
   /** 重授权入口（通知 action「去授权」落地处） */
   onReauth: () => void;
   /** 编辑器状态上抛（状态栏右区显示编码/EOL/行数 + A9 选区/光标读数；卸载或无文件时 null；autosavedAt 走同一条链路，A6 状态栏轻指示） */
@@ -402,6 +406,7 @@ export function EditorPane({
   revealFocus,
   onDirtyChange,
   registerActions,
+  onSaveUntitled,
   onReauth,
   onStatusInfo,
   onFocused,
@@ -429,6 +434,8 @@ export function EditorPane({
   const openPathsRef = useRef<readonly string[]>(openPaths);
   /** 重授权入口 ref（同上：Monaco 回调与保存句柄只注册一次，须读最新值） */
   const onReauthRef = useRef<() => void>(onReauth);
+  const onSaveUntitledRef = useRef(onSaveUntitled);
+  onSaveUntitledRef.current = onSaveUntitled;
   /** 焦点上抛 ref（SPLIT-1：编辑器聚焦 ⇒ 宿主把焦点组切到本组） */
   const onFocusedRef = useRef<(() => void) | undefined>(onFocused);
   /**
@@ -726,6 +733,7 @@ export function EditorPane({
   const eolSwitchAllowed = useCallback(
     (path: string): boolean => {
       if (sugarModelRef.current !== null) return false;
+      if (isUntitledPath(path)) return true;
       if (!kernel.io.isWritable(path)) return false;
       const canEdit = canEditAt(path);
       return !sourceReadOnlyGate(path, { inWorkspace: inWorkspace(path), canEdit });
@@ -963,11 +971,17 @@ export function EditorPane({
         publish: (path, decorations) => {
           const model = entriesRef.current.get(path)?.model;
           if (!model || model.isDisposed()) return; // 发布时标签已关：什么都不做
-          monaco.editor.setModelMarkers(model, MARKER_OWNER, decorationsToMarkers(monaco, model, decorations));
+          // 影子诊断两处都不上屏（ERBDIAG 三路池）：波浪线与问题面板同一份过滤，不留第二口径。
+          const onScreen = decorations.filter((d) => d.shadow !== true);
+          monaco.editor.setModelMarkers(
+            model,
+            MARKER_OWNER,
+            decorationsToMarkers(monaco, model, onScreen),
+          );
           // 同一份 decorations 发布到问题面板：两层波浪线（结构 error / 表达式 warning）在此汇总成可展开列表
           setProblems(
             path,
-            decorations.map((d) => ({
+            onScreen.map((d) => ({
               path,
               line: d.line,
               // W9：波浪线本来就带列区间，面板此前没接住 ⇒ 同一个位置两条腿落两个地方
@@ -1145,7 +1159,8 @@ export function EditorPane({
     onReauthRef.current = onReauth;
     onDirtyChangeRef.current = onDirtyChange;
     onStatusInfoRef.current = onStatusInfo;
-  }, [onReauth, onDirtyChange, onStatusInfo]);
+    onSaveUntitledRef.current = onSaveUntitled;
+  }, [onReauth, onDirtyChange, onStatusInfo, onSaveUntitled]);
   // 保存告警镜像（A6 护栏读它：定时器闭包拿不到 state 最新值）
   useEffect(() => {
     pendingChoiceRef.current = pendingChoice;
@@ -1501,6 +1516,35 @@ export function EditorPane({
     pushSelStatus(true);
   }, [directMode, kernel, applySugarView, pushSelStatus]);
 
+  /**
+   * 可写性门铃（EDW-P0-AUTH）：文件夹授权成功后 `io.isWritable` 翻了、活动文件没换，
+   * 不重挂 `readOnly` 就成"存得下、打不了字"。只读真 model：糖预览是派生只读面。
+   */
+  const editabilityRevision = useEditabilityRevision();
+  useEffect(() => {
+    const ed = editorRef.current;
+    const p = filePathRef.current;
+    if (!ed || !p || sugarModelRef.current !== null) return;
+    const entry = entriesRef.current.get(p);
+    if (!entry || ed.getModel() !== entry.model) return;
+    const canEdit = canEditAt(p);
+    applyEditabilityAndSuggest(ed, sourceReadOnlyGate(p, { inWorkspace: inWorkspace(p), canEdit }));
+    pushSelStatus(true);
+  }, [editabilityRevision, applyEditabilityAndSuggest, pushSelStatus]);
+
+  // 插件内存里的装饰真源换代（KW-14：回放 publish 出台词标注）→ 宿主失效同版本缓存并重跑。
+  // 这不改文件、不广播文档真相：只让 `ui.editor.decorator` 的下一轮现取成为屏上真相。
+  useEffect(() => {
+    return kernel.bus.on('editor.decorationsInvalidated', (p) => {
+      for (const [path, entry] of entriesRef.current) {
+        if (pathKey(path) !== pathKey(p.filePath)) continue;
+        markerRunner.invalidate(path);
+        if (refreshMarkersRef.current) refreshMarkersRef.current(entry.model, path);
+        break;
+      }
+    });
+  }, [kernel, markerRunner]);
+
   // 糖视图开关意图 → 宿主落地（插件发意图、宿主渲染；与 editor.liftPreview.show 同款）
   useEffect(() => {
     return kernel.bus.on('editor.sugarView.set', (p) => {
@@ -1678,6 +1722,14 @@ export function EditorPane({
     async (path: string, choices?: EditorSaveChoices, quiet = false): Promise<SaveFileOutcome> => {
       const entry = entriesRef.current.get(path);
       if (!entry) return { path, status: 'failed', message: '标签已不在编辑器中' };
+      if (isUntitledPath(path)) {
+        return withPathLock(sharedSaveLock, path, async (): Promise<SaveFileOutcome> => {
+          const saveUntitled = onSaveUntitledRef.current;
+          if (!saveUntitled) return { path, status: 'failed', message: '当前宿主不支持 Untitled 首次保存' };
+          const saved = await saveUntitled(path);
+          return saved ? { path, status: 'saved' } : { path, status: 'failed', message: '尚未保存到真实路径' };
+        }, (): SaveFileOutcome => ({ path, status: 'skipped-busy' }));
+      }
       saveRacedRef.current = false; // 每次保存尝试重记竞态（A6 失败守卫读这一位）
       // EOL 覆盖位在**保存时点**复核（不早缓存）：切了又撤销（Ctrl+Z 回基线）时
       // model 行尾已回原档，覆盖位就地作废——保存退回缺省，不把旧意图强行落盘
@@ -1703,7 +1755,9 @@ export function EditorPane({
             if (!quiet) {
               notify({
                 kind: 'error',
-                message: '保存被拒绝：项目当前为只读（写权限未批准或批准已失效）。',
+                // 文案对两态都成立（EDW-P0-AUTH）：游戏项目是"这份文件所在的目录没获批准"，
+                // 普通文件夹是"这个文件夹还没授权"——按钮那一下会按当前会话给出对的那条路。
+                message: '保存被拒绝：这份文件当前只读（它所在的文件夹还没有获准写入）。',
                 action: { label: '去授权', run: () => onReauthRef.current() },
               });
               // 用户已表达明确的写入意图 → 软件主动重弹授权对话框（实机反馈：让用户自己去
@@ -1856,6 +1910,15 @@ export function EditorPane({
   const saveAll = useCallback(async (): Promise<boolean> => {
     const targets = openPathsRef.current.filter((p) => computeDirty(p));
     if (targets.length === 0) return true;
+    // Untitled 首次保存会连续弹系统对话框：串行处理，避免多个原生对话框互相遮挡。
+    if (targets.some(isUntitledPath)) {
+      let ok = true;
+      for (const path of targets) {
+        if (!(await savePathDetailed(path, undefined, true))) ok = false;
+      }
+      if (!ok) notify({ kind: 'error', message: '有未保存文档尚未落盘——内容仍在编辑器中。' });
+      return ok;
+    }
     const { ok, receipt } = await runSaveBatch(targets, (p) => savePathDetailed(p, undefined, true));
     if (receipt) {
       notify({
@@ -1930,6 +1993,7 @@ export function EditorPane({
   const forceReloadPathsRef = useRef(new Set<string>());
   const reloadFromDisk = useCallback(
     async (path: string): Promise<void> => {
+      if (isUntitledPath(path)) return; // 虚拟文档没有盘面，绝不 readText
       const entry = entriesRef.current.get(path);
       if (!entry) return; // 该文件未打开 → 与编辑器无关
       const forced = forceReloadPathsRef.current.delete(path);
@@ -2156,13 +2220,14 @@ export function EditorPane({
    * 失败如实进通知队列，但同一文件连败只报一次（销账点 = 保存成功 / 关标签）。
    */
   const runAutosave = useCallback(
-    async (path: string): Promise<void> => {
+    async (path: string, trigger: AutosaveTrigger = 'idle'): Promise<void> => {
       // 只管活动标签；per-path 锁被手动保存在途占住 = 这一拍放弃（下一次输入会重新计时）
       if (path !== filePathRef.current || sharedSaveLock.isBusy(path)) return;
       const entry = entriesRef.current.get(path);
       if (!entry || entry.model.isDisposed()) return;
       const decision = decideAutosave({
         mode: loadAutosavePref(),
+        trigger,
         dirty: computeDirty(path),
         saving: false,
         saveWarningPending: pendingChoiceRef.current !== null,
@@ -2170,7 +2235,7 @@ export function EditorPane({
         sugarView: sugarModelRef.current !== null,
         // SAVE-BUTTON-IO-SEAM（出路②）：宿主拒过的目录里自动保存同样必然失败——按与保存
         // 按钮同一个判定跳过（不是放宽写域，是不再对着必然被拒的路径白敲 IPC）。
-        writable: kernel.io.isWritable(path) && !saveBlockedByHostWriteDomain(path),
+        writable: !isUntitledPath(path) && kernel.io.isWritable(path) && !saveBlockedByHostWriteDomain(path),
       });
       if (decision !== 'run') return;
       if (await saveRef.current()) {
@@ -2208,7 +2273,10 @@ export function EditorPane({
   const runAutosaveRef = useRef(runAutosave);
   runAutosaveRef.current = runAutosave;
   const scheduleAutosave = useCallback((): void => {
-    if (loadAutosavePref() !== 'afterDelay') return;
+    // 工作区信任（EDW-WS-MODEL 第四格）：受限目录不自动写。闸在模块级（workspace-trust），
+    // 与 loadAutosavePref 现读同一形态：手动保存/Save All 不受影响，只停自动这条腿。
+    if (workspaceAutosaveBlocked()) return;
+    if (!autosaveFiresOn(loadAutosavePref(), 'idle')) return;
     if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
     const path = filePathRef.current;
     if (!path) return;
@@ -2219,6 +2287,22 @@ export function EditorPane({
   }, []);
   // 脏监听工厂（定义在上方）经 ref 读这份调度 ⇒ 每渲染把最新 scheduleAutosave 交给腰带
   scheduleAutosaveRef.current = scheduleAutosave;
+
+  /**
+   * 窗口失焦（切到别的窗口 / 程序）那一刻存一次（EDW-POLISH 2026-12-01）。
+   * 与闲置计时共用 `decideAutosave` 那张护栏表与 `saveRef` 那条保存路——
+   * 只是"谁叫醒的"不同；关着这一档就零成本（连监听都不必多做一次判断之外的事）。
+   */
+  useEffect(() => {
+    const onBlur = (): void => {
+      if (workspaceAutosaveBlocked()) return;
+      if (!autosaveFiresOn(loadAutosavePref(), 'focus-loss')) return;
+      const path = filePathRef.current;
+      if (path !== null) void runAutosaveRef.current(path, 'focus-loss');
+    };
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, []);
 
   /* ---------------- 视图状态跨会话持久化（view-state-store，落盘防抖在 store 内） ---------------- */
 
@@ -2511,7 +2595,9 @@ export function EditorPane({
       } finally {
         switchingModelRef.current = false;
       }
-      setDirty(computeDirty(filePath));
+      const dirty = computeDirty(filePath);
+      setDirty(dirty);
+      onDirtyChangeRef.current?.(filePath, dirty);
       setError(null);
       // 换文件才作废未决的保存告警（避免误对旧文件应用修复）；同文件重跑（依赖抖动 /
       // kernel 换代）不清——否则正弹着的确认框会被静默吞掉，保存意图丢失。
@@ -3236,7 +3322,7 @@ export function EditorPane({
               SAVE-BUTTON-IO-SEAM（出路②）在此口径上**追加**宿主那一半：TS 批准记录在册但
               宿主准入门拒过的目录里，按钮渲染但置灰、悬停指回常驻错误条的那颗出路按钮
               （`save-button.tsx`；按下去必然失败的动作不再按得动）。 */}
-          {kernel.io.isWritable(filePath) ? (
+          {isUntitledPath(filePath) || kernel.io.isWritable(filePath) ? (
             <SaveButton
               dirty={dirty}
               hostBlocked={saveBlockedByHostWriteDomain(filePath)}

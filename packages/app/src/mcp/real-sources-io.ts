@@ -1121,6 +1121,125 @@ export function nextSearchId(): number {
   return searchSeq;
 }
 
+/** 两个检索面共用的面名标签：同一条腿 ⇒ 错误文案不再分面名（分面名就得加参数，两份实现就分叉）。 */
+const SEARCH_FACES_LABEL = 'search.all / workspace.searchAll';
+
+/**
+ * T5（2026-11-28）：`search.all` 与 `workspace.searchAll` 的**唯一实现**——同一个能力的
+ * 两张脸。两枚面各是一条 `(args, scope) => searchAllCore(deps, args, scope)` 的薄箭头，
+ * 取用集与行为都落在本函数体里；只压文案不改实现的话，两条腿仍会各自演化，`scope`
+ * 行为迟早分叉。
+ *
+ * 为什么不是「两条腿指向同一个函数引用」：B19 的双向漂移闸（`mcp-leg-arg-scan`）要求
+ * 每个面的执行体第一形参是 `args` 形状，并明确拒绝解析到工厂 / seam（第一形参 `deps`）；
+ * 一个按 deps 记忆的共享引用会把扫描器引到工厂上。于是这里取「一个核心 + 两条薄箭头」，
+ * 「一份实现」由 I3 的同参同载荷（含核心直调对拍）证明，而不是身份断言。
+ *
+ * 两面的差异原本只有一处：`workspace.searchAll` 读 `scope` 收窄根集。收敛后核心自己读
+ * `scope`（缺省 = 项目根，与旧 `search.all` 的 `[rootDir]` 逐字同形），两面同参同结果。
+ */
+export async function searchAllCore(
+  deps: McpIoDeps,
+  args: Record<string, unknown> | undefined,
+  scope: McpSessionScope,
+): Promise<unknown> {
+    const kernel = deps.getKernel();
+    const project = requireProject(kernel);
+    const rootDir = asString(project['rootDir']);
+    if (rootDir === '') {
+      throw new McpFailure('RESOURCE_UNAVAILABLE', '项目载荷缺 rootDir：检索无基准根（不静默）');
+    }
+    const query = (args ?? {})['query'];
+    if (typeof query !== 'string' || query.length === 0) {
+      throw new McpFailure('INVALID_ARGS', `${SEARCH_FACES_LABEL} 的 query 须为非空字符串`);
+    }
+    // S8 腿1/腿2：软时限与命中载荷模式（都可省；缺省 = 旧请求体逐字同形、应答零漂移）
+    const deadlineMs = searchDeadlineMsOf(args ?? {}, SEARCH_FACES_LABEL);
+    const previewMode = searchPreviewModeOf(args ?? {}, SEARCH_FACES_LABEL);
+    assertDeadlineNotWithSlice(args ?? {}, SEARCH_FACES_LABEL, deadlineMs);
+    // scope:'sources' ⇒ 以 adapter 填充的作品域目录为根集合（契约字段投影，不硬编码领域）。
+    const roots = searchRootsOf(project, rootDir, (args ?? {})['scope'] === 'sources');
+    const page = pageParamsFor(args ?? {}, { defaultLimit: 50, maxLimit: 200 });
+    if (wantsSliceResume(args)) {
+      // B16：引擎闸下的命中集实测不可续 ⇒ 给了 resumeBySlice 才按互不相交的目录 / 文件分片续取。
+      // 不给这个入参 ⇒ 走下面旧路，触墙时那套三件套 + note 逐字不变（旧面零回退）。
+      const res = await createSliceRunner(deps)({
+        args: args ?? {},
+        query,
+        project,
+        rootDir,
+        sourcesOnly: (args ?? {})['scope'] === 'sources',
+        limit: page.limit,
+        offset: page.offset,
+        hasCursor: page.hasCursor,
+        // 与旧路同一枚 await 口径（fsFreshnessListing 是 async：不 await 会把 Promise 塞进返回体）
+        fsFreshness: await fsFreshnessListing(
+          deps,
+          roots[0] ?? rootDir,
+          roots.length > 1
+            ? `${roots[0] ?? rootDir}（本次共 ${roots.length} 个根，另 ${roots.length - 1} 个根未单独建基线）`
+            : '.',
+          scope,
+        ),
+      });
+      // S8 腿2：分片路同样在投影层剥 preview——账在 runner 内部按全量命中算好 ⇒ 与 full 逐位一致
+      return previewMode === 'none'
+        ? { ...res, hits: stripPreviewFields((res['hits'] as Record<string, unknown>[]) ?? []) }
+        : res;
+    }
+    const result = await deps.searchInFiles({
+      searchId: nextSearchId(),
+      roots,
+      query,
+      options: {
+        isRegex: false,
+        caseSensitive: false,
+        wholeWord: false,
+        extensions: [],
+        maxResults: searchWindow(page.offset, page.limit),
+        // S8 腿1：缺省不带键（旧请求体逐字同形）；给了才带（S1 的 Rust DTO / bridge 类型已在）
+        ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+      },
+    });
+    const hits: Record<string, unknown>[] = [];
+    for (const file of result.files) {
+      for (const match of file.matches) {
+        hits.push({ path: toRelativePath(file.path, rootDir), line: match.line, preview: match.preview });
+      }
+    }
+    const account = pageSearchHits(hits, args ?? {}, page.limit, page.offset, {
+      totalMatches: result.totalMatches,
+      truncated: result.truncated,
+    });
+    return {
+      ...account,
+      // S8 腿2："none" ⇒ 投影层剥 preview（账已按全量命中算好，与 full 逐位一致、游标跨模式互认）
+      ...(previewMode === 'none' ? { hits: stripPreviewFields((account['hits'] as Record<string, unknown>[]) ?? []) } : {}),
+      filesScanned: result.filesScanned,
+      elapsedMs: result.elapsedMs,
+      skipped: result.skipped,
+      // S8 腿1：软时限账透传（S1 语义，不重造）。引擎没报 partial ⇒ 应答不带这个键（旧宿主零漂移）。
+      ...(result.partial === true
+        ? {
+            partial: true,
+            ...(typeof result.partialReason === 'string' && result.partialReason !== ''
+              ? { partialReason: result.partialReason }
+              : {}),
+          }
+        : {}),
+      // 检索结果是从盘上现算的：`fsFreshness` 说「自你上一次检索以来，根下动过几处」。
+      // 多根（scope:'sources'）只对第一根建基线，其余根在 target 里点名——不假装全覆盖。
+      fsFreshness: await fsFreshnessListing(
+        deps,
+        roots[0] ?? rootDir,
+        roots.length > 1
+          ? `${roots[0] ?? rootDir}（本次共 ${roots.length} 个根，另 ${roots.length - 1} 个根未单独建基线）`
+          : '.',
+        scope,
+      ),
+    };
+}
+
 export function createKernelIo(deps: McpIoDeps): McpKernelIo {
   const projectInfo: McpReaderFn = async () => {
     const kernel = deps.getKernel();
@@ -1182,85 +1301,8 @@ export function createKernelIo(deps: McpIoDeps): McpKernelIo {
     };
   };
 
-  const searchAll: McpReaderFn = async (args, scope) => {
-    const kernel = deps.getKernel();
-    const project = requireProject(kernel);
-    const rootDir = asString(project['rootDir']);
-    if (rootDir === '') {
-      throw new McpFailure('RESOURCE_UNAVAILABLE', '项目载荷缺 rootDir：检索无基准根（不静默）');
-    }
-    const query = (args ?? {})['query'];
-    if (typeof query !== 'string' || query.length === 0) {
-      throw new McpFailure('INVALID_ARGS', 'searchAll 的 query 须为非空字符串');
-    }
-    // S8 腿1/腿2：软时限与命中载荷模式（都可省；缺省 = 旧请求体逐字同形、应答零漂移）
-    const deadlineMs = searchDeadlineMsOf(args ?? {}, 'search.all');
-    const previewMode = searchPreviewModeOf(args ?? {}, 'search.all');
-    assertDeadlineNotWithSlice(args ?? {}, 'search.all', deadlineMs);
-    const page = pageParamsFor(args ?? {}, { defaultLimit: 50, maxLimit: 200 });
-    if (wantsSliceResume(args)) {
-      // B16：闸下命中不可续（实测），给了 resumeBySlice 才走分片路；不给 ⇒ 下面旧路逐字不变
-      const res = await createSliceRunner(deps)({
-        args: args ?? {},
-        query,
-        project,
-        rootDir,
-        sourcesOnly: false,
-        limit: page.limit,
-        offset: page.offset,
-        hasCursor: page.hasCursor,
-        // 与旧路同一枚 await 口径（fsFreshnessListing 是 async：不 await 会把 Promise 塞进返回体）
-        fsFreshness: await fsFreshnessListing(deps, rootDir, '.', scope),
-      });
-      // S8 腿2：分片路同样在投影层剥 preview——账在 runner 内部按全量命中算好 ⇒ 与 full 逐位一致
-      return previewMode === 'none'
-        ? { ...res, hits: stripPreviewFields((res['hits'] as Record<string, unknown>[]) ?? []) }
-        : res;
-    }
-    const result = await deps.searchInFiles({
-      searchId: nextSearchId(),
-      roots: [rootDir],
-      query,
-      options: {
-        isRegex: false,
-        caseSensitive: false,
-        wholeWord: false,
-        extensions: [],
-        maxResults: searchWindow(page.offset, page.limit),
-        // S8 腿1：缺省不带键（旧请求体逐字同形）；给了才带（S1 的 Rust DTO / bridge 类型已在）
-        ...(deadlineMs !== undefined ? { deadlineMs } : {}),
-      },
-    });
-    const hits: Record<string, unknown>[] = [];
-    for (const file of result.files) {
-      for (const match of file.matches) {
-        hits.push({ path: toRelativePath(file.path, rootDir), line: match.line, preview: match.preview });
-      }
-    }
-    const account = pageSearchHits(hits, args ?? {}, page.limit, page.offset, {
-      totalMatches: result.totalMatches,
-      truncated: result.truncated,
-    });
-    return {
-      ...account,
-      // S8 腿2："none" ⇒ 投影层剥 preview（账已按全量命中算好，与 full 逐位一致、游标跨模式互认）
-      ...(previewMode === 'none' ? { hits: stripPreviewFields((account['hits'] as Record<string, unknown>[]) ?? []) } : {}),
-      filesScanned: result.filesScanned,
-      elapsedMs: result.elapsedMs,
-      skipped: result.skipped,
-      // S8 腿1：软时限账透传（S1 语义，不重造）。引擎没报 partial ⇒ 应答不带这个键（旧宿主零漂移）。
-      ...(result.partial === true
-        ? {
-            partial: true,
-            ...(typeof result.partialReason === 'string' && result.partialReason !== ''
-              ? { partialReason: result.partialReason }
-              : {}),
-          }
-        : {}),
-      // 检索结果是从盘上现算的：这里说「自你上一次从本根检索以来，根下动过几处」。
-      fsFreshness: await fsFreshnessListing(deps, rootDir, '.', scope),
-    };
-  };
+  // T5：与 `workspace.searchAll` 共用同一个核心 `searchAllCore`（薄箭头保 args 形状，B19 可扫）。
+  const searchAll: McpReaderFn = (args, scope) => searchAllCore(deps, args, scope);
 
   return { projectInfo, fileTree, searchAll };
 }
@@ -1755,103 +1797,9 @@ export function createRunSupplemental(deps: McpIoDeps): (
     };
   };
 
-  const workspaceSearchAll: McpReaderFn = async (args, scope) => {
-    const kernel = deps.getKernel();
-    const project = requireProject(kernel);
-    const rootDir = asString(project['rootDir']);
-    if (rootDir === '') {
-      throw new McpFailure('RESOURCE_UNAVAILABLE', '项目载荷缺 rootDir：检索无基准根（不静默）');
-    }
-    const query = (args ?? {})['query'];
-    if (typeof query !== 'string' || query.length === 0) {
-      throw new McpFailure('INVALID_ARGS', 'workspace.searchAll 的 query 须为非空字符串');
-    }
-    // S8 腿1/腿2：软时限与命中载荷模式（都可省；缺省 = 旧请求体逐字同形、应答零漂移）
-    const deadlineMs = searchDeadlineMsOf(args ?? {}, 'workspace.searchAll');
-    const previewMode = searchPreviewModeOf(args ?? {}, 'workspace.searchAll');
-    assertDeadlineNotWithSlice(args ?? {}, 'workspace.searchAll', deadlineMs);
-    // scope:'sources' ⇒ 以 adapter 填充的作品域目录为根集合（契约字段投影，不硬编码领域）。
-    const roots = searchRootsOf(project, rootDir, (args ?? {})['scope'] === 'sources');
-    const page = pageParamsFor(args ?? {}, { defaultLimit: 50, maxLimit: 200 });
-    if (wantsSliceResume(args)) {
-      // B16：引擎闸下的命中集实测不可续 ⇒ 给了 resumeBySlice 才按互不相交的目录 / 文件分片续取。
-      // 不给这个入参 ⇒ 走下面旧路，触墙时那套三件套 + note 逐字不变（旧面零回退）。
-      const res = await createSliceRunner(deps)({
-        args: args ?? {},
-        query,
-        project,
-        rootDir,
-        sourcesOnly: (args ?? {})['scope'] === 'sources',
-        limit: page.limit,
-        offset: page.offset,
-        hasCursor: page.hasCursor,
-        // 与旧路同一枚 await 口径（否则 Promise 会被原样塞进返回体）
-        fsFreshness: await fsFreshnessListing(
-          deps,
-          roots[0] ?? rootDir,
-          roots.length > 1
-            ? `${roots[0] ?? rootDir}（本次共 ${roots.length} 个根，另 ${roots.length - 1} 个根未单独建基线）`
-            : '.',
-          scope,
-        ),
-      });
-      // S8 腿2：分片路同样在投影层剥 preview——账在 runner 内部按全量命中算好 ⇒ 与 full 逐位一致
-      return previewMode === 'none'
-        ? { ...res, hits: stripPreviewFields((res['hits'] as Record<string, unknown>[]) ?? []) }
-        : res;
-    }
-    const result = await deps.searchInFiles({
-      searchId: nextSearchId(),
-      roots,
-      query,
-      options: {
-        isRegex: false,
-        caseSensitive: false,
-        wholeWord: false,
-        extensions: [],
-        maxResults: searchWindow(page.offset, page.limit),
-        // S8 腿1：缺省不带键（旧请求体逐字同形）；给了才带（S1 的 Rust DTO / bridge 类型已在）
-        ...(deadlineMs !== undefined ? { deadlineMs } : {}),
-      },
-    });
-    const hits: Record<string, unknown>[] = [];
-    for (const file of result.files) {
-      for (const match of file.matches) {
-        hits.push({ path: toRelativePath(file.path, rootDir), line: match.line, preview: match.preview });
-      }
-    }
-    const account = pageSearchHits(hits, args ?? {}, page.limit, page.offset, {
-      totalMatches: result.totalMatches,
-      truncated: result.truncated,
-    });
-    return {
-      ...account,
-      // S8 腿2："none" ⇒ 投影层剥 preview（账已按全量命中算好，与 full 逐位一致、游标跨模式互认）
-      ...(previewMode === 'none' ? { hits: stripPreviewFields((account['hits'] as Record<string, unknown>[]) ?? []) } : {}),
-      filesScanned: result.filesScanned,
-      elapsedMs: result.elapsedMs,
-      skipped: result.skipped,
-      // S8 腿1：软时限账透传（S1 语义，不重造）。引擎没报 partial ⇒ 应答不带这个键（旧宿主零漂移）。
-      ...(result.partial === true
-        ? {
-            partial: true,
-            ...(typeof result.partialReason === 'string' && result.partialReason !== ''
-              ? { partialReason: result.partialReason }
-              : {}),
-          }
-        : {}),
-      // 检索结果是从盘上现算的：`fsFreshness` 说「自你上一次检索以来，根下动过几处」。
-      // 多根（scope:'sources'）只对第一根建基线，其余根在 target 里点名——不假装全覆盖。
-      fsFreshness: await fsFreshnessListing(
-        deps,
-        roots[0] ?? rootDir,
-        roots.length > 1
-          ? `${roots[0] ?? rootDir}（本次共 ${roots.length} 个根，另 ${roots.length - 1} 个根未单独建基线）`
-          : '.',
-        scope,
-      ),
-    };
-  };
+  // T5：`workspace.searchAll` 是 `search.all` 的别名——共用同一个核心 `searchAllCore`，
+  // 保留本名只为兼容；行为、入参、错误文案都与 `search.all` 逐字一致。
+  const workspaceSearchAll: McpReaderFn = (args, scope) => searchAllCore(deps, args, scope);
 
   /* ---------------- 写腿（双闸：第四张表 approvedRoots + 内核写允许域） ---------------- */
 
@@ -2162,57 +2110,86 @@ export function createRunSupplemental(deps: McpIoDeps): (
     }
 
     const tracker = trackerOf(deps);
+    const exists = io.exists;
+    const backup = io.backup;
+    const writeText = io.writeText;
     const applied: Record<string, unknown>[] = [];
     const refused: Record<string, unknown>[] = [];
     const backups: Record<string, unknown>[] = [];
     const absByRel = new Map<string, string>();
+    type Outcome =
+      | { readonly index: number; readonly ok: true; readonly abs: string; readonly backupPath: string | null }
+      | { readonly index: number; readonly ok: false; readonly code: string; readonly message: string };
+    const outcomes = new Array<Outcome>(items.length);
+    let nextIndex = 0;
 
-    for (const it of items) {
-      try {
-        const abs = resolveWriteTarget(rootDir, it.path, scope.approvedRoots); // 路径闸 + 写闸一（第四张表）
-        absByRel.set(it.path, abs);
-        let present: boolean;
+    // 独立文件并行付备份/写盘成本；逐项结果仍按输入序回收，事件也在写完后按输入序广播。
+    await Promise.all(Array.from({ length: Math.min(4, items.length) }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex++;
+        const it = items[index]!;
         try {
-          present = await io.exists.call(io, abs);
+          const abs = resolveWriteTarget(rootDir, it.path, scope.approvedRoots);
+          absByRel.set(it.path, abs);
+          let present: boolean;
+          try {
+            present = await exists.call(io, abs);
+          } catch (err) {
+            rethrowWriteGate(err, it.path);
+          }
+          if (!present) {
+            outcomes[index] = {
+              index,
+              ok: false,
+              code: 'TOOL_EXECUTION_FAILED',
+              message: `目标不存在，update 语义绝不静默改成 create（先 fs.stat 确认，或逐项走 fileTree.create）：${sanitizeEcho(it.path)}`,
+            };
+            continue;
+          }
+          let backupPath: string | null;
+          try {
+            backupPath = await backup.call(io, abs);
+          } catch (err) {
+            rethrowWriteGate(err, it.path);
+          }
+          const opts: Record<string, unknown> = { backup: false };
+          if (it.encoding !== undefined) opts['encoding'] = it.encoding;
+          if (it.eol !== undefined) opts['eol'] = it.eol;
+          try {
+            await writeText.call(io, abs, it.content, opts);
+          } catch (err) {
+            rethrowWriteGate(err, it.path);
+          }
+          outcomes[index] = { index, ok: true, abs, backupPath };
         } catch (err) {
-          rethrowWriteGate(err, it.path);
+          outcomes[index] = {
+            index,
+            ok: false,
+            code: err instanceof McpFailure ? err.code : 'TOOL_EXECUTION_FAILED',
+            message: err instanceof Error ? err.message : String(err),
+          };
         }
-        if (!present) {
-          refused.push({
-            path: it.path,
-            code: 'TOOL_EXECUTION_FAILED',
-            message: `目标不存在，update 语义绝不静默改成 create（先 fs.stat 确认，或逐项走 fileTree.create）：${sanitizeEcho(it.path)}`,
-          });
-          continue;
-        }
-        let backupPath: string | null;
-        try {
-          backupPath = await io.backup.call(io, abs); // 写前备份（内核单一真源），路径进清单
-        } catch (err) {
-          rethrowWriteGate(err, it.path);
-        }
-        const opts: Record<string, unknown> = { backup: false }; // 备份已手动落账，避免二次备份
-        if (it.encoding !== undefined) opts['encoding'] = it.encoding;
-        if (it.eol !== undefined) opts['eol'] = it.eol;
-        try {
-          await io.writeText.call(io, abs, it.content, opts); // 写闸二：内核 assertWritable 先于落盘
-        } catch (err) {
-          rethrowWriteGate(err, it.path);
-        }
-        backups.push({ path: it.path, ...(backupPath !== null ? { backupPath } : { backupPath: null }) });
-        applied.push({
-          path: it.path,
-          ...(backupPath !== null ? { backupPath } : {}),
-          refreshed: emitFileChanged(kernel, 'change', abs, { tracker, scope }),
-        });
-      } catch (err) {
-        // 逐条失败可见：refused 带 code + message，批次继续（部分失败语义）。
-        refused.push({
-          path: it.path,
-          code: err instanceof McpFailure ? err.code : 'TOOL_EXECUTION_FAILED',
-          message: err instanceof Error ? err.message : String(err),
-        });
       }
+    }));
+
+    const pendingEmits: { readonly abs: string; readonly record: Record<string, unknown> }[] = [];
+    for (const outcome of outcomes) {
+      const it = items[outcome.index]!;
+      if (!outcome.ok) {
+        refused.push({ path: it.path, code: outcome.code, message: outcome.message });
+        continue;
+      }
+      backups.push({ path: it.path, ...(outcome.backupPath !== null ? { backupPath: outcome.backupPath } : { backupPath: null }) });
+      const record: Record<string, unknown> = {
+        path: it.path,
+        ...(outcome.backupPath !== null ? { backupPath: outcome.backupPath } : {}),
+        refreshed: false,
+      };
+      applied.push(record);
+      pendingEmits.push({ abs: outcome.abs, record });
+    }
+    for (const { abs, record } of pendingEmits) {
+      record['refreshed'] = emitFileChanged(kernel, 'change', abs, { tracker, scope });
     }
 
     // 落盘字节数一趟批量 stat 读回（真实读数，不按 content.length 编造——preserve 编码下
@@ -3223,6 +3200,11 @@ export const KOJO_RESOURCE_URIS = {
    * （该表本就随批 additive 追加，非字面冻结），故这里是第 10 项。
    */
   tasks: 'kojo://tasks',
+  /**
+   * WP-3b（2026-11-28）：驻留换代账本。`project.reload` 的回执（是否同源、是否重载）
+   * 原先只写不读；这里给出只读面，让模型能自查「刚才那次快切到底重载了没有」。
+   */
+  reloads: 'kojo://project/reloads',
 } as const;
 
 function conventionReport(kernel: McpKernelLike | null): { readonly failedRules: unknown[] } | null {
@@ -3243,6 +3225,8 @@ export function createIoResourceData(
   deps: McpIoDeps,
   readEvents: (max: number) => unknown[],
   countEvents: () => number,
+  /** WP-3b：驻留换代账本读取面；缺席时 `kojo://project/reloads` 显式 `RESOURCE_UNAVAILABLE`。 */
+  readReloads?: () => unknown,
 ): McpResourceDataReader {
   const fileTreeData = createKernelIo(deps).fileTree;
 
@@ -3325,6 +3309,16 @@ export function createIoResourceData(
           );
         }
         return legs.list(scope);
+      }
+      case KOJO_RESOURCE_URIS.reloads: {
+        // 只读、有界（容量 64）：账本本身按通道分开，这里只出生产通道，不借取证通道的数。
+        if (!readReloads) {
+          throw new McpFailure(
+            'RESOURCE_UNAVAILABLE',
+            'resource kojo://project/reloads 没有已接线的真源：宿主未注入驻留换代账（不静默、不空表冒充「从未重载」）',
+          );
+        }
+        return readReloads();
       }
       default:
         throw new McpFailure('RESOURCE_UNAVAILABLE', `resource ${sanitizeEcho(uri)} 没有已接线的真源（不静默）`);

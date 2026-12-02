@@ -127,13 +127,37 @@ export const NATIVE_CALL_CODES = ['erb.call-undefined', 'erb.call-try-missing'] 
  *
  * 命名形态与前两组不同（`SCREAMING_SNAKE`）是**生产方的既有事实**：那几枚常量早于
  * `erb.*` 拼法约定就进了引擎侧口径，改名即断链（作者报障贴的就是它），故此处照抄不改。
- * 同样与各自导出的常量逐一对账，判据在那道闭集完整性闸里。 */
+ * 同样与各自导出的常量逐一对账，判据在那道闭集完整性闸里。
+ *
+ * **三车道登记区（ERBDIAG 三路池 2026-11-29）**：数组末尾的三段 `LANE: fmt` / `LANE: flow` /
+ * `LANE: type` 是固定接缝——每条新码只加在自己那一段里，**同批**在生产方导出同名常量
+ * （闭集闸当场红），并在下方 `DIAGNOSTIC_LABELS` 的同一段加中文短名。三段互不相邻是为了
+ * 三路并发时 git 自动合并；重排或挪动别人段内的行即视为越界。 */
 export const NATIVE_SEMANTIC_CODES = [
+  /* --- GOV: gov（治理码；不属 fmt/flow/type 任一车道。落点刻意放在数组顶端，
+         与下方三段 LANE 标记不相邻——那三段是并发车道的插入点，挨着落会撞） --- */
+  'ERB_INVALID_SUPPRESS_DIRECTIVE',
+  'ERB_GOVERNANCE_SWITCH_ACTIVE',
   'ERB_UNDEFINED_NAME',
   'ERB_ARITY_MISMATCH',
   'ERB_BUILTIN_ARGS',
   'ERB_BUILTIN_ARG_TYPE',
+  'ERB_BUILTIN_ARG_RANGE',
   'ERB_DIAGNOSTICS_RULE_FAILED',
+  /* --- LANE: fmt --- */
+  'ERB_FORM_PLACEHOLDER_MISSING',
+  'ERB_FORM_PLACEHOLDER_EXTRA',
+  'ERB_FORM_PLACEHOLDER_GAP',
+  'ERB_FORM_PLACEHOLDER_INDEX',
+  'ERB_LABEL_TARGET_MISSING',
+  /* --- LANE: flow --- */
+  'ERB_UNUSED_LOCAL_DIM',
+  'ERB_UNREACHABLE_CODE',
+  /* --- LANE: type --- */
+  'ERB_ASSIGN_STR_FROM_NUMBER',
+  'ERB_ASSIGN_NUM_FROM_STRING',
+  'ERB_ARITHMETIC_WITH_STRING',
+  'ERB_COMPARE_CROSS_TYPE',
 ] as const;
 
 /**
@@ -297,9 +321,63 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
     name: '内建函数实参类型不符',
     detail: '这一位的实参形态与该函数要求的不一致，新版引擎不再静默转换。',
   },
+  'ERB_BUILTIN_ARG_RANGE': {
+    name: '内建函数实参越界',
+    detail: '这一位的字面量超出引擎硬限（如 GETBIT 位号 0..63），运行到这一行会直接报错。',
+  },
   'ERB_DIAGNOSTICS_RULE_FAILED': {
     name: '这一类检查没跑成',
     detail: '检查本身出错，这一类结果本轮被跳过；请带上原码与文件反馈。',
+  },
+
+  /* --- LANE: fmt --- */
+  'ERB_FORM_PLACEHOLDER_MISSING': {
+    name: '格式占位符缺实参',
+    detail: '格式串里的第 N 个占位符没有对应的实参，这一位运行时补默认空值；在格式串后面按序号补上实参。',
+  },
+  'ERB_FORM_PLACEHOLDER_EXTRA': {
+    name: '实参没有被占位符引用',
+    detail: '格式串用到的最大序号比实参个数少，多出的实参不会被任何 `%N%` 读到；核对占位符序号或删掉多余实参。',
+  },
+  'ERB_FORM_PLACEHOLDER_GAP': {
+    name: '占位符序号断号',
+    detail: '格式串引用了第 1 位和第 N 位，中间某一位没有被任何占位符引用；核对是不是漏写了占位符或实参错位。',
+  },
+  'ERB_FORM_PLACEHOLDER_INDEX': {
+    name: '占位符序号非法',
+    detail: '占位符序号从 1 开始（如 `%1%`）；写 0 或非数字序号引擎读不到对应实参。',
+  },
+  'ERB_LABEL_TARGET_MISSING': {
+    name: '跳转标签未定义',
+    detail: 'JUMP / GOTO / TRYJUMP / TRYGOTO 的目标标签在当前函数内找不到同名 `$标签`；核对标签名拼写，或标签定义在别的函数里。',
+  },
+
+  /* --- LANE: flow --- */
+  'ERB_UNUSED_LOCAL_DIM': {
+    name: '局部变量没被读取',
+    detail: '这个函数内声明的局部 #DIM 变量一直没有被读取；别名、动态数组等间接写入形态本检查不判。',
+  },
+  'ERB_UNREACHABLE_CODE': {
+    name: 'RETURN 后不可达',
+    detail: '这条语句位于同层 RETURN 之后，直线执行到不了这里；跳转、异常、分支等汇合点本检查不判。',
+  },
+
+  /* --- LANE: type --- */
+  'ERB_ASSIGN_STR_FROM_NUMBER': {
+    name: '文字列变量赋了数值',
+    detail: '声明为文字列的变量右边是整 / 浮点数值或数值变量；类型对不上，运行期不会再自动转换。',
+  },
+  'ERB_ASSIGN_NUM_FROM_STRING': {
+    name: '数值变量赋了文字列',
+    detail: '声明为数值的变量右边是闭合字符串字面量或文字列变量；类型对不上，运行期不会再自动转换。',
+  },
+  'ERB_ARITHMETIC_WITH_STRING': {
+    name: '文字列参与数值运算',
+    detail: '算术（- * / %）或位运算（& | ^ << >>）的操作数是文字列；这类运算只收数值，运行期类型不符。',
+  },
+  'ERB_COMPARE_CROSS_TYPE': {
+    name: '数值与文字列跨类比较',
+    detail: '比较两侧一侧数值、一侧文字列；同类比较才成立，跨类比较的结果不可靠。',
   },
 
   /* --- `.kojo` 结构层（CST 错误恢复）诊断（TSIT2-D；波浪线，不进问题面板） --- */
@@ -330,11 +408,23 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
 
   /* --- 约定校验规则 id（同一张表供约定面板复用，避免第二份口径） --- */
   'erb.duplicate-function': { name: '函数重名' },
+  'erb.variable-bounds': { name: '变量下标越界' },
+  'erb.engine-line-checks': { name: '引擎词法与字面实参检查' },
   'sugar.cont-inside-quotes': { name: '续行标记写在引号内' },
   'sugar.choice-multiple': { name: '选项块过多' },
   'sugar.expr-missing-else': { name: '缺少否则分支' },
   'sugar.readonly-alias-assignment': { name: '给只读别名赋值' },
   'sugar.static-conventions': { name: '写法约定' },
+
+  /* --- GOV: gov（治理码；标签落点刻意与上方三段 LANE 标记隔开，避免并发车道撞行） --- */
+  'ERB_INVALID_SUPPRESS_DIRECTIVE': {
+    name: '抑制指令写不出',
+    detail: '行尾注释里的 kojo:ignore 指令有码名不认识或写法残缺；合法部分仍生效，按提示改对即可。',
+  },
+  'ERB_GOVERNANCE_SWITCH_ACTIVE': {
+    name: '项目级关闭了部分检查',
+    detail: '本项目在诊断治理里关闭了指定的码或规则；被关闭的检查不出现在此文件，改动清单见问题面板的治理读数。',
+  },
 });
 
 /**

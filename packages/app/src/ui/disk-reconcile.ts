@@ -124,3 +124,15 @@ export function reconcilePathsAfterDiskChange(
   }
   return next ?? prev;
 }
+
+/** 另存为转档：干净则旧新路径都不留脏；写窗口内有新输入则脏态随迁。 */
+export function reconcileDirtyPathsAfterSaveAs(
+  prev: ReadonlySet<string>,
+  from: string,
+  to: string,
+  clean: boolean,
+): ReadonlySet<string> {
+  return clean
+    ? reconcilePathsAfterDiskChange(prev, [from, to], [])
+    : reconcilePathsAfterDiskChange(prev, [], [{ from, to }]);
+}

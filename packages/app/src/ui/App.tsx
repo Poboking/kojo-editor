@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   useState,
   type ReactElement,
 } from 'react';
@@ -20,8 +21,8 @@ import type {
   RecentProject,
   WorkspaceProject,
 } from '@kojo/plugin-api';
-import {errorText,  join, pathKey } from '@kojo/plugin-api';
-import { removeRecentOptimistic } from './WelcomeView';
+import { basename, dirname, errorText, isPathUnder, join, pathKey } from '@kojo/plugin-api';
+import { removeRecentOptimistic } from './welcome-recents';
 // 版本号单一真源 = app 包清单（启动品牌锁与欢迎页同一条路）
 import { version as APP_VERSION } from '../../package.json';
 import { windowTitleForSession } from './window-title';
@@ -40,19 +41,27 @@ import {
   upsertRecentFile,
   type RecentFileRecord,
 } from './recent-files';
-// 最近打开的口上作品（P0-6）：欢迎页一键重开的数据面与纯逻辑
+// 最近打开的口上作品（P0-6）：欢迎页一键重开的数据面与纯逻辑；同文件还住着
+// 「最近文件夹」分表（EDW-WS-MODEL 第一格，普通文件夹重启后仍在最近）
 import {
+  folderNameOf,
+  loadRecentFolders,
   loadRecentWorkspaceProjects,
   pickFirstBodyName,
   pickFirstEditableName,
   planRecentWorkspaceOpen,
   removeRecentWorkspaceProject,
+  sameRecentFolders,
+  saveRecentFolders,
   saveRecentWorkspaceProjects,
+  upsertRecentFolder,
   upsertRecentWorkspaceProject,
+  removeRecentFolder,
   workspaceProjectIdForPath,
+  type RecentFolder,
   type RecentWorkspaceProject,
 } from './recent-workspace-projects';
-import { clearRecoveredContents, setRecoveredContents } from './recovery-store';
+import { clearRecoveredContents, restoreRootlessRecoveryGroups, setRecoveredContents } from './recovery-store';
 import { resolveProjectSwitch, type ProjectSwitchDecision } from './project-switch';
 // LAU-1a（2026-10-25）：2.0 事实的**按项目取**端口全部收在组合根（bootstrap）——
 // 本文件不再直接动态 import 任何适配器包；无项目 / 该项目没有 2.0 面 ⇒ null/undefined，
@@ -68,19 +77,7 @@ import {
 import { perf } from '../perf';
 import { revealTargetOf, type RevealSpan, type RevealTarget } from '../monaco/reveal-position';
 import { degradationNoticeText, onStructureDegradation } from '../monaco/tree-sitter/fallback';
-import {
-  NOT_READY_MESSAGE,
-  clearDropHover,
-  copyDroppedFiles,
-  dropTargetDirAt,
-  dropHintText,
-  nextDropOverlay,
-  planDropAt,
-  routeDroppedPaths,
-  subscribeDragDrop,
-  updateDropHover,
-  type DropOverlayState,
-} from './drag-drop';
+import type { DropOverlayState } from './drag-drop';
 import { useNotify } from './NotificationCenter';
 import { installWindowCloseGuard } from './window-close-guard';
 // 常驻窗口框架（用户反馈第 9 条）：窗口永久无原生装饰，标题栏由 App 根部统一提供，
@@ -88,20 +85,13 @@ import { installWindowCloseGuard } from './window-close-guard';
 import { WindowChrome } from './WindowChrome';
 import { Icon } from './icons';
 import {
-  WELCOME_WINDOW_DEFAULT_HEIGHT,
-  WELCOME_WINDOW_WIDTH,
   applyEditorWindow,
-  applyWelcomeWindow,
-  canStartWindowDragFrom,
-  clampWelcomeWindowSize,
   closeWindow,
-  prepareWindowDrag,
-  type WindowDragStarter,
 } from './window-fullscreen';
-import { WelcomeView, type WelcomeTutorialId } from './WelcomeView';
-import { loadDevNoteSeen, markDevNoteSeen } from './dev-note-pref';
+import type { WelcomeTutorialId } from './WelcomeView';
+import { markDevNoteSeen } from './dev-note-pref';
 import { WelcomeOverlayHost } from './WelcomeOverlayHost';
-import { planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
+import { locationForbidRoots, planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
 import { getKojo2CutoverController } from './kojo2-cutover';
 // K2-CUTOVER-STAGE：阶段切换后的宿主效果注入口（设置页只负责改档，不认识 Monaco）
 import { installKojo2CutoverStageEffects } from './kojo2-cutover-settings';
@@ -148,6 +138,8 @@ import {
   pushClosed,
   pushNav,
 } from './navigation-history';
+import { migrateNavPathsAfterSaveAs } from './navigation-history';
+import { isUntitledPath, nextUntitledPath, NEW_FILE_COMMAND, OPEN_FILE_COMMAND } from './untitled-document';
 // 标签预览态与最近使用序（1020 编辑器体感批）：预览住在组态里（editor-groups），
 // MRU 只服务 Ctrl+Tab，是比 pin 更 ephemeral 的会话序——不进持久化、不进快照。
 import { pruneMru, stepMru, touchMru } from './tab-mru';
@@ -165,11 +157,22 @@ import {
   type Kojo2MigrateEntry,
   type Kojo2MigrateEntrySnapshot,
 } from './kojo2-migrate-entry';
-import { listSourceFiles, type ShellCommandSpec } from './commands';
+import {
+  chordEquals,
+  chordFromEvent,
+  effectiveStartupKeybindingOf,
+  formatKeybinding,
+  keybindingsVersion as readKeybindingsVersion,
+  listSourceFiles,
+  parseKeybinding,
+  subscribeKeybindings,
+  type ShellCommandSpec,
+} from './commands';
 import {
   fileOpGuardMessage,
   mapRenamedPath,
   pathGoneByDelete,
+  reconcileDirtyPathsAfterSaveAs,
   reconcilePathsAfterDiskChange,
 } from './disk-reconcile';
 import type { EditorPaneActions } from './EditorPane';
@@ -199,10 +202,17 @@ import { isKojo2Path } from './kojo2-open';
 import { isKojo2CutoverEnabled } from './kojo2-flag';
 // REF-FRONT-PERF：项目生命周期（开/关/写允许域/审批/会话 flush）收在专用 hook；
 // App 只留 UI state 与渲染。项目子树另加错误边界 + 项目态错误条。
-import { useProjectSession, useSessionFlush, useSessionStore, type WorkspaceSession } from './use-project-session';
+import {
+  useProjectSession,
+  useSessionFlush,
+  useSessionStore,
+  type FolderSession,
+  type PendingProjectSwitch,
+  type WorkspaceSession,
+} from './use-project-session';
 import { syncErbIndexAfterDiskChange } from './erb-index-sync';
 import { ProjectErrorBoundary } from './error-boundary';
-import { ProjectErrorNotice, editorSurfaceOpen, raiseProjectErrorBar, visibleProjectError, type ProjectErrorAction, type ProjectErrorBar } from './project-error-notice';
+import { ProjectErrorNotice, raiseProjectErrorBar, visibleProjectError, type ProjectErrorAction, type ProjectErrorBar } from './project-error-notice';
 import { crashExitDecision, flushStorageBarrier } from './project-close';
 import { discardRecoveryJournal } from './crash-recovery';
 
@@ -276,6 +286,12 @@ const LazyUnsavedFilesConfirmDialog = lazy(() =>
 const LazyLauncherView = lazy(() =>
   import('../launcher/LauncherView').then((m) => ({ default: m.LauncherView })),
 );
+// 欢迎页（L1 批次 0 负增长）：WelcomeView 52KB 视图及其独占依赖改走动态边，
+// 开机静态图不再背它；fallback 用 .boot-skeleton 同族轻骨架（背景 var(--bg) 与
+// .welcome.welcome-screen 同源，见 welcome.css:27 / styles.css:1445），chunk 到位原地替换，不白闪。
+const LazyWelcomeView = lazy(() =>
+  import('./WelcomeView').then((m) => ({ default: m.WelcomeView })),
+);
 
 /**
  * 槽位账本的 adapter 事实（K2-STORAGE-SERVICE · LAU-1a 改按项目取）。
@@ -336,6 +352,23 @@ function ProjectViewSkeleton(): ReactElement {
       <div className="boot-skeleton-card">
         <div className="boot-skeleton-brand">kojo-editor</div>
         <div className="boot-skeleton-tip">正在装载工作区…</div>
+        <div className="boot-bar" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 欢迎页 chunk 装载期轻骨架（L1 批次 0）：复用 .boot-skeleton 居中卡族，
+ * 背景 `var(--bg)` 与 `.welcome.welcome-screen`（welcome.css:27）逐字同源，
+ * 懒加载首帧不白闪；不新增 CSS（PS-10 文件数预算）。
+ */
+function WelcomeViewSkeleton(): ReactElement {
+  return (
+    <div className="boot-skeleton" aria-hidden="true">
+      <div className="boot-skeleton-card">
+        <div className="boot-skeleton-brand">kojo-editor</div>
+        <div className="boot-skeleton-tip">正在装载欢迎页…</div>
         <div className="boot-bar" />
       </div>
     </div>
@@ -501,6 +534,7 @@ if (typeof window !== 'undefined') {
  */
 
 export function App(): ReactElement {
+  const keybindingsVersion = useSyncExternalStore(subscribeKeybindings, readKeybindingsVersion, readKeybindingsVersion);
   const [kernel, setKernel] = useState<Kernel | null>(null);
   const [phase, setPhase] = useState<AppPhase>('boot');
   /**
@@ -509,12 +543,8 @@ export function App(): ReactElement {
    * 否则错误边界清完 state 重渲染仍会撞同一份拒绝。成功块由浏览器模块缓存去重。
    */
   const [ProjectViewComponent, setProjectViewComponent] = useState(createProjectView);
-  /**
-   * 「开发者的碎碎念」纸条（用户反馈 2，2026-10-18）：初值直接问 localStorage——
-   * 只有**从未看过**才为 true，于是"下载后第一次启动"自然只弹一次。关闭（Esc / 遮罩 /
-   * ✕ / 两个按钮）写 seen 标记；只活在本会话，不参与 phase 判定。
-   */
-  const [devNoteOpen, setDevNoteOpen] = useState(() => !loadDevNoteSeen());
+  const [devNoteOpen, setDevNoteOpen] = useState(false);
+  const openDevNote = useCallback((): void => setDevNoteOpen(true), []);
   /** 启动器实例库（L5）：全屏浮层；命令面板与 Ctrl+Alt+O 打开，视图本体懒装载 */
   const [launcherOpen, setLauncherOpen] = useState(false);
   /**
@@ -532,14 +562,20 @@ export function App(): ReactElement {
    * （`workspace-folders.ts`），这里只回答"现在在不在作品会话里、是哪一枚"。
    */
   const [workspaceSession, setWorkspaceSession] = useState<WorkspaceSession | null>(null);
+  /** 普通文件夹会话：适配器识别只是增强，不是进入编辑器面的前置条件。 */
+  const [folderSession, setFolderSession] = useState<FolderSession | null>(null);
+  const folderSessionRef = useRef<FolderSession | null>(folderSession);
+  folderSessionRef.current = folderSession;
   /**
-   * 本会话的现场根：游戏项目根 ∪ 作品目录 ∪ null（= 不在会话里）。
+   * 本会话的现场根：游戏项目根 ∪ 作品目录 ∪ 普通文件夹 ∪ null（= 不在会话里）。
    *
-   * 监视腿与会话落盘的键都吃这一格 ⇒ "作品也要挂 watcher / 也要落盘"不需要第二条分支。
+   * 监视腿与会话落盘的键都吃这一格 ⇒ 三种会话不需要各自的第二条分支。
    */
-  const sessionRoot = project?.rootDir ?? workspaceSession?.dir ?? null;
-  /** 现场类型：欢迎页「继续上次会话」按它决定回游戏还是回作品（不在会话里时不参与判定） */
-  const sessionKind: SessionRootKind = project !== null ? 'game' : workspaceSession !== null ? 'workspace' : 'game';
+  const sessionRoot = project?.rootDir ?? workspaceSession?.dir ?? folderSession?.dir ?? null;
+  /** 启动相位之后一律是编辑器工作台；欢迎内容以 Start Page 形式进入正文区。 */
+  const workbenchMode = phase !== 'boot';
+  /** 现场类型：欢迎页「继续上次会话」按它决定回游戏、作品还是普通文件夹。 */
+  const sessionKind: SessionRootKind = project !== null ? 'game' : workspaceSession !== null ? 'workspace' : folderSession !== null ? 'folder' : 'game';
   /**
    * 窗口标题三处同源（视觉批十四）：自绘标题栏、`document.title`（浏览器标签 / 调试宿）、
    * Tauri 系统标题（任务栏 / Alt-Tab）。只吃项目目录名，算法见 `window-title.ts`。
@@ -547,8 +583,8 @@ export function App(): ReactElement {
   const windowTitle = useMemo(
     // KW-4E 段④：游戏会话逐字不变（第二参是 undefined ⇒ 走目录名那条腿）；作品会话用**作品名**
     // ——作品目录末段是内核生成的 id，标题栏不该报工号。拼法只住在 `window-title.ts` 那一族里。
-    () => windowTitleForSession(project?.rootDir, workspaceSession?.name),
-    [project, workspaceSession],
+    () => windowTitleForSession(project?.rootDir, workspaceSession?.name ?? folderSession?.name),
+    [project, workspaceSession, folderSession],
   );
   useEffect(() => {
     document.title = windowTitle;
@@ -583,6 +619,7 @@ export function App(): ReactElement {
   /** 组态快照（回调经 ref 读最新值，不吃陈旧闭包——同 openTabsRef 纪律） */
   const editorGroupsRef = useRef(editorGroups);
   editorGroupsRef.current = editorGroups;
+  const hasOpenDocuments = editorGroups.groups.some((group) => group.tabs.length > 0);
   /**
    * 分屏比例的长度对齐（WS-06）：**只认组数**——组数没变就一个字不动（拖过的比例保住），
    * 组数一变（拆分 / 关组 / 会话恢复成别的组数）交给 `alignSplitSizes`：长度对得上沿用，
@@ -635,7 +672,7 @@ export function App(): ReactElement {
   /** 待确认的关项目/关窗（非 null = 弹全项目未保存确认；深审 A2） */
   const [pendingProjectClose, setPendingProjectClose] = useState<ReadonlySet<string> | null>(null);
   /** 待确认的切项目（SAFE-1）：非 null = 弹同款全项目确认，目标根暂存到决策回调 */
-  const [pendingProjectSwitch, setPendingProjectSwitch] = useState<{ dir: string; paths: ReadonlySet<string> } | null>(null);
+  const [pendingProjectSwitch, setPendingProjectSwitch] = useState<PendingProjectSwitch | null>(null);
   /** Alt+F4 批准后：关项目完成即退出应用（窗口关闭意图延续，不走二次确认） */
   const exitAfterCloseRef = useRef(false);
   /** 关窗放行标志：确认框批准 + 关项目完成后置位，守卫对主动 close() 不拦（退出通道） */
@@ -655,6 +692,20 @@ export function App(): ReactElement {
   const recentWorkspacesRef = useRef(recentWorkspaces);
   recentWorkspacesRef.current = recentWorkspaces;
   /**
+   * 最近打开的**普通文件夹**（EDW-WS-MODEL 第一格）：与作品表分表（`recent-folders-v1`），
+   * 让"随手打开的目录"重启后仍在最近。写点只有两处：开文件夹成功那一拍 upsert、行内移除。
+   */
+  const [recentFolders, setRecentFolders] = useState<RecentFolder[]>([]);
+  const recentFoldersRef = useRef(recentFolders);
+  recentFoldersRef.current = recentFolders;
+  /** 最近文件夹落盘（失败静默；列表没变就不写盘。放在这里是因为「开文件夹」回调在它之前） */
+  const persistRecentFolders = useCallback((next: RecentFolder[]) => {
+    if (sameRecentFolders(recentFoldersRef.current, next)) return;
+    recentFoldersRef.current = next;
+    setRecentFolders(next);
+    if (kernel) void saveRecentFolders(kernel.storage.global(), next).catch(() => undefined);
+  }, [kernel]);
+  /**
    * `Ctrl+P` 空查询时置顶的「最近打开」（1020 编辑器体感批）：欢迎页那块用的是同一份
    * MM-7 记录，这里只取路径清单（最新在前）。数组身份跟着 state 走 ⇒ 面板的 memo 不乱重算。
    */
@@ -662,10 +713,21 @@ export function App(): ReactElement {
   const [pendingApproval, setPendingApproval] = useState<GameProject | null>(null);
   /** 写权限状态（P0）：null = 无项目；驱动状态栏徽章 + 保存置灰 */
   const [writable, setWritable] = useState<boolean | null>(null);
+  const sessionFolder = useMemo(() => {
+    if (!kernel || folderSession === null) return null;
+    let ok = false;
+    try {
+      ok = kernel.io.isWritable(folderSession.dir);
+    } catch {
+      ok = false;
+    }
+    return { dir: folderSession.dir, name: folderSession.name, writable: ok };
+  }, [kernel, folderSession, writable]);
   /** 口上域索引构建失败原因（null = 成功/未构建）；驱动状态栏诊断与通知 */
   const [indexError, setIndexError] = useState<string | null>(null);
   /** OS 文件拖放的覆盖提示（状态机见 drag-drop.nextDropOverlay；over 刷屏必须幂等） */
   const [dropHint, setDropHint] = useState<DropOverlayState>('hidden');
+  const [dropHintLabel, setDropHintLabel] = useState('');
   /** 通知中心（入口层 Provider 装配，App 自身也可发通知） */
   const notify = useNotify();
   /** 编辑器动作句柄（保存/保存指定/全部保存；EditorPane 按组注册——SPLIT-1 跨组归集） */
@@ -682,16 +744,11 @@ export function App(): ReactElement {
   /** 欢迎页「继续上次会话」的目标根（最近一次打开的项目；随会话落盘更新） */
   const [resumeRoot, setResumeRoot] = useState<string | null>(null);
   /**
-   * 目标根是**哪一种**现场（KW4C 段③）：作品目录与游戏目录长得一样，回哪条路必须
-   * 显式记着（`sessionLastKindOf`），不许拿路径猜——猜错就是拿 `openProject` 去开作品。
+   * 目标根是**哪一种**现场（KW4C 段③）：作品目录与游戏目录长得一样，回哪条路显式记着
+   * （`sessionLastKindOf`），不拿路径猜——猜错就是拿 `openProject` 去开作品。
    */
   const [resumeKind, setResumeKind] = useState<SessionRootKind>('game');
-  /**
-   * 会话记录的内存权威 + 落盘调度器（S2 #4）：稳态变更只 schedule（600ms 合并写盘），
-   * 关项目 / kernel 更替 / 卸载收尾走 flushNow 同步落盘——防抖窗口里的最后一拍
-   * 不再被清定时器丢掉。实现整体搬进 `use-project-session.ts`，这里只在该 hook 的
-   * 原来位置调用 `useSessionFlush`，effect 次序不变。
-   */
+  /** 会话记录的内存权威 + 落盘调度器：实现整体在 `use-project-session.ts`，这里只接线。 */
   const { sessionRecordRef, sessionFlushRef, adoptSessionRecord } = useSessionStore({
     editorGroupsRef,
     onLastRoot: (root, kind) => {
@@ -719,121 +776,11 @@ export function App(): ReactElement {
     });
   }, []);
 
-  /* --------- 窗口几何（2026-10-25 启动弹窗批）：欢迎弹窗 ↔ 编辑器窗口 --------- */
+  /* --------- 窗口几何：启动相位后进入编辑器工作台 --------- */
 
-  /** 应用根节点：量欢迎卡时临时挂 `welcome-popup-measuring`，不落长期状态 */
-  const frameRef = useRef<HTMLDivElement>(null);
-  /** 上次落窗的欢迎弹窗高度：换内容时先按它收窗，再按自然高度量一次，避免来回跳 */
-  const welcomeWindowHeightRef = useRef(WELCOME_WINDOW_DEFAULT_HEIGHT);
-  /** 测量代次：内容连续变化时只让最后一轮落窗 */
-  const welcomeFitSeqRef = useRef(0);
-  /** 当前窗口几何态；只防重复切窗，不参与渲染 */
-  const windowModeRef = useRef<'popup' | 'editor'>('popup');
-  /** 本次进入欢迎弹窗是否还没摆过位置（内容变化只改尺寸、不把作者拖到的位置拽回屏幕中央） */
-  const welcomePlacementRef = useRef<'pending' | 'placed'>('pending');
-
-  /**
-   * **在会话里**（游戏项目或口上作品，KW4C 段③）= 编辑器窗口（标题栏/外框的渲染条件同
-   * 这一条），否则欢迎弹窗。切项目时 phase 会短暂回到 opening、现场根还在 ⇒ 保持编辑器
-   * 窗口，不闪回小弹窗。
-   * 欢迎弹窗的**尺寸**不在这里定：要等欢迎卡渲染完量出来（见下一条 effect）。
-   */
   useLayoutEffect(() => {
-    const mode = sessionRoot !== null ? 'editor' : 'popup';
-    if (mode === windowModeRef.current) return;
-    windowModeRef.current = mode;
-    if (mode === 'editor') void applyEditorWindow();
-    else welcomePlacementRef.current = 'pending';
-  }, [sessionRoot]);
-
-  /**
-   * 欢迎弹窗整窗拖动：弹窗里除交互控件、滚动条、打开的模态外，任意位置按下都能拖。
-   * 只靠 `data-tauri-drag-region` 时只有品牌文字那一小块生效（它只认事件目标元素本身），
-   * 大面积留白按下去没反应；编辑器态由 WindowChrome 自己的拖拽区负责，这里不挂。
-   */
-  useEffect(() => {
-    if (sessionRoot !== null || phase === 'boot') return;
-    const frame = frameRef.current;
-    if (frame === null) return;
-    // 原生拖动必须在 mousedown 栈里同步发起 ⇒ 窗口对象在挂载时预载，不在这里 await
-    let startDrag: WindowDragStarter | null = null;
-    let cancelled = false;
-    void prepareWindowDrag().then((starter) => {
-      if (!cancelled) startDrag = starter;
-    });
-    const onMouseDown = (event: MouseEvent): void => {
-      if (event.button !== 0) return;
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (!canStartWindowDragFrom(target, event.clientX, event.clientY)) return;
-      event.preventDefault();
-      startDrag?.();
-    };
-    frame.addEventListener('mousedown', onMouseDown);
-    return () => {
-      cancelled = true;
-      frame.removeEventListener('mousedown', onMouseDown);
-    };
-  }, [sessionRoot, phase]);
-
-  /**
-   * 欢迎弹窗贴合卡片核心区：
-   * ① 先按目标宽度（1120，受屏幕工作区夹取）和上次高度把窗口收回来；
-   * ② 等 WebView 真的换到新宽度（媒体查询按 viewport 生效，量早了会拿到窄版式）；
-   * ③ 临时把卡片放回自然高度量矩形，再按量到的宽高落窗一次。
-   * 只在「无项目 + phase welcome」跑：启动期用固定首帧尺寸，开项目中不弹跳。
-   */
-  useLayoutEffect(() => {
-    if (phase !== 'welcome' || sessionRoot !== null) return;
-    const frame = frameRef.current;
-    if (!frame) return;
-    const seq = ++welcomeFitSeqRef.current;
-    let cancelled = false;
-    const center = welcomePlacementRef.current === 'pending';
-    const screen = { width: window.screen.availWidth, height: window.screen.availHeight };
-
-    const fit = async (): Promise<void> => {
-      const provisional = clampWelcomeWindowSize(
-        { width: WELCOME_WINDOW_WIDTH, height: welcomeWindowHeightRef.current },
-        screen,
-      );
-      // 宽度已到位（欢迎页回访 / 重载）就别再落一次窗：少一整轮 resize + center 的整页重排。
-      if (Math.abs(window.innerWidth - provisional.width) > 1) {
-        await applyWelcomeWindow(provisional, { center });
-        if (cancelled || seq !== welcomeFitSeqRef.current) return;
-      }
-      // 宽度没到位时媒体查询还是旧版式，量出来的高度不可信
-      const deadline = performance.now() + 400;
-      while (Math.abs(window.innerWidth - provisional.width) > 1 && performance.now() < deadline) {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      }
-      if (cancelled || seq !== welcomeFitSeqRef.current) return;
-      frame.classList.add('welcome-popup-measuring');
-      let core: DOMRect | null = null;
-      try {
-        core = frame.querySelector<HTMLElement>('.welcome-card')?.getBoundingClientRect() ?? null;
-      } finally {
-        frame.classList.remove('welcome-popup-measuring');
-      }
-      if (!core) return;
-      const final = clampWelcomeWindowSize(core, screen);
-      welcomeWindowHeightRef.current = final.height;
-      await applyWelcomeWindow(final, { center });
-      if (center) welcomePlacementRef.current = 'placed';
-    };
-    void fit();
-    return () => {
-      cancelled = true;
-      frame.classList.remove('welcome-popup-measuring');
-    };
-  }, [
-    phase,
-    sessionRoot,
-    recent.length,
-    recentFiles.length,
-    errorBar?.message,
-    crashRecovery?.files,
-  ]);
+    if (workbenchMode) void applyEditorWindow();
+  }, [workbenchMode]);
 
   /** 脏标签集合的最新值快照（openProject 换根守卫 / 拖放落地 / 关窗守卫共用，不吃陈旧闭包） */
   const dirtyRef = useRef(dirtyPaths);
@@ -875,6 +822,8 @@ export function App(): ReactElement {
         loadRecentFiles(k.storage.global()).then(setRecentFiles).catch(() => undefined);
         // 最近打开的口上作品读回（P0-6）：读不到就是空列表，静默
         loadRecentWorkspaceProjects(k.storage.global()).then(setRecentWorkspaces).catch(() => undefined);
+        // 最近打开的普通文件夹读回（EDW-WS-MODEL 第一格）：同上，静默
+        loadRecentFolders(k.storage.global()).then(setRecentFolders).catch(() => undefined);
         // 崩溃探测（退出/崩溃守护批）：journal 非空 + 心跳超龄/缺失 = 上次不正常退出。
         // 探测结果只决定欢迎页横幅与恢复内容注入，**永不自动写游戏目录**
         if (isTauri()) {
@@ -884,9 +833,18 @@ export function App(): ReactElement {
             const engine = new AutosaveJournal(journalIo, dir);
             autosaveRef.current = engine;
             const found = await engine.readForRecovery();
-            if (found && found.manifest.root) {
-              setRecoveredContents(found.records);
-              setCrashRecovery({ root: found.manifest.root, files: found.records.length });
+            if (found) {
+              const records = found.records.map((record) => ({
+                ...record,
+                savedAt: found.manifest.entries[record.path]?.savedAt ?? 0,
+              }));
+              setRecoveredContents(records);
+              if (found.manifest.root) {
+                setCrashRecovery({ root: found.manifest.root, files: records.length });
+              } else {
+                // 无会话根也可能是已另存为的真实文件：全部装回工作台，仍不自动写盘或识别游戏目录。
+                setEditorGroups(restoreRootlessRecoveryGroups());
+              }
             }
           } catch (e: unknown) {
             // autosave 通道坏了不挡启动：编辑照常，但这次没有崩溃兜底必须让作者知道
@@ -1305,7 +1263,7 @@ export function App(): ReactElement {
         run: openLegacyRename,
       },
       // 启动器实例库（L5）：键位按 LAUNCHER-ARCHITECTURE §14.4 的 Ctrl+Alt+O
-      //（Ctrl+N 已被 kojo.newKojoFile 占用、F5 归 WebView2，两条都刻意避开）。
+      //（F5 归 WebView2，刻意避开）。
       {
         id: 'launcher.openInstances',
         title: '启动器：打开实例库',
@@ -1473,9 +1431,24 @@ export function App(): ReactElement {
           import('./problem-fix-apply').then((mm) => mm.applyPlannedLineEdits(path, planned)),
       });
     });
+    // 治理读数座（ERBDIAG-GOV 面板接线批）：面板只读服务快照与打开文本，写动作一条不走
+    // 这座；与 problem-fix 座同法走动态 import，不给开机图添边。
+    void import('./problem-store').then((ps) => {
+      if (disposed) return;
+      ps.setGovernanceHost({
+        snapshot: () =>
+          kernel.services.tryGet<ErbParserService>('erb.parser')?.governanceSnapshot?.() ?? null,
+        documentOf: (path) => {
+          const model = openModelAcrossGroups(path);
+          if (!model || model.isDisposed()) return null;
+          return { text: model.getValue() };
+        },
+      });
+    });
     return () => {
       disposed = true;
       void import('./problem-fix').then((m) => m.setProblemFixHost(null));
+      void import('./problem-store').then((ps) => ps.setGovernanceHost(null));
     };
   }, [kernel]);
 
@@ -1502,13 +1475,19 @@ export function App(): ReactElement {
   const {
     openProject,
     openWorkspaceSession,
+    openFolderSession,
     closeProject,
     decideApproval,
     requestReauth,
+    trustRestricted,
+    trustWorkspace,
   } = useProjectSession({
     kernel,
     project,
     workspaceSession,
+    folderSession,
+    folderSessionRef,
+    setFolderSession,
     sessionRoot,
     dirtyRef,
     extraRoots,
@@ -1579,6 +1558,48 @@ export function App(): ReactElement {
   );
 
   /**
+   * 附加根逐根授权（EDW-WS-MODEL 第三格）：**升可写走系统确认框**（`confirm_extra_root`：
+   * 对话框与登记同一条命令，铁律 6），**收窄走幂等撤销**（`revoke_extra_root`：不在清单里
+   * 就如实回 false，不报错）。两条都以宿主返回值说话，前端不自己猜结果。
+   */
+  const grantExtraRootWrite = useCallback(
+    async (dir: string) => {
+      if (!kernel) return;
+      try {
+        const allowed = await invoke<boolean>('confirm_extra_root', {
+          root: dir,
+          forbidRoots: locationForbidRoots(project),
+        });
+        if (!allowed) return; // 作者按了「否」：屏上什么都不变，也不通知
+        treeRefreshRef.current?.();
+        notify({ kind: 'info', message: `已允许编辑器写入这个文件夹：${dir}` });
+      } catch (e: unknown) {
+        notify({ kind: 'error', message: `允许写入失败：${errorText(e)}` });
+      }
+    },
+    [kernel, notify, project],
+  );
+
+  const revokeExtraRootWrite = useCallback(
+    async (dir: string) => {
+      if (!kernel) return;
+      try {
+        const removed = await invoke<boolean>('revoke_extra_root', { path: dir });
+        treeRefreshRef.current?.();
+        notify({
+          kind: 'info',
+          message: removed
+            ? `这个文件夹已改回只读：${dir}`
+            : `这个文件夹本来就不在可写范围内（已是只读）：${dir}`,
+        });
+      } catch (e: unknown) {
+        notify({ kind: 'error', message: `改回只读失败：${errorText(e)}` });
+      }
+    },
+    [kernel, notify],
+  );
+
+  /**
    * 分隔条松手时回报的比例（WS-06）：拖动过程 ProjectView 只改 DOM flex，
    * 落定才喊一次；值没变就不 setState（免得拖回原位也触发一次落盘）。
    */
@@ -1588,15 +1609,47 @@ export function App(): ReactElement {
     setSplitSizes(next);
   }, []);
 
+  /**
+   * 编辑器优先：先把任意目录立成普通文件夹会话，再尝试游戏适配器增强。
+   * 增强失败不是终止错误——保留已建立的会话；脏确认挂起时也不能继续增强。
+   */
+  const openFolderAndTryProject = useCallback(
+    async (dir: string, opts?: Parameters<typeof openProject>[1]): Promise<boolean> => {
+      const opened = await openFolderSession({ dir, name: basename(dir) }, { ...opts, keepView: true });
+      if (!opened) return false;
+      // 会话立起来那一刻才记（脏确认被取消 ⇒ opened=false ⇒ 不记）：最近文件夹重启后仍在
+      persistRecentFolders(
+        upsertRecentFolder(recentFoldersRef.current, { dir, name: folderNameOf(dir), now: Date.now() }),
+      );
+      await openProject(dir, { ...opts, keepView: true, preserveActive: true, detectionFailureIsOptional: true });
+      return true;
+    },
+    [openFolderSession, openProject, persistRecentFolders],
+  );
+
+  /**
+   * 「克隆仓库…」（EDW-OS-GIT 收尾）：地址是唯一入参，**落点由原生目录对话框决定**——
+   * 对话框与 `git clone` 住在同一条 Rust 命令里（写域法定通道，铁律 6）。
+   * 取消（`null`）什么都不做；成功后按第一手来源打开落点（对话框亲手选的父目录）。
+   */
+  const cloneRepository = useCallback(
+    async (url: string): Promise<void> => {
+      const dir = await invoke<string | null>('clone_repository', { url });
+      if (dir === null) return;
+      notify({ kind: 'info', message: `已克隆到 ${dir}` });
+      await openFolderAndTryProject(dir, { trustSource: 'dialog' });
+    },
+    [notify, openFolderAndTryProject],
+  );
   const chooseAndOpen = useCallback(async () => {
     try {
-      // 泛化主入口（A2）：对话框不再预设「游戏目录」——选任意文件夹，适配器自动识别
-      const dir = await invoke<string | null>('choose_directory', { title: '打开文件夹（自动识别游戏）' });
-      if (dir) await openProject(dir);
+      const dir = await invoke<string | null>('choose_directory', { title: '打开文件夹' });
+      // 原生对话框亲手选的 = 第一手（信任并记一笔）；读回入口各自传自己的来源
+      if (dir) await openFolderAndTryProject(dir, { trustSource: 'dialog' });
     } catch (e: unknown) {
       setError(errorText(e));
     }
-  }, [openProject]);
+  }, [openFolderAndTryProject]);
 
   /** 欢迎页最近列表「移除」：乐观更新先行，失败回滚并人话通知（存储是权威，UI 只是投影） */
   const removeRecentEntry = useCallback(
@@ -1718,15 +1771,15 @@ export function App(): ReactElement {
   requestOpenFileRef.current = requestOpenFile;
 
   /**
-   * 最近文件记录（MM-7）：打开/跳转落地即记——欢迎页「最近文件」区的数据源。
-   * rootDir 为 null（无项目态）记空串：欢迎页态不会走打开路径，实际记录不到
-   * 这种；防御即可。
+   * 最近文件记录：打开/跳转落地即记。空根表示独立文件，重开时按它的父目录
+   * 建立普通文件夹会话；Untitled 没有盘上身份，绝不混进最近文件。
    */
   const recordRecentFile = useCallback(
-    (path: string) => {
+    (path: string, rootDir: string = rootDirRef.current ?? '') => {
+      if (isUntitledPath(path)) return;
       const next = upsertRecentFile(recentFilesRef.current, {
         path,
-        rootDir: rootDirRef.current ?? '',
+        rootDir,
         now: Date.now(),
       });
       recentFilesRef.current = next;
@@ -1754,36 +1807,69 @@ export function App(): ReactElement {
         { currentRoot: rootDirRef.current, projectOpen: rootDirRef.current !== null },
         {
           openFile: open,
-          openProject: (root, opts) => void openProject(root, { pendingOpenFile: opts.pendingOpenFile }),
+          openProject: (root, opts) => void openFolderAndTryProject(root, { pendingOpenFile: opts.pendingOpenFile }),
           notify: (message) => notify({ kind: 'info', message }),
         },
       );
       if (plan.kind === 'off' || plan.kind === 'not-kojo2') open();
     },
-    [openProject, notify],
+    [openFolderAndTryProject, notify],
   );
 
+  /** 独立文件：以父目录建立普通文件夹会话，不尝试游戏识别、不授予写权限。 */
+  const openFileByParentFolder = useCallback(async (path: string): Promise<boolean> => {
+    const parent = dirname(path);
+    if (parent === '') {
+      notify({ kind: 'error', message: `找不到「${path}」的父文件夹，无法打开。` });
+      return false;
+    }
+    return openFolderSession(
+      { dir: parent, name: basename(parent) },
+      { pendingOpenFile: path, folderOnly: true },
+    );
+  }, [notify, openFolderSession]);
+
+  /** 命令行 / 第二实例转来的路径（EDW-OS-GIT）：判据与落地都在 `cli-open.ts`（动态边，不占开机图）。 */
+  useEffect(() => {
+    if (!kernel) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void import('./cli-open')
+      .then((cli) =>
+        cli.wireCliOpen({
+          stat: (p) => kernel.io.stat(p).catch(() => null),
+          // 命令行 / 第二实例递来的路径 = 读回（可信但要记过；见 workspace-trust）
+          openDir: (p) => openFolderAndTryProject(p, { trustSource: 'cli' }),
+          openFile: (p) => openFileByParentFolder(p),
+          report: (n) => notify(n),
+        }),
+      )
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [kernel, notify, openFolderAndTryProject, openFileByParentFolder]);
+
   /**
-   * MM-7 欢迎页「最近文件」点击：同项目（根未变且项目开着）⇒ 直接开文件；
-   * 换了项目 ⇒ 先开项目，pendingOpenFile 在 openProject 成功路径末尾落地
-   * （打开失败绝不顺带打开文件）。
-   *
-   * 2.0 文件先过 `routeOpenPath`（K2-EDITOR-OPEN-PATHS）：开关打开时 `.kojo2` 由它
-   * 决定"直接开 / 切项目 / 被阶段拦下说一句"，非 2.0 文件照下面这条老路走。
+   * MM-7 欢迎页「最近文件」点击：同项目直接开；换项目先开项目（失败绝不顺带开文件）。
+   * 2.0 文件先过 `routeOpenPath`（开关打开时 `.kojo2` 由它决定怎么开）。
    */
   const openRecentFile = useCallback(
     (path: string, rootDir: string) => {
-      routeOpenPath(path, rootDir, () => {
-        if (rootDirRef.current === rootDir && project) {
+      const open = (): void => {
+        if (rootDirRef.current !== null && pathKey(rootDirRef.current) === pathKey(rootDir)) {
           requestOpenFile(path);
           return;
         }
-        // KW4C 段③：落在某枚作品目录下的最近文件 = 回**作品会话**（带 pendingOpenFile），
-        // 不许拿 `openProject` 去开作品目录（那句"不是游戏目录"的谎就是这段③要消灭的）；
-        // 认不出归属的根照旧走游戏项目那条路，一字不变。
+        // KW4C 段③：落在作品目录下的最近文件回作品会话；认不出归属的根照旧走游戏项目那条路
         void (async () => {
-          if (!kernel || rootDir === '') {
-            void openProject(rootDir, { pendingOpenFile: path });
+          if (!kernel) return;
+          if (rootDir === '') {
+            await openFileByParentFolder(path);
             return;
           }
           let hit: WorkspaceProject | null = null;
@@ -1802,11 +1888,18 @@ export function App(): ReactElement {
             );
             return;
           }
-          void openProject(rootDir, { pendingOpenFile: path });
+          await openFolderAndTryProject(rootDir, { pendingOpenFile: path, trustSource: 'recent' });
         })();
-      });
+      };
+      // 独立文件没有项目上下文可投递，和 Ctrl+O 一样按父目录建普通会话；
+      // 不能先让 .kojo/.kojo2 的项目路由以「无项目」拦下。
+      if (rootDir === '') {
+        open();
+        return;
+      }
+      routeOpenPath(path, rootDir, open);
     },
-    [kernel, project, openProject, openWorkspaceSession, requestOpenFile, routeOpenPath],
+    [kernel, openFileByParentFolder, openFolderAndTryProject, openWorkspaceSession, requestOpenFile, routeOpenPath],
   );
 
   /**
@@ -1822,6 +1915,78 @@ export function App(): ReactElement {
     },
     [requestOpenFile, recordRecentFile, routeOpenPath],
   );
+
+  /** Ctrl+N：通用新建 Untitled ERB；不依赖项目 / 插件，永远 enabled。 */
+  const newUntitledFile = useCallback(() => {
+    const used = editorGroupsRef.current.groups.flatMap((g) => g.tabs)
+      .concat(navRef.current.closed);
+    const path = nextUntitledPath(used);
+    setEditorGroups((prev) => openInActiveGroup(prev, path));
+    const gid = editorGroupsRef.current.activeGroupId;
+    mruRef.current = { ...mruRef.current, [gid]: touchMru(mruRef.current[gid] ?? [], path) };
+    navRef.current = pushNav(navRef.current, { path, line: 1 }, rootDirRef.current);
+  }, []);
+
+  /** Ctrl+O：系统文件选择；选择只打开、不授权，可写性仍由既有 IO / 解锁闸决定。 */
+  const openChosenFile = useCallback(async () => {
+    if (!kernel) return;
+    try {
+      const choose = tauriBridge.chooseFile;
+      if (!choose) {
+        notify({ kind: 'error', message: '当前宿主不支持系统文件选择。' });
+        return;
+      }
+      const picked = await choose({ title: '打开文件' });
+      if (!picked) return;
+      const root = rootDirRef.current;
+      if (root !== null && isPathUnder(root, picked)) openFile(picked);
+      else if (await openFileByParentFolder(picked)) recordRecentFile(picked, '');
+    } catch (e: unknown) {
+      notify({ kind: 'error', message: `打开文件的对话框没有打开：${errorText(e)}` });
+    }
+  }, [kernel, openFile, openFileByParentFolder, recordRecentFile, notify]);
+
+  const documentCommands = useMemo<readonly ShellCommandSpec[]>(() => [
+    { id: NEW_FILE_COMMAND, title: '新建文件', category: '文件', keybinding: effectiveStartupKeybindingOf(NEW_FILE_COMMAND), run: newUntitledFile },
+    { id: OPEN_FILE_COMMAND, title: '打开文件…', category: '文件', keybinding: effectiveStartupKeybindingOf(OPEN_FILE_COMMAND), run: () => { void openChosenFile(); } },
+  ], [newUntitledFile, openChosenFile, keybindingsVersion]);
+  const startupShortcutLabels = useMemo(() => {
+    const label = (id: string): string | null => {
+      const binding = effectiveStartupKeybindingOf(id);
+      return binding === undefined ? null : formatKeybinding(binding);
+    };
+    return { newFile: label(NEW_FILE_COMMAND), openFile: label(OPEN_FILE_COMMAND) };
+  }, [keybindingsVersion]);
+
+  const editorCommands = useMemo<readonly ShellCommandSpec[]>(
+    () => [...shellCommands, ...documentCommands],
+    [shellCommands, documentCommands],
+  );
+
+  // 只有内核尚未装配、ShellLayout 不在场时，才由欢迎弹窗兜底同一对快捷键。
+  useEffect(() => {
+    const newBinding = effectiveStartupKeybindingOf(NEW_FILE_COMMAND);
+    const openBinding = effectiveStartupKeybindingOf(OPEN_FILE_COMMAND);
+    const newChord = newBinding === undefined ? null : parseKeybinding(newBinding);
+    const openChord = openBinding === undefined ? null : parseKeybinding(openBinding);
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || phase !== 'welcome' || kernel !== null || event.isComposing) return;
+      const target = event.target as EventTarget & { closest?: (selector: string) => unknown } | null;
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return;
+      const chord = chordFromEvent(event);
+      if (chord === null) return;
+      if (newChord && chordEquals(chord, newChord)) {
+        event.preventDefault();
+        newUntitledFile();
+      } else if (openChord && chordEquals(chord, openChord)) {
+        event.preventDefault();
+        void openChosenFile();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, kernel, keybindingsVersion, newUntitledFile, openChosenFile]);
+
 
   const phaseRef = useRef<AppPhase>(phase);
   phaseRef.current = phase;
@@ -1874,7 +2039,49 @@ export function App(): ReactElement {
   const rootDirRef = useRef<string | null>(null);
   // KW4C 段③：作品会话也是"现场"——最近文件记录、导航历史、视图状态迁根都按会话根走；
   // 消费方的"这是不是游戏项目"判据仍各自问 `project`（这一格只回答"现场在哪"）。
-  rootDirRef.current = project?.rootDir ?? workspaceSession?.dir ?? null;
+  rootDirRef.current = project?.rootDir ?? workspaceSession?.dir ?? folderSession?.dir ?? null;
+
+  /** 欢迎页/项目态拖入单文件：已在当前根内直接开，否则用父目录建立轻量会话。 */
+  /**
+   * 欢迎页拖入的文件（一个或多个）：**全部开成标签**（EDW-WS-MODEL 第五格「松散多文件工作区」）。
+   *
+   * 父目录会话只建一次（按第一个文件的父目录），其余文件直接开标签——多文件里跨目录的
+   * 那些不另建会话（一次拖入只该有一次"换根"，否则脏确认会连弹）。已在某会话里
+   * （root 非 null）时逐个走 `routeOpenPath`，与单文件路径逐字同义。
+   */
+  const openDroppedFiles = useCallback(
+    async (paths: readonly string[]): Promise<void> => {
+      if (paths.length === 0) return;
+      const root = rootDirRef.current;
+      if (root !== null) {
+        for (const path of paths) {
+          if (isPathUnder(root, path)) {
+            routeOpenPath(path, root, () => requestOpenFile(path));
+            recordRecentFile(path, root);
+          } else {
+            routeOpenPath(path, root, () => requestOpenFile(path));
+            recordRecentFile(path, '');
+          }
+        }
+        return;
+      }
+      const first = paths[0];
+      if (first === undefined) return;
+      const parent = dirname(first);
+      if (parent === '') {
+        notify({ kind: 'error', message: `找不到「${first}」的父文件夹，无法打开。` });
+        return;
+      }
+      const opened = await openFolderSession(
+        { dir: parent, name: basename(parent) },
+        { pendingOpenFile: first, folderOnly: true, trustSource: 'drop' },
+      );
+      if (!opened) return;
+      for (const path of paths) recordRecentFile(path, '');
+      for (const path of paths.slice(1)) requestOpenFile(path);
+    },
+    [notify, openFolderSession, recordRecentFile, requestOpenFile, routeOpenPath],
+  );
   /**
    * **游戏**现场根（KW4C 段③ 单列一格）：`gameRoot` 记录键只认游戏目录——
    * 作品会话里 rootDirRef 是作品目录，把它抄进 `gameRoot` 等于给记录写一句谎。
@@ -1970,17 +2177,18 @@ export function App(): ReactElement {
     [persistRecentWorkspaces],
   );
 
+  /** 最近文件夹「移除」：同上，只摘记录（磁盘目录一字不动） */
+  const removeRecentFolderEntry = useCallback(
+    (dir: string) => {
+      persistRecentFolders(removeRecentFolder(recentFoldersRef.current, dir));
+    },
+    [persistRecentFolders],
+  );
+
   /**
-   * 一键重开（P0-6 → KW4C 段③）：点一枚最近作品**直接进作品会话**——
-   * 作者的创作住在他自己的作品目录（常驻可写根），回来不该先要一个游戏现场
-   * （那正是 S 级缺陷：碰自己的作品必须先开游戏目录）。
-   *
-   * 顺序：列工作区现读归属（判据单源在 `planRecentWorkspaceOpen`：作品没了 ⇒ 一句
-   * 人话，绝不静默）→ 算首枚可编辑文件（正文优先）→ `openWorkspaceSession` 并把这份
-   * 文件排进 `pendingOpenFile`（会话完全就绪后才落进编辑器）→ 刷新最近使用时间戳。
-   *
-   * `gameRoot` 不再参与：旧记录里那一格随下一次 upsert 自然退役（缺省即不写，
-   * `recent-workspace-projects.ts` 的清洗本来就把空串折成不写键）。
+   * 一键重开（P0-6 → KW4C 段③）：点一枚最近作品直接进作品会话（判断归属见
+   * `planRecentWorkspaceOpen`：作品没了给一句人话）→ 挑首枚正文 → `openWorkspaceSession`
+   * 带 `pendingOpenFile`。`gameRoot` 不参与（旧记录那一格自然退役）。
    */
   const openRecentWorkspaceProject = useCallback(
     async (rec: RecentWorkspaceProject) => {
@@ -2081,65 +2289,82 @@ export function App(): ReactElement {
     const io = kernel.io;
     let disposed = false;
     let unlisten: (() => void) | null = null;
-    const overlay = (type: 'enter' | 'over' | 'leave' | 'drop'): void => {
-      setDropHint((s) => nextDropOverlay(s, { type }));
-    };
-    void subscribeDragDrop({
-      onEnter: (x, y) => {
-        overlay('enter');
-        updateDropHover(x, y);
-      },
-      onOver: (x, y) => {
-        overlay('over');
-        updateDropHover(x, y);
-      },
-      onLeave: () => {
-        overlay('leave');
-        clearDropHover();
-      },
-      onDrop: (paths, x, y) => {
-        overlay('drop');
-        clearDropHover();
-        const ph = phaseRef.current;
-        if (ph !== 'welcome' && ph !== 'project') {
-          // opening/boot：项目还没就绪，拖什么先都接不住——说一句，不静默
-          notify({ kind: 'info', message: NOT_READY_MESSAGE });
-          return;
-        }
-        if (ph === 'project' && x !== null && y !== null) {
-          const plan = planDropAt(dropTargetDirAt(x, y));
-          if (plan.kind === 'copy') {
-            void copyDroppedFiles({
+    void import('./drag-drop')
+      .then((drop) => {
+        if (disposed) return null;
+        setDropHintLabel(drop.dropHintText());
+        const overlay = (type: 'enter' | 'over' | 'leave' | 'drop'): void => {
+          setDropHint((s) => drop.nextDropOverlay(s, { type }));
+        };
+        return drop.subscribeDragDrop({
+          onEnter: (x, y) => {
+            overlay('enter');
+            drop.updateDropHover(x, y);
+          },
+          onOver: (x, y) => {
+            overlay('over');
+            drop.updateDropHover(x, y);
+          },
+          onLeave: () => {
+            overlay('leave');
+            drop.clearDropHover();
+          },
+          onDrop: (paths, x, y) => {
+            overlay('drop');
+            drop.clearDropHover();
+            const ph = phaseRef.current;
+            if (ph !== 'welcome' && ph !== 'project') {
+              // opening/boot：项目还没就绪，拖什么先都接不住——说一句，不静默
+              notify({ kind: 'info', message: drop.NOT_READY_MESSAGE });
+              return;
+            }
+            if (ph === 'project' && x !== null && y !== null) {
+              const plan = drop.planDropAt(drop.dropTargetDirAt(x, y));
+              if (plan.kind === 'copy') {
+                void drop.copyDroppedFiles({
+                  io,
+                  paths,
+                  targetDir: plan.targetDir,
+                  notify: (message) => notify({ kind: 'info', message }),
+                  onLanded: () => treeRefreshRef.current?.(),
+                });
+                return;
+              }
+            }
+            void drop.routeDroppedPaths({
               io,
               paths,
-              targetDir: plan.targetDir,
+              projectOpen: ph === 'project',
+              // SAFE-1：会话态换目录的脏确认收口在 openFolderSession/openProject 换根守卫
+              currentProjectDir: rootDirRef.current,
+              // 拖放的文件先按扩展名分流；项目态直接开，欢迎态先建立父目录会话再开。
+              openFile: (p) => routeOpenPath(p, rootDirRef.current, () => {
+                requestOpenFile(p);
+                const root = rootDirRef.current;
+                recordRecentFile(p, root !== null && isPathUnder(root, p) ? root : '');
+              }),
+              openFilesInFolder: openDroppedFiles,
+              openProject: (dir) => void openFolderAndTryProject(dir, { trustSource: 'drop' }),
+              reloadProject: () => {
+                const cur = rootDirRef.current;
+                if (!cur) return;
+                if (folderSessionRef.current !== null) {
+                  void openFolderSession(
+                    { dir: cur, name: basename(cur) },
+                    { keepView: true },
+                  );
+                } else {
+                  void openProject(cur, { keepView: true });
+                }
+              },
               notify: (message) => notify({ kind: 'info', message }),
-              onLanded: () => treeRefreshRef.current?.(),
             });
-            return;
-          }
-        }
-        void routeDroppedPaths({
-          io,
-          paths,
-          projectOpen: ph === 'project',
-          // SAFE-1：项目态换目录的脏确认收口在 openProject 换根守卫（不再这里拒切）
-          currentProjectDir: rootDirRef.current,
-          // 拖放的文件也只喂既有打开入口；2.0 文件先过阶段闸（开关关着 = 直通，逐字不变）
-          openFile: (p) => routeOpenPath(p, rootDirRef.current, () => requestOpenFile(p)),
-          // 拖拽路径：检测失败顺势引导去「导入项目」向导（其它入口不开这个 opt，只人话化报错）
-          openProject: (dir) => void openProject(dir, { routeDetectionFailToImport: true }),
-          reloadProject: () => {
-            const cur = rootDirRef.current;
-            if (cur) void openProject(cur, { keepView: true });
           },
-          notify: (message) => notify({ kind: 'info', message }),
         });
-      },
-    })
+      })
       .then((fn) => {
-        if (disposed) fn();
-        else unlisten = fn;
+        if (disposed) fn?.();
+        else unlisten = fn ?? null;
       })
       .catch((e: unknown) => {
         console.warn('[drag-drop] 订阅失败:', e);
@@ -2148,7 +2373,7 @@ export function App(): ReactElement {
       disposed = true;
       unlisten?.();
     };
-  }, [kernel, notify, requestOpenFile, openProject, routeOpenPath]);
+  }, [kernel, notify, requestOpenFile, recordRecentFile, openProject, openFolderAndTryProject, openDroppedFiles, openFolderSession, routeOpenPath]);
 
   /**
    * 批量关闭队列（C1）：**尚未关闭**的剩余待关标签（null = 没有进行中的批量关闭）。
@@ -2545,15 +2770,17 @@ export function App(): ReactElement {
    * `kernel.io`（`isWritable` 预检 + 写域双闸），域外目标诚实拒绝并指向『导出』——本批
    * 没有新增第四条域外写通道，游戏根照样整体只读。
    */
-  const saveAs = useCallback(async (): Promise<void> => {
-    const path = activeFileRef.current;
+  const saveAs = useCallback(async (pathOverride?: string): Promise<boolean> => {
+    const path = pathOverride ?? activeFileRef.current;
     if (!path) {
       notify({ kind: 'info', message: '没有活动文件，另存为无处落脚。' });
-      return;
+      return false;
     }
-    if (!kernel) return;
+    if (!kernel) return false;
     const io = kernel.io;
     const { runSaveAsFlow } = await import('./file-save-as');
+    const untitled = isUntitledPath(path);
+    const { runUntitledSaveFlow } = untitled ? await import('./untitled-save') : { runUntitledSaveFlow: null };
     const { saveBlockedByHostWriteDomain } = await import('./write-domain');
     // 全组标签里已开着的活 buffer（pathKey 归一），供"目标已有活 buffer ⇒ 拒绝"判据
     const openBufferKeys = new Set<string>();
@@ -2562,7 +2789,8 @@ export function App(): ReactElement {
       for (const a of actionsByGroupRef.current.values()) if (a.readBuffer(p) !== undefined) return a;
       return undefined;
     };
-    const result = await runSaveAsFlow({
+    const runFlow = runUntitledSaveFlow ?? runSaveAsFlow;
+    const result = await runFlow({
       currentPath: path,
       io,
       pick: (opts) => {
@@ -2592,8 +2820,9 @@ export function App(): ReactElement {
         // ③ 组态标签：指向 from 的 tabs/active/preview 换成 to
         setEditorGroups((prev) => migrateGroupPathsAfterSaveAs(prev, from, to));
         // ④ 脏态与固定态：同一份口径精确随迁（旧路径不留悬空 pin / 幽灵脏点）
-        setDirtyPaths((prev) => reconcilePathsAfterDiskChange(prev, [], [{ from, to }]));
+        setDirtyPaths((prev) => reconcileDirtyPathsAfterSaveAs(prev, from, to, clean));
         setPinnedPaths((prev) => reconcilePathsAfterDiskChange(prev, [], [{ from, to }]));
+        navRef.current = migrateNavPathsAfterSaveAs(navRef.current, from, to);
         // ⑤ journal 与视图状态随迁（动态 import：低频动作不该把这俩拖进开机图）
         const engine = autosaveRef.current;
         if (engine) {
@@ -2607,14 +2836,17 @@ export function App(): ReactElement {
             () => undefined, // 迁不上 = 视图状态退回按新路径现采，不绑死另存为
           );
         }
-        // ⑥ 最近文件：新路径记一笔（转档的落点就是作者刚碰的文件）；索引按**新增**通知
-        if (rootDir !== null) {
-          const nextRecent = upsertRecentFile(recentFilesRef.current, { path: to, rootDir, now: Date.now() });
+        // ⑥ 最近文件：新路径记一笔（无项目保存也记，rootDir 空串是既有欢迎页口径）
+        {
+          const nextRecent = upsertRecentFile(recentFilesRef.current, { path: to, rootDir: rootDir ?? '', now: Date.now() });
           if (!sameRecentFiles(recentFilesRef.current, nextRecent)) {
             recentFilesRef.current = nextRecent;
             setRecentFiles(nextRecent);
             void saveRecentFiles(kernel.storage.global(), nextRecent).catch(() => undefined);
           }
+        }
+        for (const [gid, paths] of Object.entries(mruRef.current)) {
+          mruRef.current[gid] = paths.map((p) => (p === from ? to : p));
         }
         // ⑦ 文件历史 / 索引增量：另存为记成「盘上新增一个文件」（原路径还在，绝不复用 rename
         // 的成对迁移语义）；走新建文件同一条 changed 通知路径。
@@ -2628,6 +2860,7 @@ export function App(): ReactElement {
         });
       },
       notify: (kind, message) => notify({ kind, message }),
+      exportUntitled: (fileName, bytes) => tauriBridge.exportFile(fileName, bytes, { title: '导出文件' }),
     }).catch((err: unknown) => {
       // 兜底闸：流里任何一枚没被就地处理的抛错都不许被调用方那发 `void onSaveAs()` 吞成
       // 静默（`ProjectView` 的命令 run 就是 `void`，未处理 rejection 屏上什么都不会出现）。
@@ -2638,7 +2871,7 @@ export function App(): ReactElement {
       });
       return { kind: 'failed' as const, message: errorText(err) };
     });
-    void result; // 结果的人话已在流里上屏（成功 / 取消 / 拒绝 / 失败各说各话）
+    return result.kind === 'saved-as' || result.kind === 'saved-current';
   }, [kernel, notify]);
 
   /* -------------- 文件树编辑的标签收尾（B1；状态单源在此——树侧只发意图） -------------- */
@@ -2864,9 +3097,13 @@ export function App(): ReactElement {
       } catch {
         // 清理失败不拦切项目（与 decideProjectClose 同口径）
       }
-      await openProject(pending.dir, { skipDirtyConfirm: true });
+      const opts = { skipDirtyConfirm: true, ...(pending.pendingOpenFile ? { pendingOpenFile: pending.pendingOpenFile } : {}) };
+      if (pending.openAsFolder && pending.folderOnly) {
+        await openFolderSession({ dir: pending.dir, name: basename(pending.dir) }, opts);
+      } else if (pending.openAsFolder) await openFolderAndTryProject(pending.dir, opts);
+      else await openProject(pending.dir, opts);
     },
-    [pendingProjectSwitch, openProject, saveAll],
+    [pendingProjectSwitch, openProject, openFolderAndTryProject, openFolderSession, saveAll],
   );
 
   /* --------- 欢迎页的两个会话入口（退出/崩溃守护批） --------- */
@@ -2877,8 +3114,8 @@ export function App(): ReactElement {
     if (!c || !c.root) return;
     setCrashRecovery(null);
     pendingRecoverRef.current = true;
-    void openProject(c.root);
-  }, [crashRecovery, openProject]);
+    void openFolderAndTryProject(c.root, { trustSource: 'restore' });
+  }, [crashRecovery, openFolderAndTryProject]);
 
   /** 崩溃恢复的"丢弃"：内存恢复件清掉 + journal 强制清空（用户说了不要） */
   const discardCrash = useCallback(() => {
@@ -2898,8 +3135,12 @@ export function App(): ReactElement {
    */
   const resumeSession = useCallback(() => {
     if (!resumeRoot) return;
+    if (resumeKind === 'folder') {
+      void openFolderAndTryProject(resumeRoot, { trustSource: 'restore' });
+      return;
+    }
     if (resumeKind !== 'workspace') {
-      void openProject(resumeRoot);
+      void openProject(resumeRoot, { trustSource: 'restore' });
       return;
     }
     void (async () => {
@@ -2921,7 +3162,17 @@ export function App(): ReactElement {
       }
       await openWorkspaceSession({ projectId: hit.id, name: hit.name, dir: kernel.workspaces.projectDir(hit.id) });
     })();
-  }, [kernel, notify, resumeRoot, resumeKind, openProject, openWorkspaceSession]);
+  }, [kernel, notify, resumeRoot, resumeKind, openProject, openWorkspaceSession, openFolderAndTryProject]);
+
+  /** 启动自动恢复上次现场（EDW-WS-MODEL）：开关走动态边，欢迎页试一次。 */
+  const autoResumeTriedRef = useRef(false);
+  useEffect(() => {
+    if (autoResumeTriedRef.current || phase !== 'welcome' || resumeRoot === null) return;
+    autoResumeTriedRef.current = true;
+    void import('./restore-session-pref').then((m) => {
+      if (m.loadRestoreLastSession()) resumeSession();
+    });
+  }, [phase, resumeRoot, resumeSession]);
 
   /**
    * 欢迎页教程卡片（用户反馈 8 批）：只发语义意图 `ui.tutorial.open`，
@@ -3006,16 +3257,53 @@ export function App(): ReactElement {
   }, []);
 
   /**
-   * 渲染闸（KW4C 段③，判据单源在 `editorSurfaceOpen`）：**两态会话都进得了这一面**——
-   * 游戏会话带 `project`，作品会话 `project === null` 但带着会话根。段③ 之前这里写死
-   * `project`，作品会话设了 `workspaceSession` 却仍落进 else 分支的欢迎页，
-   * 点一枚口上作品等于没反应（本批要消灭的那一格）。
+   * 渲染闸（ERB-FIRST-B2）：启动相位之后一律进入编辑器工作台。
+   * 没有会话根 / 没有标签时，ProjectView 在 ShellLayout 内呈现 Start Page；
+   * 有标签则呈现编辑器，关掉最后一枚标签自然回到 Start Page。
    */
+  // 自带 Suspense 边界：同一元素既喂给工作台态 ProjectView 的 startPage（L3359），
+  // 也直接渲染在无内核回落分支（L3365）；两处都在 chunk 装载期显示同底色轻骨架。
+  const welcomeView = (
+    <Suspense fallback={<WelcomeViewSkeleton />}>
+      <LazyWelcomeView
+        phase={phase}
+        error={errorBar?.message ?? null}
+        recent={recent}
+        tauri={isTauri()}
+        kernelReady={kernel !== null}
+        onOpenDirectory={chooseAndOpen}
+        onNewFile={newUntitledFile}
+        onOpenFile={() => { void openChosenFile(); }}
+        newFileKeybinding={startupShortcutLabels.newFile}
+        openFileKeybinding={startupShortcutLabels.openFile}
+        onOpenRecent={openProject}
+        onRemoveRecent={removeRecentEntry}
+        onClearRecent={clearRecentEntries}
+        recentFiles={recentFiles}
+        onOpenRecentFile={openRecentFile}
+        recentWorkspaces={recentWorkspaces}
+        onOpenWorkspaceProject={(rec) => void openRecentWorkspaceProject(rec)}
+        onRemoveWorkspaceProject={removeRecentWorkspaceEntry}
+        recentFolders={recentFolders}
+        onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir, { trustSource: 'recent' })}
+        onRemoveRecentFolder={removeRecentFolderEntry}
+        onCloneRepository={cloneRepository}
+        statPath={statPath}
+        resumeRoot={resumeRoot}
+        onResumeSession={resumeSession}
+        crashRecovery={crashRecovery}
+        onRecoverCrash={recoverCrash}
+        onDiscardCrash={discardCrash}
+        onOpenTutorial={openWelcomeTutorial}
+      />
+    </Suspense>
+  );
+  const showStartPage = sessionRoot === null && !hasOpenDocuments;
+
   const body =
-    kernel && editorSurfaceOpen(phase, sessionRoot) ? (
+    kernel && workbenchMode ? (
       <ProjectErrorBoundary
-        // 边界的复位键 = 会话根（两态都会换现场）；`editorSurfaceOpen` 已保证非 null，
-        // 这里的 `?? ''` 只喂类型系统，屏上到不了空串
+        // 边界的复位键 = 会话根；Start Page 没有根时用空串，进入会话后自然换键。
         resetKey={sessionRoot ?? ''}
         onRetry={retryProjectView}
         onExit={exitProjectOnCrash}
@@ -3029,6 +3317,7 @@ export function App(): ReactElement {
             // KW-4E 段②：这一会话的那枚作品**原样**进根表（互斥保证它在游戏会话里恒 null）。
             // 根该是哪一格由 `workspace-folders.ts` 判，这里只投递事实、不拼路径。
             sessionWorkspace={workspaceSession}
+            sessionFolder={sessionFolder}
             index={index}
             indexing={indexing}
             indexError={indexError}
@@ -3061,7 +3350,8 @@ export function App(): ReactElement {
             onNavForward={navForward}
             onReopenClosedTab={reopenClosedTab}
             onSaveAll={saveAll}
-            onSaveAs={saveAs}
+            onSaveAs={async () => { await saveAs(); }}
+            onSaveUntitled={saveAs}
             onDirtyChange={onDirtyChange}
             registerActions={registerActions}
             onClose={requestCloseProject}
@@ -3070,59 +3360,39 @@ export function App(): ReactElement {
               // 作品会话 keepView 重进作品会话（同目录分支只刷新名字，不拆标签）
               if (project) void openProject(project.rootDir, { keepView: true });
               else if (workspaceSession) void openWorkspaceSession(workspaceSession, { keepView: true });
+              else if (folderSession) {
+                void openFolderSession(folderSession, { keepView: true });
+              }
             }}
             writable={writable ?? false}
             onReauth={requestReauth}
+            onOpenDevNote={openDevNote}
             guardFileOp={guardFileOp}
             onFilesGone={onFilesGone}
             registerTreeRefresh={registerTreeRefresh}
             extraRoots={extraRoots}
             onAddExtraRoot={() => void addExtraRoot()}
             onRemoveExtraRoot={removeExtraRoot}
-            extraShellCommands={shellCommands}
+      onGrantRootWrite={(dir) => void grantExtraRootWrite(dir)}
+      onRevokeRootWrite={(dir) => void revokeExtraRootWrite(dir)}
+            trustRestricted={trustRestricted}
+            onTrustWorkspace={(dir) => void trustWorkspace(dir)}
+            extraShellCommands={editorCommands}
             splitSizes={splitSizes}
             onSplitSizesChange={onSplitSizesChange}
             recentProjects={recent}
             onOpenProject={openProject}
             onOpenProjectFolder={chooseAndOpen}
+            startPage={showStartPage ? welcomeView : undefined}
           />
         </Suspense>
       </ProjectErrorBoundary>
     ) : (
       <>
-        <WelcomeView
-          phase={phase}
-          error={errorBar?.message ?? null}
-          recent={recent}
-          tauri={isTauri()}
-          kernelReady={kernel !== null}
-          onOpenDirectory={chooseAndOpen}
-          onOpenRecent={openProject}
-          onRemoveRecent={removeRecentEntry}
-          onClearRecent={clearRecentEntries}
-          recentFiles={recentFiles}
-          onOpenRecentFile={openRecentFile}
-          recentWorkspaces={recentWorkspaces}
-          onOpenWorkspaceProject={(rec) => void openRecentWorkspaceProject(rec)}
-          onRemoveWorkspaceProject={removeRecentWorkspaceEntry}
-          statPath={statPath}
-          resumeRoot={resumeRoot}
-          onResumeSession={resumeSession}
-          crashRecovery={crashRecovery}
-          onRecoverCrash={recoverCrash}
-          onDiscardCrash={discardCrash}
-          onOpenTutorial={openWelcomeTutorial}
-        />
-        {/* 无项目时的 overlay 宿主：教程等模态由插件常驻注册，宿主却只在 ShellLayout 里，
-            这里补上同一份壳（打开/关闭订阅与 ShellLayout 同语义），教程才真的看得见 */}
+        {welcomeView}
+        {/* 内核尚未装配时的弹窗回落；工作台态由 ShellLayout 提供同一套 overlay 宿主。 */}
         <WelcomeOverlayHost kernel={kernel} />
-        {/* 更新的常驻入口（UI 打磨批）：3 秒静默检查 + 右下卡 + 详情模态整套挂在欢迎页上。
-            改前流程焊在 ShellLayout 里 ⇒ 不开项目的作者永远收不到更新（L05 登记的实测缺陷①）。
-            进项目时这张树卸载、由 ShellLayout 里同款 hook 接手；两处各查一次，
-            「同一版几天不再打扰」落在 localStorage 的免打扰偏好上，不会重复举卡。 */}
         <Suspense fallback={null}>
-          {/* onRestart 走动态边回调（UPD-F）：update-relaunch 已被 ShellLayout 静态引入，
-              这里动态引用同一枚 chunk ⇒ 开机图零增长（ps10 闸字节敏感，App.tsx 在图内）。 */}
           <LazyUpdateFlowHost
             onRestart={() => {
               void import('./update-relaunch').then((m) => m.appRelaunch());
@@ -3132,15 +3402,13 @@ export function App(): ReactElement {
       </>
     );
 
-  // 窗口框架常驻：标题栏只属于编辑器态（有项目）；无项目时整窗就是欢迎卡核心区的
-  // 无边框弹窗（启动弹窗同尺寸）。正文与所有 fixed overlay 收进 `.app-frame-body`。
+  // 窗口框架常驻：启动相位之后都有标题栏；Start Page 与编辑器共用同一套工作台外框。
   return (
     <div
-      ref={frameRef}
-      className={`app-frame${sessionRoot === null ? ' app-frame-popup' : ''}`}
+      className={`app-frame${workbenchMode ? '' : ' app-frame-popup'}`}
       data-context-surface="app-fallback"
     >
-      {sessionRoot !== null ? <WindowChrome title={windowTitle} /> : null}
+      {workbenchMode ? <WindowChrome title={windowTitle} /> : null}
       <div className="app-frame-body">
         {phase === 'boot' ? <BootSplashView /> : body}
         {/* 项目态错误条（REF-FRONT-PERF）：写允许域注册/清除、授权失败的 error state
@@ -3153,9 +3421,7 @@ export function App(): ReactElement {
             onDismiss={dismissProjectError}
           />
         ) : null}
-        {/* 首启动纸条（用户反馈 2）：只在欢迎页弹（进了项目就不打扰），且只在从未看过时。
-            「去绑定游戏根目录」先收纸条再走欢迎页那个同一个目录选择入口。 */}
-        {devNoteOpen && phase === 'welcome' ? (
+        {devNoteOpen ? (
           <Suspense fallback={<div className="modal-mask" data-lazy-mount="dev-note" />}>
             <LazyDevNoteDialog
               onClose={closeDevNote}
@@ -3167,7 +3433,7 @@ export function App(): ReactElement {
           </Suspense>
         ) : null}
         {dropHint === 'shown' ? (
-          <div className="drop-hint">{dropHintText()}</div>
+          <div className="drop-hint">{dropHintLabel}</div>
         ) : null}
         {pendingApproval ? (
           <Suspense fallback={<div className="modal-mask" data-lazy-mount="approval" />}>
@@ -3236,19 +3502,6 @@ export function App(): ReactElement {
           </Suspense>
         ) : null}
       </div>
-      {/* 弹窗态的退出钮（启动层自带一枚，这里只管欢迎页 / 关闭态）：无边框窗口没有
-          系统标题栏，右上角必须有「只退应用」的 ×；欢迎页自己的 × 仍只收起本页。 */}
-      {project === null && phase !== 'boot' ? (
-        <button
-          type="button"
-          className="app-popup-close"
-          aria-label="退出应用"
-          title="退出应用"
-          onClick={() => void closeWindow()}
-        >
-          <Icon name="close" size="sm" />
-        </button>
-      ) : null}
       {/* 启动器实例库（L5）：顶层浮层，遮罩自己铺满窗口；卸载即收（内部订阅随之断开） */}
       {launcherOpen ? (
         <Suspense fallback={<div className="overlay-backdrop" data-lazy-mount="launcher" />}>

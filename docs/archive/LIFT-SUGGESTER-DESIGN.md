@@ -2,7 +2,7 @@
 
 > **状态**：S5 实现前置设计稿（2026-10-11）。**表层语法权威** = `docs/SYNTAX-SUGAR-SURFACE-SPEC.md`（v1.2）。
 > 路线出处：`docs/SYNTAX-SUGAR-IMPL-REVIEW-2026-10-11.md` §1.5 / §8.2（S5 = 升糖建议器，**建议式 + 逐字节一致**）。
-> 本文只做**设计**（识别算法 / 判据 / 边界），实施记录见 `docs/IMPLEMENTATION-LOG.md` §5.31。
+> 本文只做**设计**（识别算法 / 判据 / 边界），实施记录见 `docs/archive/IMPLEMENTATION-LOG.md` §5.31。
 
 ---
 

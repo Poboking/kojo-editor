@@ -10,6 +10,7 @@ import {
   CLOSED_TABS_LIMIT,
   clearNav,
   createNavState,
+  migrateNavPathsAfterSaveAs,
   navBack,
   navEntrySpan,
   navForward,
@@ -34,6 +35,21 @@ const paths = (s: NavState): string => s.stack.map((e) => `${e.path}:${e.line}`)
 function pushAll(s: NavState, entries: readonly NavEntry[], root: string | null = null): NavState {
   return entries.reduce((acc, e) => pushNav(acc, e, root), s);
 }
+
+describe('导航历史 · 另存为路径随迁', () => {
+  it('stack 保留行列、closed 与前进分支一起换键；无命中保持原引用', () => {
+    let s = pushAll(createNavState(), [at('__untitled__/1.erb', 3), at('b.erb', 5)]);
+    s = navBack(s).state;
+    s = pushClosed(s, ['__untitled__/1.erb'], null);
+    const next = migrateNavPathsAfterSaveAs(s, '__untitled__/1.erb', 'C:/作者区/a.erb');
+    expect(next.stack[0]).toEqual(at('C:/作者区/a.erb', 3));
+    expect(next.stack[1]).toEqual(at('b.erb', 5));
+    expect(next.cursor).toBe(s.cursor);
+    expect(next.closed).toContain('C:/作者区/a.erb');
+    expect(JSON.stringify(next)).not.toContain('__untitled__');
+    expect(migrateNavPathsAfterSaveAs(next, 'ghost', 'x')).toBe(next);
+  });
+});
 
 describe('导航历史 · 入栈', () => {
   it('初始态 = 两块空栈、光标 -1、无项目', () => {

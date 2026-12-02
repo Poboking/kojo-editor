@@ -107,21 +107,24 @@ describe('设置页只挂当前一节（懒挂载）', () => {
     expect(keys.filter((k) => k.startsWith('editor.') || k.startsWith('appearance.'))).toEqual([]);
   });
 
-  it('导航栏仍是全量八项（懒挂载不藏入口；2026-10-27 加「工作区」）', () => {
+  // 2026-12-01 EDW-P7：本文件此前按「八节」写死，P6 加「片段」后没跟上（dev 上一直红）。
+  // 这里改成九节（非 Tauri 壳；i 那节只在 Tauri 壳里 push），并补一枚「片段」标签。
+  it('导航栏仍是全量九项（懒挂载不藏入口；加「片段」后同步）', () => {
     const html = renderToString(h(SettingsPanel, panelProps()));
     const tabs = [...html.matchAll(/class="settings-nav-item[^"]*"/g)];
-    expect(tabs).toHaveLength(8);
-    for (const label of ['通用', '外观', '编辑器', '工作区', '语言能力', '口上市场', '快捷键', '关于']) {
+    expect(tabs).toHaveLength(9);
+    for (const label of ['通用', '外观', '编辑器', '片段', '工作区', '语言能力', '口上市场', '快捷键', '关于']) {
       expect(html).toContain(`>${label}<`);
     }
   });
 
-  it('八节 render() 都非 null（「空节从导航栏消失」的老口径没被改动静默改掉）', () => {
+  it('九节 render() 都非 null（「空节从导航栏消失」的老口径没被改动静默改掉）', () => {
     const sections = SETTINGS_SECTIONS(panelProps());
     expect(sections.map((s) => s.id)).toEqual([
       'general',
       'appearance',
       'editor',
+      'snippets',
       'workspace',
       'capabilities',
       'market',

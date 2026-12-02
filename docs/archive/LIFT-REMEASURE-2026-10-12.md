@@ -646,7 +646,7 @@ C 层是 `LIFT-REPOSITION §1.3 分支1`（检测到用户要编辑 ERB → 自�
 ## 十一、实施回执（2026-10-12，B 层已落地）
 
 本节由实施者追加：本文 §7.1 的方案**已实现并量化验收**，权威记录见
-`docs/IMPLEMENTATION-LOG.md` §5.59。与本文的关系：
+`docs/archive/IMPLEMENTATION-LOG.md` §5.59。与本文的关系：
 
 | 本文的结论 | 落地情况 |
 |---|---|

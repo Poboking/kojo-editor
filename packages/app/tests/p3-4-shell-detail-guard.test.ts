@@ -31,8 +31,8 @@ function cssBlock(source: string, selector: string): string {
 }
 
 describe('P3-4 ① 保存按钮三段式（SAVE-BUTTON-IO-SEAM 出路② 起，按钮 JSX 住在 save-button.tsx，渲染条件留在 EditorPane）', () => {
-  it('只读（不可写）态整颗不渲染：按钮被 isWritable 三元包住，else 分支是 null', () => {
-    expect(pane).toContain('{kernel.io.isWritable(filePath) ? (');
+  it('只读（不可写）态整颗不渲染；Untitled 因尚未落盘始终保留首次保存入口', () => {
+    expect(pane).toContain('{isUntitledPath(filePath) || kernel.io.isWritable(filePath) ? (');
     // 旧的「disabled 的醒目主按钮」形状不许回来
     expect(pane).not.toContain('disabled={!dirty || !kernel.io.isWritable(filePath)}');
   });

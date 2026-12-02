@@ -14,6 +14,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { McpFailure, createMcpCapabilityRegistry, MCP_TOOL_GAP_MAP, SUPPLEMENTAL_TOOL_SPECS, type McpSessionScope } from '@kojo/mcp-host';
+import { rootIdOf } from '@kojo/plugin-api';
 import type { CommandEntry } from '../src/ui/commands';
 import {
   assertMcpWriteDomain,
@@ -1285,9 +1286,18 @@ describe('任务 B：第四波 6 枚只读具名工具（真读数 / 截断 / �
 /* ------------------------------- resource 数据源 ------------------------------- */
 
 describe('resource 数据源：8 URI 与 RESOURCE_UNAVAILABLE', () => {
-  function buildReader(kernel: McpKernelLike | null, over: Partial<McpIoDeps> = {}) {
+  function buildReader(
+    kernel: McpKernelLike | null,
+    over: Partial<McpIoDeps> = {},
+    readReloads?: () => unknown,
+  ) {
     const seen: unknown[] = [];
-    return createIoResourceData(fakeIoDeps(kernel, over), (max) => seen.slice(0, max), () => seen.length);
+    return createIoResourceData(
+      fakeIoDeps(kernel, over),
+      (max) => seen.slice(0, max),
+      () => seen.length,
+      readReloads,
+    );
   }
 
   it('snapshot：项目摘要 + counts.eventsBuffered 来自真实缓冲计数（不硬编码 0）', async () => {
@@ -1325,6 +1335,48 @@ describe('resource 数据源：8 URI 与 RESOURCE_UNAVAILABLE', () => {
 
   it('events：内核缺席 ⇒ RESOURCE_UNAVAILABLE（不静默）', async () => {
     await expect(buildReader(null)(KOJO_RESOURCE_URIS.events, scope)).rejects.toMatchObject({ code: 'RESOURCE_UNAVAILABLE' });
+  });
+
+  it('reloads（WP-3b）：账本真源原样可读；未注入 ⇒ RESOURCE_UNAVAILABLE（不空表冒充「从未重载」）', async () => {
+    // 缺席：显式不可用，绝不返回 {entries:[]} 冒充「从未发生换代」。
+    await expect(buildReader(fakeKernel().kernel)(KOJO_RESOURCE_URIS.reloads, scope)).rejects.toMatchObject({
+      code: 'RESOURCE_UNAVAILABLE',
+    });
+
+    // 在场：IO 层原样透传账本（同源），不在这里另造一份投影。
+    const ledger = {
+      channel: 'default',
+      capacity: 64,
+      dropped: 0,
+      entries: [
+        {
+          event: 'project.reload',
+          rootId: 'ws:0000abcd',
+          claim: 'unverified',
+          sourceStamp: null,
+          generation: null,
+          trigger: 'returned',
+          elapsedMs: 0,
+          at: 1,
+        },
+        {
+          event: 'reload.result',
+          rootId: 'ws:0000abcd',
+          claim: 'reloaded',
+          sourceStamp: 'ws:0000abcd:7',
+          generation: 7,
+          trigger: 'returned',
+          elapsedMs: 1.2,
+          at: 2,
+        },
+      ],
+    };
+    const out = await buildReader(fakeKernel().kernel, {}, () => ledger)(KOJO_RESOURCE_URIS.reloads, scope);
+    expect(out).toBe(ledger);
+    expect((out as typeof ledger).entries[1]).toMatchObject({
+      claim: 'reloaded',
+      sourceStamp: 'ws:0000abcd:7',
+    });
   });
 
   it('项目未打开 ⇒ snapshot / file-tree 显式 RESOURCE_UNAVAILABLE（不空数组冒充）', async () => {
@@ -1394,6 +1446,37 @@ describe('事件环形缓冲（bindEventRing）', () => {
     expect(after).toHaveLength(2);
     expect(after[0]).toMatchObject({ name: first, payload: 'hello' });
     expect(String(after[1]!.payload)).toContain('…');
+  });
+
+  it('MCP-RELOAD-HOOK：逐出与换代事件都进 kojo://project/events，且两枚都带 rootId', async () => {
+    const handlers = new Map<string, Array<(p: unknown) => void>>();
+    const kernel: McpKernelLike = {
+      ...fakeKernel().kernel,
+      bus: {
+        on: (name: string, cb: (p: unknown) => void) => {
+          handlers.set(name, [...(handlers.get(name) ?? []), cb]);
+          return () => {
+            handlers.set(name, (handlers.get(name) ?? []).filter((h) => h !== cb));
+          };
+        },
+      },
+    };
+    bindEventRing(kernel);
+    const sources = await buildRealMcpSources(realHost(kernel), { invoke: async () => null, searchInFiles: NO_SEARCH });
+    const rootDir = 'C:\\proj-evicted';
+    const rootId = rootIdOf(rootDir);
+    for (const cb of handlers.get('project.evicted') ?? []) {
+      cb({ rootDir, adapterId: 'fake-game', reason: 'lru', rootId });
+    }
+    for (const cb of handlers.get('project.reload') ?? []) {
+      cb({ rootDir, rootId, trigger: 'evicted', reason: 'lru' });
+    }
+    const rows = (await sources.readResourceData!(KOJO_RESOURCE_URIS.events, scope)) as {
+      name: string;
+      payload: { rootId?: string };
+    }[];
+    expect(rows.map((r) => r.name)).toEqual(['project.evicted', 'project.reload']);
+    expect(rows.map((r) => r.payload.rootId)).toEqual([rootId, rootId]);
   });
 
   it('重复绑定同一内核幂等（不重复订阅）；换内核先退订旧的', () => {

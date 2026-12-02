@@ -5,7 +5,9 @@
  * 在测试里真实生效。
  * 覆盖：表达式位 `GET` → 命中 `GETBIT`（`insertText` = `GETBIT(`、`kind` = Function、
  * `documentation` = 糖层中文别名 + 引擎签名、替换范围 = 已输入词）；同表覆盖（`MATCH` /
- * `GETNUM` / `STRCOUNT` / `RAND` / `SETBIT` / `FIRSTTIME` 在列）；前缀精确优先；注释行 /
+ * `GETNUM` / `STRCOUNT` / `RAND` / `BITSET` 在列——BITSET 是 P3-11 上游 45 名填账
+ * 进表的 snake 真名，旧 Wiki 假名 SETBIT/FIRSTTIME 已剔出，见下方 A 档后判据）；
+ * 前缀精确优先；注释行 /
  * 指令行首（含 U+3000 全角空白缩进）/ 字符串内 / 词紧前 `$` → `[]`；空 model /
  * 非法位置不抛。
  */
@@ -65,9 +67,15 @@ describe('EC-5 · 表达式位命中', () => {
     );
   });
 
-  it('分支扩展名无签名可挂：只给名字（+中文别名若有）', () => {
-    expect(itemOf(at('PRINTFORML FIRST|'), 'FIRSTTIME')!.documentation).toBe('**FIRSTTIME** ↔ 首次');
-    expect(itemOf(at('PRINTFORML SETB|'), 'SETBIT')!.documentation).toBe('**SETBIT** ↔ 设置标记');
+  it('A 档后：糖层独有名不进表达式位候选（单一真源 = 引擎签名表），snake 真名 BITSET 带签名进表', () => {
+    // FIRSTTIME / SETBIT 是旧 Wiki 手抄表的假内建名（实为 eraTW 的 @FUNC 用户函数 / snake
+    // 改名 BITSET），A 档真源换成 eratw registry + 上游快照后已不在表内；
+    // 它们的中文语句形（`首次` / `设置标记`）由 kojo-sugar 语句形补全面负责，不在此表。
+    expect(itemOf(at('PRINTFORML FIRST|'), 'FIRSTTIME')).toBeUndefined();
+    expect(itemOf(at('PRINTFORML SETB|'), 'SETBIT')).toBeUndefined();
+    expect(itemOf(at('PRINTFORML BITSET|'), 'BITSET')!.documentation).toBe(
+      '**BITSET**\n\nBITSET(var, int, int?, int?) → int',
+    );
   });
 
   it('糖层无中文别名的 exmeth 名：头段只有英文名', () => {
@@ -89,7 +97,7 @@ describe('EC-5 · 表达式位命中', () => {
 describe('EC-5 · 同表覆盖（单一真源派生）', () => {
   it('空前缀（实参位）→ 全量候选含任务点名的系统函数', () => {
     const labels = labelsOf(at('PRINTFORML |'));
-    for (const name of ['GETBIT', 'SETBIT', 'RAND', 'MATCH', 'GETNUM', 'STRCOUNT']) {
+    for (const name of ['GETBIT', 'BITSET', 'RAND', 'MATCH', 'GETNUM', 'STRCOUNT']) {
       expect(labels).toContain(name);
     }
   });

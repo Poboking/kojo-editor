@@ -287,7 +287,32 @@ export function useShellOverlays(kernel: Kernel | null): void {
         ),
       ),
     });
-    return () => {
+    // 合并冲突逐块接受（EDW-POLISH）：取数与回写都走 editor-global-providers（低频、
+    // 动态 import——那个模块静态挂着 monaco provider 世界，PS-10 开机图闸）。
+    const MERGE_OVERLAY_ID = 'kojo.mergeConflicts';
+    const unRegMergeOverlay = kernel.slots.register('ui.overlay', {
+      id: MERGE_OVERLAY_ID,
+      order: 45,
+      size: 'wide',
+      component: lazyOverlay(() =>
+        import('./MergeConflictOverlay').then((m) =>
+          m.createMergeConflictOverlay({
+            snapshot: () => import('./editor-global-providers').then((mod) => mod.mergeConflictSnapshot()),
+            apply: (paneId, text) =>
+              import('./editor-global-providers').then((mod) => mod.applyMergedText(paneId, text)),
+            close: () =>
+              kernel.bus.emit('ui.overlay.close', { id: MERGE_OVERLAY_ID, source: 'host:merge-conflict' }),
+          }),
+        ),
+      ),
+    });
+    const unRegMergeCommand = kernel.slots.register('editor.command', {
+      id: 'kojo.resolveMergeConflicts',
+      title: '解决合并冲突（逐块接受）',
+      run: () => {
+        kernel.bus.emit('ui.overlay.open', { id: MERGE_OVERLAY_ID, source: 'host:merge-conflict' });
+      },
+    });    return () => {
       // diff view 一格：装载未到位就置闩（到位的 `.then` 会自行跳过注册）；
       // 已到位的跑收集到的 unBind/unReg（与原同步版同一对、同一次序）。
       disposed = true;
@@ -299,6 +324,8 @@ export function useShellOverlays(kernel: Kernel | null): void {
       unRegCallHierarchy();
       unRegCallHierarchyCommand();
       unRegQuickFixPreview();
+      unRegMergeOverlay();
+      unRegMergeCommand();
     };
   }, [kernel]);
 }

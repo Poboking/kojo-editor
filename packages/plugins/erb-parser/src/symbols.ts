@@ -23,6 +23,7 @@ import type {
 import {
   CANDIDATE_BUDGETS,
   MODEL_TOKEN_CLASS,
+  basename,
   candidateBudget,
   candidateRank,
   enclosingAt,
@@ -44,6 +45,7 @@ import {
   visibleCodeLines,
 } from './references';
 import { dimDeclarationSitesOf, localDimShadowSpansOf } from './dim-index';
+import { LABEL_NAME_CHAR_RE } from './completion';
 
 /**
  * 位置 → 符号（B0，2026-10-15 语言服务批）。
@@ -131,11 +133,25 @@ function jumpKeywordEndOf(lineText: string): number {
   return indent + lead[0]!.length;
 }
 
-/** 标签记号字符集（与反向索引同一枚 Unicode 集：真实标签名允许 CJK） */
-const LABEL_TOKEN_RUN = new RegExp(`^${MODEL_TOKEN_CLASS}+`, 'u');
+/**
+ * 标签槽名字尺：与定义侧（`parseLabelDefinition`）/ 补全标签槽同一枚真源
+ * （`completion.ts` 的 `LABEL_NAME_CHAR_RE`，非空白、非 `;`）。**不**用契约
+ * `MODEL_TOKEN_CLASS` 记号尺——它在全角 `＿` / `「」` / `！` 等标签合法字符处下刀，
+ * 把全名截成前缀（转定义落空、引用计数 0）。`LABEL_NAME_FULL`（下方）仍记号尺，
+ * 只服务改名判据（着色 / 改名腿不动）。
+ *
+ * 懒构造：`completion.ts` 反向引用本模块（`dimDeclarationOf` 等），存在模块循环；
+ * 顶层就读 `LABEL_NAME_CHAR_RE` 会在初始化序上拿到未绑定值，故跑名正则在调用时现造。
+ */
+const labelNameRunRe = (): RegExp => new RegExp(`^${LABEL_NAME_CHAR_RE.source}+`, 'u');
+/** 改名新名字形校验（记号尺：字母 / 数字 / 半角下划线；改名腿口径本批不动） */
 const LABEL_NAME_FULL = new RegExp(`^${MODEL_TOKEN_CLASS}+$`, 'u');
 /** 纯数字名字不认：`GOTO 123` 在引擎里与行号目标有歧义，不替作者裁决 */
 const LABEL_NAME_DIGITS = /^\p{N}+$/u;
+/** 前导动态记号：目标第一位就是表达式 / 调用 / 串记号 ⇒ 不是裸标签名，不猜（与 `label-targets.ts` 同口径） */
+const LABEL_LEADING_DYNAMIC_RE = /^[@%"'({[]/u;
+/** 跑名内部的动态边界记号：成员访问冒号、调用 / 花括号 / 方括号、串 / 插值记号；切到记号前交 after 守卫。 */
+const LABEL_DYNAMIC_BOUNDARY_RE = /[(){[\]"%@:：]/u;
 
 /** 行内一段裸标识符（0 基半开区间） */
 interface LineToken {
@@ -145,24 +161,37 @@ interface LineToken {
 }
 
 /**
- * 跳转系语句的**裸标签目标**（行内 0 基区间）：关键字之后只许空白，目标必须是整段标识符。
+ * 关键字结束偏移之后的**裸标签目标**（行内 0 基区间）：之后只许空白，目标必须是整段标签名。
  * 动态形态（`(X)` / `{X}` / `%X%` / `"X"`）与成员访问（`FLAG:X`）一律 `null`——不猜。
+ * 切分尺 = 标签槽真源 `LABEL_NAME_CHAR_RE`（与 `label-targets.ts` 同一套边界守卫）。
  */
-function jumpSlotOf(lineText: string): LineToken | null {
-  const keywordEnd = jumpKeywordEndOf(lineText);
-  if (keywordEnd < 0) return null;
+function labelSlotTokenAt(lineText: string, keywordEnd: number): LineToken | null {
   let i = keywordEnd;
   while (i < lineText.length) {
     const ch = lineText[i]!;
     if (ch !== ' ' && ch !== '\t' && ch !== '\u3000') break;
     i++;
   }
-  const run = LABEL_TOKEN_RUN.exec(lineText.slice(i));
+  const run = labelNameRunRe().exec(lineText.slice(i));
   if (!run) return null;
-  const end = i + run[0].length;
+  const boundaryRel = run[0]!.search(LABEL_DYNAMIC_BOUNDARY_RE);
+  const end = i + (boundaryRel >= 0 ? boundaryRel : run[0]!.length);
+  const name = lineText.slice(i, end);
+  if (LABEL_LEADING_DYNAMIC_RE.test(name)) return null;
   const after = lineText[end];
   if (after === ':' || after === '：') return null;
-  return { text: lineText.slice(i, end), start: i, end };
+  if (after === '(' || after === ')' || after === '{' || after === '}' || after === '[' || after === ']' || after === '"' || after === '%' || after === '@') return null;
+  return { text: name, start: i, end };
+}
+
+/**
+ * 跳转系语句的**裸标签目标**（行内 0 基区间）。
+ * 动态形态（`(X)` / `{X}` / `%X%` / `"X"`）与成员访问（`FLAG:X`）一律 `null`——不猜。
+ */
+function jumpSlotOf(lineText: string): LineToken | null {
+  const keywordEnd = jumpKeywordEndOf(lineText);
+  if (keywordEnd < 0) return null;
+  return labelSlotTokenAt(lineText, keywordEnd);
 }
 
 /** 光标是否落在跳转槽的目标记号上（含词尾后一格） */
@@ -269,8 +298,15 @@ export function labelScopeAt(
   if (lineText === undefined) return null;
   const entry = labelDefinitionAt(lineText, column) ?? jumpSlotAt(lineText, column);
   if (!entry) return null;
-  // 形状不整的名字（含标点）与裸数字（引擎里与行号目标有歧义）无从证明跳转，也不该改：不认
-  if (!LABEL_NAME_FULL.test(entry.text) || LABEL_NAME_DIGITS.test(entry.text)) return null;
+  // 形状不整的名字（前导 / 内含动态边界记号）与裸数字（引擎里与行号目标有歧义）无从证明跳转，
+  // 也不该改：不认。标签槽切分跟定义侧标签尺（含全角 `＿` / `「」` / `！`），不借记号尺。
+  if (
+    LABEL_NAME_DIGITS.test(entry.text) ||
+    LABEL_LEADING_DYNAMIC_RE.test(entry.text) ||
+    LABEL_DYNAMIC_BOUNDARY_RE.test(entry.text)
+  ) {
+    return null;
+  }
   const upper = entry.text.toUpperCase();
   const file = parseErbText(text, path);
   const fn = functionInFile(file, n);
@@ -1180,6 +1216,10 @@ export function provideRename(
  *   同一份索引上的同一把尺子 `enclosingAt(..., 'innermost')`；
  * - fail-open：反查不了（顶层代码 / 行号漂移出索引缝）⇒ 跳过那一条，不猜归属；
  *   索引未建 / 名字不在名录 ⇒ 空结果，不猜。
+ * - **不可证点位不静默**（REFAC 调用层级批）：被清单剔除的可枚举点位（入边归属不到
+ *   调用者、出边目标不在项目名录）由 {@link incomingUnprovable} / {@link outgoingUnprovable}
+ *   逐条记一句给作者看的话，经契约 `unprovable` 上交；动态拼接 / 变量名作函数名这类
+ *   形态反向索引根本不收（见 `references.ts` 头注），面板的扫描边界说明统一交代。
  *
  * 陈旧索引：只读不写、与现场文本之间没有锁。刚改过的行可能坐标漂移，反查不了就少一条边
  * ——文本复核那套是 rename 的**写前**判据，只读展示用不上。
@@ -1298,6 +1338,63 @@ export function outgoingCalls(
   // sites 已是 行→列 序 ⇒ 每组首元素就是该组最早调用行
   groups.sort((a, b) => a.sites[0]!.line - b.sites[0]!.line);
   return groups;
+}
+
+/**
+ * 入边里"无法归属调用者"的点位说明（REFAC 调用层级批；不可证 / 未计入）。
+ *
+ * 与 {@link incomingCalls} 同一条反向索引遍历、同一把剔除 `definition` 的尺子；区别只在
+ * 反查不到所属函数的那几条：**不猜归属、不丢进清单**，逐条记一句给作者看的话（位置 +
+ * 原因）。序与入边清单同序（构建序 → 行 → 列）。反向索引缺席 ⇒ 空数组（与入边同源）。
+ */
+export function incomingUnprovable(
+  index: ErbIndex,
+  functionAt: ErbFunctionAtResolver | null,
+  normalizedName: string,
+): readonly string[] {
+  const refs = index.references?.bySymbol.get(normalizedName.toUpperCase());
+  if (!refs || refs.length === 0) return [];
+  const notes: string[] = [];
+  for (const ref of refs) {
+    if (ref.kind === 'definition') continue;
+    const caller = resolveEnclosingFunction(index, functionAt, ref.filePath, ref.line);
+    if (caller) continue;
+    notes.push(
+      `${basename(ref.filePath)}:${ref.line}:${ref.column} — 引用点不在任何函数体内，无法归属调用者，未计入被调用清单。`,
+    );
+  }
+  return notes;
+}
+
+/**
+ * 出边里"目标不是项目内已登记函数"的点位说明（REFAC 调用层级批；不可证 / 未计入）。
+ *
+ * 与 {@link outgoingCalls} 同一区间过滤（本文件 + 本函数体）；常量名调用点但 `byName`
+ * 查不到定义的（引擎内置指令 / 未登记目标 / 外部库符号），**不猜它落到哪枚函数**——逐条记
+ * 一句。动态拼接 / 变量或表达式作函数名这类形态根本不进反向索引（口径见 `references.ts`
+ * 头注），这里无从逐条枚举，由面板的扫描边界说明统一交代。反向索引缺席 ⇒ 空数组。
+ */
+export function outgoingUnprovable(
+  index: ErbIndex,
+  def: { readonly filePath: string; readonly startLine: number; readonly endLine: number },
+): readonly string[] {
+  const bySymbol = index.references?.bySymbol;
+  if (!bySymbol) return [];
+  const sites: { line: number; column: number; note: string }[] = [];
+  for (const [calleeName, refs] of bySymbol) {
+    for (const r of refs) {
+      if (r.kind !== 'call' || r.filePath !== def.filePath) continue;
+      if (r.line < def.startLine || r.line > def.endLine) continue;
+      if (index.byName.firstOf(calleeName)) continue;
+      sites.push({
+        line: r.line,
+        column: r.column,
+        note: `${basename(r.filePath)}:${r.line}:${r.column} — 调用目标「${calleeName}」在项目函数名录里没有定义（内置指令 / 未登记 / 外部库），未计入调用清单。`,
+      });
+    }
+  }
+  // 与出边清单同序：点位 行 → 列
+  return [...sites].sort((a, b) => a.line - b.line || a.column - b.column).map((s) => s.note);
 }
 
 /* ============================== 工作区符号（原 workspace-symbols.ts；守 199 文件闸并入，2026-10-31） ============================== */
@@ -1613,17 +1710,10 @@ export function labelLenses(file: ErbFile, text: string): EditorCodeLens[] {
     const keywordEnd = indent + lead[0]!.length;
     // 代码视野是惰性方法（2026-10-16 LS-R6 批）：只在确定是跳转行时才付这趟钱
     const code = codeView();
-    // 槽位 = 关键字后的第一个记号，且与关键字之间只许空白（裸名；动态形态不猜）
-    const tokenRe = /[\p{L}\p{N}_]+/gu;
-    tokenRe.lastIndex = keywordEnd;
-    const m = tokenRe.exec(code);
-    if (m === null) continue;
-    if (!/^[\t \u3000]*$/.test(code.slice(keywordEnd, m.index))) continue;
-    // 成员访问占槽：`:` 紧邻的记号是变量世界，不是标签名
-    const prev = code[m.index - 1];
-    const next = code[m.index + m[0]!.length];
-    if (prev === ':' || prev === '：' || next === ':' || next === '：') continue;
-    const key = labelKey(currentFuncStart, m[0]!.toUpperCase());
+    // 槽位切分与 `jumpSlotOf` 同一张表（标签尺 + 动态 / 成员访问守卫；裸名，动态形态不猜）
+    const slot = labelSlotTokenAt(code, keywordEnd);
+    if (slot === null) continue;
+    const key = labelKey(currentFuncStart, slot.text.toUpperCase());
     const label = defined.get(key);
     if (label === undefined) continue; // 跳向未定义标签 / 跨函数同名：不归本条管
     if (currentFuncStart !== label.functionStartLine) continue; // 防御：函数区间外不归
@@ -1635,7 +1725,7 @@ export function labelLenses(file: ErbFile, text: string): EditorCodeLens[] {
     if (agg.seenLines.has(line)) continue;
     agg.seenLines.add(line);
     agg.count++;
-    agg.first ??= { filePath: file.path, line, column: m.index + 1 };
+    agg.first ??= { filePath: file.path, line, column: slot.start + 1 };
   }
 
   const out: EditorCodeLens[] = [];

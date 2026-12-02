@@ -5,6 +5,9 @@ import {
   blankSourceExtension,
   buildBlankProject,
   firstOpenPath,
+  kojoProjectDirName,
+  NEW_PROJECT_NAME_FALLBACK,
+  NEW_PROJECT_TEMPLATE_DEFAULTS,
   probeRememberedLocation,
   projectKindChoiceOf,
   projectKindChoices,
@@ -12,6 +15,7 @@ import {
   REMEMBERED_LOCATION_FALLBACK_NOTICE,
   rememberedLocationView,
   rememberedRootAuthorized,
+  safeProjectDirSegment,
   WIZARD_PROFILE_KEY,
   writeWizardProfile,
 } from '../src/new-project-flow';
@@ -22,18 +26,20 @@ import {
  * 判据只钉两件机器核得了的事：
  * 1. **没有游戏项目也能建**——类型分流里"口上作品"被标成不可选并给出下一步，
  *    但"空白工作区"恒可选；
- * 2. **产物与落点口径**——空白工作区只有 README + 起手文件，定位的是起手文件而不是说明；
+ * 2. **产物与落点口径**——空白工作区默认只有起手文件，README 需显式开启，定位的是起手文件；
  *    作者档案容错归空，读坏 / 写失败都不该挡住建项目。
  */
 
 describe('projectKindChoices（新建什么）', () => {
-  it('有游戏项目：两档都可选', () => {
+  it('有游戏项目：原生 ERB 在前，两档都可选', () => {
     const choices = projectKindChoices(true);
-    expect(choices.map((c) => c.value)).toEqual(['kojo', 'blank']);
+    expect(choices.map((c) => c.value)).toEqual(['blank', 'kojo']);
+    expect(choices[0]?.label).toBe('原生 ERB 项目');
+    expect(choices[1]?.label).toBe('口上工作区（可选）');
     expect(choices.every((c) => c.disabledReason === null)).toBe(true);
   });
 
-  it('没有游戏项目：口上作品不可选且说明"先打开游戏项目"，空白工作区仍可选', () => {
+  it('没有游戏项目：口上工作区不可选且说明"先打开游戏项目"，原生 ERB 仍可选', () => {
     const choices = projectKindChoices(false);
     const kojo = choices.find((c) => c.value === 'kojo')!;
     const blank = choices.find((c) => c.value === 'blank')!;
@@ -53,8 +59,8 @@ describe('空白工作区（buildBlankProject）', () => {
     expect(blankProjectDirName('a/b:c', '1.0')).toBe('abc v1.0');
   });
 
-  it('ERB 起手：README + 一枚空白的正文文件（扩展名从语言档契约现算）', () => {
-    expect(blankSourceExtension('erb')).toBe('.ERB');
+  it('ERB 起手：默认只有一枚空白正文（扩展名从语言档契约现算）', () => {
+    const ext = blankSourceExtension('erb');
     const out = buildBlankProject({
       workName: '东方合集',
       authorName: '张三',
@@ -62,28 +68,62 @@ describe('空白工作区（buildBlankProject）', () => {
       sourceKind: 'erb',
     });
     expect(out.dirName).toBe('东方合集 v1.0');
-    expect(Object.keys(out.files)).toEqual(['README.md', '正文.ERB']);
-    expect(out.files['正文.ERB']).toBe('');
-    expect(out.files['README.md']).toContain('# 东方合集');
-    expect(out.files['README.md']).toContain('作者：张三');
-    expect(out.files['README.md']).toContain('空白工作区');
+    expect(Object.keys(out.files)).toEqual([`正文${ext}`]);
+    expect(out.files[`正文${ext}`]).toBe('');
   });
 
-  it('笔记起手：文件名是 .md，作者留空时 README 明说未署名', () => {
+  it('README 只在显式开启时生成；说明原生 ERB 身份，不伪造作者 / 版本 / 许可证 / 核心面', () => {
+    const out = buildBlankProject({
+      workName: '',
+      authorName: '',
+      version: '',
+      sourceKind: 'erb',
+      ...NEW_PROJECT_TEMPLATE_DEFAULTS,
+      includeReadme: true,
+    });
+    expect(Object.keys(out.files)).toEqual(['README.md', `正文${blankSourceExtension('erb')}`]);
+    expect(out.files['README.md']).toContain(NEW_PROJECT_NAME_FALLBACK);
+    expect(out.files['README.md']).toContain('（未填写署名）');
+    expect(out.files['README.md']).toContain('（未填写版本）');
+    expect(out.files['README.md']).toContain('原生 ERB 项目');
+    expect(out.files['README.md']).not.toContain('先打开游戏项目');
+    expect(out.files['README.md']).not.toContain('LICENSE');
+    expect(Object.keys(out.files)).toHaveLength(2);
+  });
+
+  it('笔记起手：默认也只有 .md；显式 README 不改变起手文件', () => {
     const out = buildBlankProject({
       workName: '设定集',
       authorName: '   ',
       version: '0.1',
       sourceKind: 'md',
+      includeReadme: true,
     });
     expect(Object.keys(out.files)).toEqual(['README.md', '笔记.md']);
     expect(out.files['README.md']).toContain('（未填写署名）');
     expect(out.files['README.md']).toContain('版本：0.1');
+    expect(out.files['README.md']).toContain('普通编辑器工作区');
+    expect(out.files['README.md']).not.toContain('原生 ERB 项目');
   });
 
-  it('空作品名不抛、也不生成非法目录名以外的内容（由向导的禁用态兜住创建）', () => {
-    const out = buildBlankProject({ workName: ' ', authorName: '', version: '1.0', sourceKind: 'erb' });
-    expect(out.dirName).toBe(' v1.0');
+  it('空元数据仍得到确定、非空的目录名；版本缺省不再留下悬空 v', () => {
+    const out = buildBlankProject({ workName: ' ', authorName: '', version: ' ', sourceKind: 'erb' });
+    expect(out.dirName).toBe(NEW_PROJECT_NAME_FALLBACK);
+    expect(blankProjectDirName('作品', '')).toBe('作品');
+    expect(blankProjectDirName('CON', '1.0')).toBe(`${NEW_PROJECT_NAME_FALLBACK} v1.0`);
+    expect(kojoProjectDirName({ workName: '', charaName: '灵梦', version: '' })).toBe(
+      `${NEW_PROJECT_NAME_FALLBACK}-灵梦`,
+    );
+  });
+
+  it('Windows 保留名 / 非法字符 / 尾点都被集中规则挡住', () => {
+    for (const raw of ['CON', 'prn', 'AUX', 'NUL', 'COM1', 'lpt9', 'COM0.txt', 'a/b:c*?']) {
+      const segment = safeProjectDirSegment(raw, NEW_PROJECT_NAME_FALLBACK);
+      expect(segment).not.toMatch(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i);
+      expect(segment).not.toMatch(/[\\/:*?"<>|]/);
+      expect(segment).not.toMatch(/[. ]$/);
+      expect(segment.length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -149,20 +189,21 @@ describe('作者档案（readWizardProfile / writeWizardProfile）', () => {
     await expect(writeWizardProfile(undefined, { authorName: '张三' })).resolves.toBeUndefined();
   });
 
-  it('写进去的档案能读回来（只保留认得的字段）', async () => {
+  it('写进去的档案能读回来（只保留认得的字段；kind 不保存，避免恢复时切回口上工作区）', async () => {
     const store = fakeStore();
-    await writeWizardProfile(store, {
+    const legacyProfile = {
       authorName: '  张三 ',
       version: '1.2',
-      kind: 'blank',
-      blankSource: 'md',
-    });
+      kind: 'kojo',
+      blankSource: 'md' as const,
+    };
+    await writeWizardProfile(store, legacyProfile);
     expect(await readWizardProfile(store)).toEqual({
       authorName: '张三',
       version: '1.2',
-      kind: 'blank',
       blankSource: 'md',
     });
+    expect(store.data.get(WIZARD_PROFILE_KEY)).not.toHaveProperty('kind');
   });
 
   it('存储里是坏形状 / 越界值 → 一律当没有档案（不把半个档案渲染成默认值）', async () => {
@@ -190,7 +231,7 @@ describe('项目位置记忆（P0-6b）', () => {
     stat: (p: string) => Promise<{ isDirectory: boolean; size: number; mtimeMs: number } | null>,
   ): Pick<FileIO, 'stat'> => ({ stat }) as unknown as Pick<FileIO, 'stat'>;
 
-  it('旧档案没有 location：读回来的形状与历史逐字一致，行为不变', async () => {
+  it('旧档案里的 kind / 没有 location：读回来时忽略 kind，其余形状与历史一致', async () => {
     const store = fakeStore({
       authorName: '张三',
       version: '1.0',
@@ -198,7 +239,8 @@ describe('项目位置记忆（P0-6b）', () => {
       blankSource: 'erb',
     });
     const profile = await readWizardProfile(store);
-    expect(profile).toEqual({ authorName: '张三', version: '1.0', kind: 'kojo', blankSource: 'erb' });
+    expect(profile).toEqual({ authorName: '张三', version: '1.0', blankSource: 'erb' });
+    expect(profile).not.toHaveProperty('kind');
     expect(profile).not.toHaveProperty('location');
   });
 

@@ -38,8 +38,12 @@ export function visibleProjectError(phase: AppPhase, error: string | null): stri
  *   **显式不可用**，判据见 `workspace-folders.ts` 的 gap 表，段②）；
  * - `kernel` 非空由调用方另查（那是装配事实，不是会话事实）。
  */
-export function editorSurfaceOpen(phase: AppPhase, sessionRoot: string | null): boolean {
-  return phase === 'project' && sessionRoot !== null;
+export function editorSurfaceOpen(
+  phase: AppPhase,
+  sessionRoot: string | null,
+  hasOpenDocuments = false,
+): boolean {
+  return (phase === 'project' && sessionRoot !== null) || (phase === 'welcome' && hasOpenDocuments);
 }
 
 /**

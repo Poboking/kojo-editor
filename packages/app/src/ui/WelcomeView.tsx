@@ -3,10 +3,12 @@ import type { FileStat, RecentProject } from '@kojo/plugin-api';
 import { WORKSPACE_MANIFEST_FILE, join, pathKey } from '@kojo/plugin-api';
 import type { RecentFileRecord } from './recent-files';
 import {
+  RECENT_FOLDERS_DISPLAY_LIMIT,
   RECENT_WORKSPACE_PROJECTS_DISPLAY_LIMIT,
   workspaceMissingReason,
   workspaceProjectStatKey,
   workspaceRowState,
+  type RecentFolder,
   type RecentWorkspaceProject,
 } from './recent-workspace-projects';
 // 版本号单一真源 = app 包清单（与 `src/bootstrap.ts` 的 `APP_VERSION` 同一条路）：
@@ -34,6 +36,7 @@ export type WelcomeTutorialId = 'kojo' | 'sugar' | 'kojo2' | 'reference';
 /** 无接线时的稳定空表（模块级常量：不给探测 effect 每次渲染造新引用） */
 const NO_RECENT_FILES: readonly RecentFileRecord[] = [];
 const NO_RECENT_WORKSPACES: readonly RecentWorkspaceProject[] = [];
+const NO_RECENT_FOLDERS: readonly RecentFolder[] = [];
 
 /** 教程卡片的静态半边：标题 / 一句说明 / 图标。打开动作由宿主接线成内核意图。 */
 export interface WelcomeTutorialEntry {
@@ -93,6 +96,13 @@ interface Props {
   tauri: boolean;
   kernelReady: boolean;
   onOpenDirectory: () => void;
+  /** 通用新建 Untitled ERB（无项目也可用） */
+  onNewFile?: () => void;
+  /** 系统文件选择（打开不等于授权写入） */
+  onOpenFile?: () => void;
+  /** 有效键位的人读文案；解绑时不显示 kbd，避免界面继续承诺旧快捷键 */
+  newFileKeybinding?: string | null;
+  openFileKeybinding?: string | null;
   onOpenRecent: (dir: string) => void;
   /**
    * 最近列表的写操作走回调而非把 kernel 传进来：`recent` 状态的单源在 App
@@ -120,6 +130,21 @@ interface Props {
   onOpenWorkspaceProject?: (rec: RecentWorkspaceProject) => void;
   /** 从列表移除（只动记录，不动磁盘上的作品目录） */
   onRemoveWorkspaceProject?: (projectId: string) => void;
+  /**
+   * 最近打开的**普通文件夹**（EDW-WS-MODEL 第一格）：与作品表分表，行内没有
+   * 「作品清单」概念，命中即直接开会话（是否可写仍走授权通道）。
+   * **可选**（additive）：旧渲染方不传 ⇒ 该小区不显示。
+   */
+  recentFolders?: readonly RecentFolder[];
+  onOpenRecentFolder?: (dir: string) => void;
+  /**
+   * 「克隆仓库…」（EDW-OS-GIT 收尾）：地址由这里收，落点与 clone 全在宿主——
+   * 原生目录对话框与 `git clone` 住在同一条 Rust 命令里（写域法定通道，铁律 6）。
+   * 缺省 ⇒ 欢迎页不摆这颗入口。
+   */
+  onCloneRepository?: (url: string) => Promise<void>;
+  /** 从列表移除（只动记录） */
+  onRemoveRecentFolder?: (dir: string) => void;
   /** 失效探测（A4）；resolve undefined = 探测不可用（浏览器壳等），行内不标记 */
   statPath: (path: string) => Promise<FileStat | null | undefined>;
   /** 最近一次打开的项目根（null = 无会话可继续）；退出/崩溃守护批 */
@@ -137,11 +162,9 @@ interface Props {
  * 产品定位文案（品牌位，非功能耦合）：功能性文案一律游戏无关（解耦审计 A 项
  * 覆盖 app UI 层）；此处游戏名属产品自我介绍，行级豁免（audit-allow）。
  *
- * 2026-10-18（AM-1 P4）从「eraTW 口上编辑器」改为「era 口上编辑器」：编辑器已是
- * **多游戏**（eraTW + eraAkumaMaid 两枚 adapter，detect 各异），品牌位不该钉在
- * 其中一个游戏名上——那会让另一个游戏的作者以为下错了软件。
+ * 产品定位先报编辑器身份，再报结构感知与插件能力；不把某一款游戏钉在品牌位。
  */
-const TAGLINE = 'era 口上编辑器 · 结构感知 × 一切皆插件';
+const TAGLINE = 'ERB 编辑器 · 结构感知 × 一切皆插件';
 
 /** 最近行的渲染态：unknown = 尚未探测 / 探测失败（不标记）；missing = stat 为 null（目录不在了） */
 export type RecentRowState = 'ok' | 'missing' | 'unknown';
@@ -166,12 +189,6 @@ export function recentStatKey(r: Pick<RecentProject, 'rootDir' | 'lastOpenedAt'>
  */
 export function recentFileStatKey(r: Pick<RecentFileRecord, 'path' | 'openedAt'>): string {
   return `${pathKey(r.path)}\u0000${r.openedAt}`;
-}
-
-/** 乐观移除的纯函数半边：按 pathKey 摘条目，其余逐字保序（与内核 removeRecent 同口径） */
-export function removeRecentOptimistic(list: RecentProject[], rootDir: string): RecentProject[] {
-  const key = pathKey(rootDir);
-  return list.filter((r) => pathKey(r.rootDir) !== key);
 }
 
 /**
@@ -240,12 +257,11 @@ function NoticeIcon({ kind }: { kind: 'warn' | 'error' | 'info' }): ReactElement
 }
 
 /**
- * 欢迎页（批次十一 · 视觉 L04「两态重构」）：无项目时的整页视图。
+ * 欢迎页（ERB-FIRST-B2）：工作台内、无会话且无文档时的 Start Page。
  *
- * **首屏态**只有三件事：品牌头 → 一个主 CTA（打开文件夹…）→ 最近项目大卡。
- * **展开态**是次级层：右栏一条「教程 · 4 篇内置」的折叠（内含四张卡 + 默认收起的
- * 编译样例）、左栏一条「最近文件」折叠。折叠一律用原生 `<details>`：收起时内容
- * 仍在 DOM 里（SSR 与真壳探针都数得到），只是不占首屏注意力。
+ * **首屏态**只有三件事：品牌头 → 开始工作 → 最近项目。开始工作以新建文件为主行动，
+ * 打开文件与打开文件夹并列；最近文件与教程沉到原生 `<details>` 次级折叠。
+ * 教程四张卡与编译样例仍完整渲染，收起只改变视觉权重，不卸载内容。
  *
  * 卡面给的是**可决策信息**（项目名 / 适配器 / 上次打开 / 该项目下的最近文件数 /
  * 完整路径 / 目录是否还在），不是只有一行路径。脏文件数与包数不在 `RecentProject`
@@ -267,6 +283,10 @@ export function WelcomeView({
   tauri,
   kernelReady,
   onOpenDirectory,
+  onNewFile,
+  onOpenFile,
+  newFileKeybinding,
+  openFileKeybinding,
   onOpenRecent,
   onRemoveRecent,
   onClearRecent,
@@ -275,6 +295,10 @@ export function WelcomeView({
   recentWorkspaces,
   onOpenWorkspaceProject,
   onRemoveWorkspaceProject,
+  recentFolders,
+  onOpenRecentFolder,
+  onCloneRepository,
+  onRemoveRecentFolder,
   statPath,
   resumeRoot,
   onResumeSession,
@@ -291,10 +315,17 @@ export function WelcomeView({
     0,
     RECENT_WORKSPACE_PROJECTS_DISPLAY_LIMIT,
   );
+  // 最近文件夹（EDW-WS-MODEL 第一格）：同一条展示上限纪律，未接线时为空表 ⇒ 小区不渲染
+  const folders = (recentFolders ?? NO_RECENT_FOLDERS).slice(0, RECENT_FOLDERS_DISPLAY_LIMIT);
   const opening = phase === 'opening';
   // 失效标记（A4）：逐条异步 stat，null = 目录不存在 → 行内灰态标记（仍可点、仍可移除）。
   // 结果按 pathKey+lastOpenedAt 缓存，recent 变化只补扫缓存缺失的键——不每帧重扫。
   const [statCache, setStatCache] = useState<Map<string, FileStat | null>>(new Map());
+  /** 克隆表单（EDW-OS-GIT）：默认收起，点开才占一行——首屏主行动不被它抢位 */
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [cloneUrl, setCloneUrl] = useState('');
+  const [cloning, setCloning] = useState(false);
+  const [cloneError, setCloneError] = useState<string | null>(null);
   useEffect(() => {
     if (!kernelReady) return;
     const pending = recent.filter((r) => !statCache.has(recentStatKey(r)));
@@ -321,6 +352,34 @@ export function WelcomeView({
     };
     // statCache 在依赖里：补扫完自然转 idle（pending 为空即早退），不会成环
   }, [kernelReady, recent, statPath, statCache]);
+
+  // 失效探测（EDW-WS-MODEL 最近文件夹小区）：同款机制，缓存键 = pathKey(dir)（条目不随时间戳变）
+  const [folderStatCache, setFolderStatCache] = useState<Map<string, FileStat | null>>(new Map());
+  useEffect(() => {
+    if (!kernelReady) return;
+    const pending = folders.filter((r) => !folderStatCache.has(pathKey(r.dir)));
+    if (pending.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      pending.map(async (r): Promise<readonly [string, FileStat | null | undefined]> => {
+        try {
+          return [pathKey(r.dir), await statPath(r.dir)] as const;
+        } catch {
+          return [pathKey(r.dir), undefined] as const; // 探测不可用：不标记，不缓存
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setFolderStatCache((prev) => {
+        const next = new Map(prev);
+        for (const [k, v] of entries) if (v !== undefined) next.set(k, v);
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [kernelReady, folders, statPath, folderStatCache]);
 
   // 失效探测（MM-7 最近文件区）：同款机制、探测 r.path 而不是 r.rootDir——
   // null = 文件不存在 ⇒ 行内灰标「文件不存在」（仍可点，点了让 App 的重试逻辑说话）。
@@ -422,8 +481,6 @@ export function WelcomeView({
             <div className="welcome-neon" aria-hidden="true" />
             <main className="welcome-main">
               {/* ── 首屏第 1 件：品牌头（字号档 = display，页内唯一） ── */}
-              {/* 弹窗拖动由 App 的整窗 mousedown 接管（除控件/滚动条/模态外任意位置可拖），
-                  这里不再挂 data-tauri-drag-region，免得同一次按下触发两遍原生拖动。 */}
               <header className="welcome-brand">
                 <h1>
                   kojo-editor <span className="ver">v{APP_VERSION}</span>
@@ -461,19 +518,112 @@ export function WelcomeView({
                 </div>
               ) : null}
 
-              {/* ── 首屏第 2 件：唯一的主 CTA（不再挂"启动"这类小灰标签；次级动作是"继续上次会话"） ── */}
-              <section className="welcome-section welcome-start" aria-label="打开项目">
+              {/* ── 首屏第 2 件：新建为主行动，打开文件 / 打开文件夹并列 ── */}
+              <section className="welcome-section welcome-start" aria-label="开始工作">
                 <div className="welcome-actions">
+                  {onNewFile ? (
+                    <button
+                      type="button"
+                      className="primary big welcome-new-file welcome-action u-sheen u-ripple"
+                      onClick={onNewFile}
+                      disabled={!canOpen}
+                    >
+                      <Icon name="add" size="lg" />
+                      <span className="welcome-action-copy">
+                        <span className="welcome-action-title">新建文件</span>
+                        <span className="welcome-action-desc">从空白 ERB 开始</span>
+                      </span>
+                      {newFileKeybinding ? <kbd className="hint">{newFileKeybinding}</kbd> : null}
+                    </button>
+                  ) : null}
+                  {onOpenFile ? (
+                    <button
+                      type="button"
+                      className="ghost welcome-action welcome-action-secondary"
+                      onClick={onOpenFile}
+                      disabled={!canOpen}
+                    >
+                      <Icon name="files" size="md" />
+                      <span className="welcome-action-title">打开文件…</span>
+                      {openFileKeybinding ? <kbd className="hint">{openFileKeybinding}</kbd> : null}
+                    </button>
+                  ) : null}
                   <button
-                    className="primary big welcome-open u-sheen u-ripple"
+                    type="button"
+                    className="ghost welcome-action welcome-action-secondary welcome-open welcome-open-folder"
                     onClick={onOpenDirectory}
                     disabled={!canOpen}
                   >
-                    <Icon name="files" size="md" />
-                    <span>{opening ? '正在打开…' : '打开文件夹…'}</span>
+                    <Icon name="folder" size="md" />
+                    <span className="welcome-action-title">{opening ? '正在打开…' : '打开文件夹…'}</span>
                   </button>
-                  {!crashRecovery && resumeRoot ? (
+                  {onCloneRepository ? (
+                    cloneOpen ? (
+                      <form
+                        className="welcome-clone"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (cloning) return;
+                          setCloning(true);
+                          setCloneError(null);
+                          void onCloneRepository(cloneUrl.trim())
+                            .then(() => {
+                              setCloneOpen(false);
+                              setCloneUrl('');
+                            })
+                            .catch((err: unknown) => {
+                              setCloneError(err instanceof Error ? err.message : String(err));
+                            })
+                            .finally(() => setCloning(false));
+                        }}
+                      >
+                        <input
+                          className="welcome-clone-input"
+                          value={cloneUrl}
+                          onChange={(e) => setCloneUrl(e.target.value)}
+                          placeholder="https://github.com/owner/repo.git"
+                          aria-label="仓库地址"
+                          disabled={cloning}
+                          autoFocus
+                        />
+                        <button
+                          type="submit"
+                          className="ghost welcome-clone-go"
+                          disabled={cloning || cloneUrl.trim() === ''}
+                        >
+                          {cloning ? '正在克隆…' : '克隆'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost welcome-clone-cancel"
+                          onClick={() => {
+                            setCloneOpen(false);
+                            setCloneError(null);
+                          }}
+                          disabled={cloning}
+                        >
+                          取消
+                        </button>
+                        {cloneError !== null ? (
+                          <span className="welcome-clone-error" role="alert">
+                            {cloneError}
+                          </span>
+                        ) : null}
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ghost welcome-action welcome-action-secondary"
+                        onClick={() => setCloneOpen(true)}
+                        disabled={!canOpen}
+                      >
+                        <Icon name="history" size="md" />
+                        <span className="welcome-action-title">克隆仓库…</span>
+                      </button>
+                    )
+                  ) : null}                  {!crashRecovery && resumeRoot ? (
                     <button
+                      type="button"
                       className="ghost welcome-resume"
                       onClick={onResumeSession}
                       disabled={!canOpen}
@@ -487,10 +637,10 @@ export function WelcomeView({
                 </div>
                 <p className="welcome-start-hint">
                   {!kernelReady
-                    ? '内核装配完成后即可打开文件夹；打开过的项目会出现在下方。'
+                    ? '内核装配完成后即可打开任意文件夹；打开过的会话会出现在下方。'
                     : recent.length > 0
-                      ? '也可以直接点下方最近项目，或把项目文件夹拖进窗口。'
-                      : '选一个放口上文件的文件夹——打开过的会出现在这里，下次一键回来。'}
+                      ? '任意文件夹都能直接打开；只读时点状态栏的「只读」即可授权保存。也可以拖入文件夹或单个支持的文件。'
+                      : '选任意文件夹即可进入编辑器；只读时点状态栏的「只读」即可授权保存。也可以把文件夹或单个支持的文件拖进窗口。'}
                 </p>
               </section>
 
@@ -652,6 +802,54 @@ export function WelcomeView({
                 </section>
               ) : null}
 
+              {/* 最近文件夹（EDW-WS-MODEL 第一格）：普通目录也能一键回到上次的现场。
+                  行内只做「在不在」标记；可写与否仍走写域授权通道，本区不参与授权。 */}
+              {folders.length > 0 ? (
+                <section className="welcome-section welcome-folders" aria-labelledby="welcome-folders-title">
+                  <div className="welcome-section-head">
+                    <h2 className="welcome-section-title" id="welcome-folders-title">
+                      最近打开的文件夹
+                      <span className="welcome-section-count">{folders.length}</span>
+                    </h2>
+                  </div>
+                  <ul className="welcome-recent-list welcome-folder-list">
+                    {folders.map((r) => {
+                      const cached = folderStatCache.get(pathKey(r.dir));
+                      const missing = recentRowState(cached) === 'missing';
+                      return (
+                        <li
+                          key={r.dir}
+                          className={`welcome-recent-row welcome-folder-row${missing ? ' is-missing' : ''}`}
+                        >
+                          <button
+                            className="welcome-recent-open"
+                            onClick={() => onOpenRecentFolder?.(r.dir)}
+                            disabled={missing || !onOpenRecentFolder}
+                            title={missing ? `${r.dir}（所在文件夹已不在）` : `打开文件夹：${r.dir}`}
+                          >
+                            <span className="welcome-project-meta">
+                              <span className="welcome-project-when">{formatLastOpened(r.openedAt, now)}</span>
+                            </span>
+                            <span className="welcome-recent-path">{r.dir}</span>
+                            {missing ? (
+                              <span className="welcome-recent-badge is-missing">所在文件夹已不在</span>
+                            ) : null}
+                          </button>
+                          <button
+                            className="welcome-recent-remove"
+                            onClick={() => onRemoveRecentFolder?.(r.dir)}
+                            title={`从列表移除：${r.dir}`}
+                            aria-label={`从列表移除：${r.dir}`}
+                          >
+                            移除
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ) : null}
+
               {/* 最近文件（MM-7）：跨项目的打开记录——次级，默认折叠。
                   区类名 welcome-recent-files 必须留在列表/空态的**祖先**上（用例按后代关系查），
                   且不能并进 .welcome-recent（那是 PS-10 的开项目意图面，混了会改预取时机）。 */}
@@ -671,7 +869,7 @@ export function WelcomeView({
                       {files.map((r) => {
                         const missing = recentRowState(fileStatCache.get(recentFileStatKey(r))) === 'missing';
                         const name = pathBaseName(r.path);
-                        const projectName = pathBaseName(r.rootDir);
+                        const projectName = r.rootDir === '' ? '独立文件' : pathBaseName(r.rootDir);
                         return (
                           <li key={r.path} className={`welcome-recent-row${missing ? ' is-missing' : ''}`}>
                             <button
@@ -680,7 +878,9 @@ export function WelcomeView({
                               title={
                                 missing
                                   ? `${r.path}（文件不存在，点击重试打开）`
-                                  : `${r.path}（属于项目 ${r.rootDir}）`
+                                  : r.rootDir === ''
+                                    ? `${r.path}（独立文件，将按所在文件夹打开）`
+                                    : `${r.path}（属于项目 ${r.rootDir}）`
                               }
                             >
                               <span className="welcome-recent-file">
@@ -704,10 +904,10 @@ export function WelcomeView({
                 </details>
               </section>
 
-              {/* 一句话讲清"打开即识别 / 默认只读 / 首次保存才申请权限"——黑话（CHARA 映射、
-                  口上域索引）全删：这些是打开后自动发生的事，不需要作者在选目录前理解。 */}
+              {/* 一句话讲清"打开即识别 / 默认只读 / 写权限从哪来"（EDW-P0-AUTH 起不再说死路） */}
               <p className="welcome-hint">
-                打开目录即自动识别游戏；游戏目录默认<strong>只读</strong>，第一次保存才申请写入权限。
+                任意文件夹先按普通文件夹打开，再尝试识别游戏；游戏目录默认只读，普通文件夹里的文件要保存时，
+                点状态栏的「只读」确认一次「允许编辑器写入这个文件夹」即可。
               </p>
             </main>
 

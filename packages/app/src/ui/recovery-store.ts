@@ -1,3 +1,5 @@
+import { initialEditorGroups, openInActiveGroup, type EditorGroupsState } from './editor-groups';
+
 /**
  * 崩溃恢复内容的进程内中转站（2026-10-16 退出/崩溃守护批）。
  *
@@ -58,6 +60,13 @@ export function dropRecoveredContent(path: string): void {
 /** 尚未领走的恢复路径（恢复合并进标签集用；不消费） */
 export function recoveredPaths(): string[] {
   return [...store.keys()];
+}
+
+/** 无会话根时把所有快照装回工作台；真实文件与 Untitled 都保留，内容仍等 model 提交后消费。 */
+export function restoreRootlessRecoveryGroups(): EditorGroupsState {
+  let groups = initialEditorGroups();
+  for (const path of recoveredPaths()) groups = openInActiveGroup(groups, path);
+  return groups;
 }
 
 /** 丢弃恢复（用户点了"丢弃"） */

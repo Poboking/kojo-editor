@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readScaffoldLangDocs } from '@kojo/kojo-project-kit';
+import { AM_SCAFFOLD_DEPS } from '../src/new-project-wizard';
 import {
   AM_DEPLOY_ROOT,
   AM_FACE_STUB_EXT,
@@ -11,6 +13,7 @@ import {
   type ErakumamaidScaffoldOptions,
 } from '../src/scaffold';
 import { createErakumamaidFaceTable } from '../src/face-templates';
+import { ERAAKUMAMAID_EVENT_NAMES } from '../src/kojo2/event-catalog';
 
 const base: ErakumamaidScaffoldOptions = {
   workName: '恶魔女仆口上集',
@@ -157,6 +160,71 @@ describe('README', () => {
     expect(buildAMReadme({ ...base, homepage: 'https://example.invalid/x' })).toContain(
       '| 发布页 | https://example.invalid/x |',
     );
+  });
+});
+
+describe('普通口上项目的最小脚手架', () => {
+  const minimal = {
+    ...base,
+    workName: '',
+    authorName: '',
+    version: '',
+    langDoc: 'native' as const,
+    includeReadme: false,
+    includeCoreFaces: false,
+  };
+
+  it('只生成一枚原生 ERB 起手文件，但保留角色声明 CSV', () => {
+    const r = scaffoldErakumamaidProject(minimal);
+    expect(Object.keys(r.files)).toEqual([
+      'CSV/CHARA/CHARA67.csv',
+      'ERB/EVENT_K/67/EVENT_K67.ERB',
+    ]);
+    expect(r.dirName).toBe('未命名作品-新角色');
+  });
+
+  it('向导供数声明三档，缺省原生且只生成起手文件与角色 CSV', () => {
+    expect(readScaffoldLangDocs(AM_SCAFFOLD_DEPS.scaffold).map((c) => c.value)).toEqual([
+      'native',
+      'kojo2',
+      'sugar',
+    ]);
+    const r = AM_SCAFFOLD_DEPS.scaffold({
+      workName: '',
+      authorName: '',
+      version: '',
+      charaNo: 67,
+      charaName: '新角色',
+      license: 'none',
+      extra: {},
+      includeReadme: false,
+      includeCoreFaces: false,
+    });
+    expect(Object.keys(r.files)).toEqual([
+      'CSV/CHARA/CHARA67.csv',
+      'ERB/EVENT_K/67/EVENT_K67.ERB',
+    ]);
+    expect(AM_SCAFFOLD_DEPS.extraFileCount).toBe(Object.keys(r.files).length - 1);
+    expect(AM_SCAFFOLD_DEPS.previewNote).toContain('角色 CSV');
+  });
+
+  it('Kojo 2.0 首件带可续写正文，且明确说明不会转译', () => {
+    const r = scaffoldErakumamaidProject({ ...minimal, langDoc: 'kojo2', includeReadme: true });
+    expect(r.files['README.md']).toContain('当前不转译');
+    expect(r.files['README.md']).toContain('可直接续写');
+    const text = r.files['ERB/EVENT_K/67/EVENT_K67.kojo']!;
+    expect(text).toContain(`# 机 ${ERAAKUMAMAID_EVENT_NAMES[0]}`);
+    expect(text).toMatch(/^> /m);
+    expect(
+      text.split('\n').filter(
+        (line) => line.trim() && !line.startsWith('//') && !line.startsWith('# 机 ') && !line.startsWith('> '),
+      ),
+    ).toEqual([]);
+  });
+
+  it('最小模式仍拒绝空角色名与非法角色编号', () => {
+    expect(() => scaffoldErakumamaidProject({ ...minimal, charaName: '' })).toThrow(/角色名/);
+    expect(() => scaffoldErakumamaidProject({ ...minimal, charaNo: -1 })).toThrow(/角色编号/);
   });
 });
 

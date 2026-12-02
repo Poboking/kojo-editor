@@ -4,10 +4,10 @@
  *
  * 分工：落盘编排（工作区落点 / 另存 / 交给新建项目向导）住在 `new-file-flow.ts`，
  * 向导组件住在 `new-file-wizard.ts`；本文件只管"把流程挂到宿主总线上、插件卸载时
- * 退净"。`ui.overlay` / `editor.command` / `ui.toolbar` 三张注册表仍留在 `index.ts`。
+ * 退净"。三张注册表由 `new-file-plugin.ts` 持有，不在 kojo1 旧语法面根模块里。
  */
 
-import type { FileIO, PluginContext, WorkspaceService } from '@kojo/plugin-api';
+import type { FileIO, PluginContext, ProjectService, WorkspaceService } from '@kojo/plugin-api';
 import { NEW_KOJO_OVERLAY_ID } from './new-file-wizard';
 import { createNewFileFlow, type NewFileFlow } from './new-file-flow';
 
@@ -22,14 +22,15 @@ export interface KojoNewFileWiring {
 export interface KojoNewFileWiringDeps {
   readonly ctx: PluginContext;
   readonly io: FileIO;
+  readonly project: ProjectService;
   readonly workspaces: WorkspaceService;
 }
 
 export function wireNewKojoFileFlow(deps: KojoNewFileWiringDeps): KojoNewFileWiring {
-  const { ctx, io, workspaces } = deps;
+  const { ctx, io, project, workspaces } = deps;
 
   const revealPath = (path: string): void =>
-    ctx.bus.emit('editor.revealLocation', { filePath: path, source: 'ui-sugar-editor' });
+    ctx.bus.emit('editor.revealLocation', { filePath: path, source: ctx.pluginId });
 
   const flow = createNewFileFlow({
     io,
@@ -38,13 +39,17 @@ export function wireNewKojoFileFlow(deps: KojoNewFileWiringDeps): KojoNewFileWir
     reveal: revealPath,
     // 跨插件请人开门：发语义意图（不是对方的 overlay id——那个字符串一进契约层
     // 就把游戏词写进了 plugin-api），关联号随意图走
-    openProjectWizard: (token) =>
+    openProjectWizard: (token) => {
+      const adapterId = project.current()?.adapterId;
       ctx.bus.emit('workspace.newProjectRequested', {
         requestToken: token,
-        source: 'ui-sugar-editor',
-      }),
+        projectKind: 'kojo',
+        ...(adapterId !== undefined ? { adapterId } : {}),
+        source: ctx.pluginId,
+      });
+    },
     reopenWizard: () =>
-      ctx.bus.emit('ui.overlay.open', { id: NEW_KOJO_OVERLAY_ID, source: 'ui-sugar-editor' }),
+      ctx.bus.emit('ui.overlay.open', { id: NEW_KOJO_OVERLAY_ID, source: ctx.pluginId }),
   });
   ctx.onDispose(() => flow.dispose());
 

@@ -15,6 +15,7 @@
  * 组件只负责把选中项接到既有动作上，不再自己写文案。
  */
 import { menuItemFromCommand, type ContextMenuItem } from './context-menu-model';
+import { isUntitledPath, untitledDisplayName } from './untitled-document';
 
 /** 批量关闭模式：关闭其他 / 关闭右侧 / 关闭全部（锚点 = 右键的那个标签） */
 export type BatchCloseMode = 'others' | 'right' | 'all';
@@ -676,6 +677,7 @@ function runnableCommandItem(
 
 /** 标签显示名：路径末段（完整路径留 title 悬浮提示；菜单的标签列表子菜单也用它） */
 export function tabName(path: string): string {
+  if (isUntitledPath(path)) return untitledDisplayName(path);
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return i >= 0 ? path.slice(i + 1) : path;
 }

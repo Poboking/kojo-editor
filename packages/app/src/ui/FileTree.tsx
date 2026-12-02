@@ -17,7 +17,7 @@
 import { Fragment, createElement, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, type UIEvent as ReactUIEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { DirEntry, GameProject, WalkOptions } from '@kojo/plugin-api';
-import {errorText,  isErbDialectPath } from '@kojo/plugin-api';
+import {errorText,  isErbDialectPath, pathKey } from '@kojo/plugin-api';
 import {
   collapseAll as collapseAllReveal,
   expandAll as expandAllReveal,
@@ -372,6 +372,8 @@ export function FileTree(props: Props): ReactElement {
   const onFilesGone = useLatestCallback(rest.onFilesGone);
   const onAddFolder = useLatestCallback(rest.onAddFolder);
   const onRemoveExtraRoot = useLatestCallback(rest.onRemoveExtraRoot);
+  const onGrantRootWrite = useLatestCallback(rest.onGrantRootWrite);
+  const onRevokeRootWrite = useLatestCallback(rest.onRevokeRootWrite);
   const onCompareFiles = useLatestCallback(rest.onCompareFiles);
   const onDiskEntriesChanged = useLatestCallback(rest.onDiskEntriesChanged);
   return (
@@ -388,6 +390,8 @@ export function FileTree(props: Props): ReactElement {
       onFilesGone={onFilesGone}
       onAddFolder={onAddFolder}
       onRemoveExtraRoot={onRemoveExtraRoot}
+      onGrantRootWrite={onGrantRootWrite}
+      onRevokeRootWrite={onRevokeRootWrite}
       onCompareFiles={onCompareFiles}
       onDiskEntriesChanged={onDiskEntriesChanged}
       extraRoots={rest.extraRoots && rest.extraRoots.length > 0 ? rest.extraRoots : EMPTY_EXTRA_ROOTS}
@@ -518,7 +522,7 @@ function FileOpsAskDialog({ ask }: { ask: FileOpsAsk }): ReactElement {
  *
  * 与外壳同一份实现，只差一件事：**不再收 `activeFile`**（见 `FileTree` 的注释）。
  */
-const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, listDir, walkDir, onImportPackage, io, onRevealInExplorer, guardFileOp, dirtyOf, onSearchInFolder, onFilesGone, refreshNonce, gloss, extraRoots, onAddFolder, onRemoveExtraRoot, onCompareFiles, workspaceFolders, onDiskEntriesChanged }: FileTreeBodyProps): ReactElement {
+const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, listDir, walkDir, onImportPackage, io, onRevealInExplorer, guardFileOp, dirtyOf, onSearchInFolder, onFilesGone, refreshNonce, gloss, extraRoots, onAddFolder, onRemoveExtraRoot, onGrantRootWrite, onRevokeRootWrite, onCompareFiles, workspaceFolders, onDiskEntriesChanged }: FileTreeBodyProps): ReactElement {
   /** 名称显示对照（缺省 = 恒等，保持旧行为；IDENTITY_GLOSS 模块级 ⇒ 引用恒定） */
   const glossOf = gloss ?? IDENTITY_GLOSS;
   const [filter, setFilter] = useState('');
@@ -538,6 +542,30 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
   const [pkgFolder, setPkgFolder] = useState<Set<string>>(new Set());
   /** 递归展开的子目录（按绝对路径） */
   const [subOpen, setSubOpen] = useState<Set<string>>(new Set());
+  /**
+   * 展开位置随会话恢复（EDW-WS-MODEL 第四格）：按**树根身份**存一份展开目录清单，
+   * 下次进同一个根把现场摆回去。只存 `subOpen`（目录展开），语义分组的 `opened` /
+   * `pkgFolder` 是当下顺手展开的浏览动作，不跨会话固化——那会把作者上次的临时动作
+   * 变成"树结构"，读起来像另一棵树。
+   *
+   * 恢复只做一次/根（`restoredFor` 守门），落盘走 400ms 防抖：拖开一整条链路时
+   * 只在停手后写一次 localStorage。
+   */
+  const treeRootKey = treeRootIdentityOf(project, extraRoots, workspaceFolders);
+  const [restoredFor, setRestoredFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (treeRootKey === '' || restoredFor === treeRootKey) return;
+    setRestoredFor(treeRootKey);
+    const kept = loadTreeOpenDirs(treeRootKey);
+    if (kept.length > 0) setSubOpen((prev) => (prev.size > 0 ? prev : new Set(kept)));
+    // 只在「换到另一个根」那一拍恢复：subOpen 不进依赖（否则展开一次就重放一次现场）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeRootKey, restoredFor]);
+  useEffect(() => {
+    if (treeRootKey === '' || restoredFor !== treeRootKey) return;
+    const timer = setTimeout(() => saveTreeOpenDirs(treeRootKey, [...subOpen]), 400);
+    return () => clearTimeout(timer);
+  }, [treeRootKey, subOpen, restoredFor]);
   /** 目录列举缓存（**按绝对路径**键控——子目录也要能展开） */
   const [dirCache, setDirCache] = useState<Map<string, DirState>>(new Map());
   /** 批量展开/收起后的一句可读数（反馈 6：没有反馈的批量动作＝用户读成"点了没反应"） */
@@ -932,6 +960,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
       const hit = folders.find((f) => pkey(f.path) === pkey(root));
       if (hit === undefined) return '';
       if (hit.role === 'author') return '你的作品目录（可写）';
+      if (hit.role === 'folder') return hit.writable ? '普通文件夹（可写）' : '普通文件夹（只读）';
       if (hit.role === 'extra') return '本次会话添加的文件夹（只读）';
       return hit.isProjectRoot ? '项目根' : hit.label;
     },
@@ -2778,7 +2807,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
     >
       {/* 文件系统视图不放过滤框：按名过滤要递归走全树，与惰性加载天然打架（没展开的层根本没数据）
           ——与其给一个「看着在、但只滤已展开层」的鬼状态，不如不显示；找文件靠打开文件时的自动定位。 */}
-      {view === 'kojo' ? (
+      {view === 'kojo' && (project !== null || groups.length > 0) ? (
         <input
           className="tree-filter"
           placeholder={`过滤 ${groups.length} 个角色目录…`}
@@ -2880,22 +2909,46 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                       </span>
                       <span className="group-label">{middleEllipsis(baseName(root), TREE_LABEL_MAX)}</span>
                     </button>
-                    {isProjectRoot ? null : (
-                      <span
-                        className={writableRoot ? 'tree-root-tag is-writable' : 'tree-root-tag'}
-                        title={
-                          writableRoot
-                            ? rootFolder?.role === 'author'
-                              ? '你的作品目录：可直接保存'
-                              : '这个根在写允许域内，可以直接保存'
-                            : rootFolder?.role === 'extra'
-                              ? '附加根默认只读：写仍走项目授权域'
-                              : '项目内容默认只读：写仍走项目授权域'
-                        }
-                      >
-                        {writableRoot ? '可写' : '只读'}
-                      </span>
-                    )}
+                    {isProjectRoot ? null : (() => {
+                      /**
+                       * 附加根逐根授权（EDW-WS-MODEL 第三格）：只有**附加根**且宿主给了落地通道时，
+                       * 这枚标签才是按钮——只读 ⇒ 升可写（宿主弹系统确认框，对话框即授权）；
+                       * 可写 ⇒ 改回只读。其它角色（项目根 / 作品目录 / 存档）保持纯标签：
+                       * 它们的可写性由授权记录决定，树里不给第二条改法。
+                       */
+                      const togglable =
+                        rootFolder?.role === 'extra' &&
+                        (writableRoot ? onRevokeRootWrite : onGrantRootWrite) !== undefined;
+                      const tagClass = writableRoot ? 'tree-root-tag is-writable' : 'tree-root-tag';
+                      const tagTitle = writableRoot
+                        ? rootFolder?.role === 'author'
+                          ? '你的作品目录：可直接保存'
+                          : '这个根在写允许域内，可以直接保存'
+                        : rootFolder?.role === 'extra'
+                          ? '附加根默认只读：点一下允许编辑器写入（走系统确认框）'
+                          : '项目内容默认只读：写仍走项目授权域';
+                      if (!togglable) {
+                        return (
+                          <span className={tagClass} title={tagTitle}>
+                            {writableRoot ? '可写' : '只读'}
+                          </span>
+                        );
+                      }
+                      return (
+                        <button
+                          className={`${tagClass} tree-root-write-toggle`}
+                          title={
+                            writableRoot
+                              ? '附加根现在可写：点一下改回只读（不再允许编辑器写入这里）'
+                              : tagTitle
+                          }
+                          aria-label={`${baseName(root)}：${writableRoot ? '改回只读' : '允许编辑器写入'}`}
+                          onClick={() => (writableRoot ? onRevokeRootWrite : onGrantRootWrite)?.(root)}
+                        >
+                          {writableRoot ? '可写' : '只读'}
+                        </button>
+                      );
+                    })()}
                     {!removable || onRemoveExtraRoot === undefined ? null : (
                       <button
                         className="tree-root-remove"
@@ -3225,3 +3278,77 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
     </div>
   );
 });
+
+/* -------------------- 展开位置随会话恢复（EDW-WS-MODEL 第四格） -------------------- */
+
+/**
+ * 「这棵树的身份」：项目根 → 首个附加根 → 首个工作区文件夹，三者都没有 ⇒ 空串（不存不读）。
+ *
+ * 为什么不用别的东西当键：作者在同一个游戏目录里反复进出很常见，键落在**根**上才让
+ * "上次展开到角色组 3"这种现场有意义；落在会话 id 上则每次重启都是新键，等于没存。
+ * 用 `pathKey` 折大小写与分隔符，`C:\Game` 与 `c:/game` 是同一棵树。
+ */
+export function treeRootIdentityOf(
+  project: { rootDir: string } | null | undefined,
+  extraRoots: readonly string[] | undefined,
+  workspaceFolders: readonly { path: string }[] | undefined,
+): string {
+  if (project != null) return pathKey(project.rootDir);
+  const extra = extraRoots?.[0];
+  if (extra !== undefined && extra !== '') return pathKey(extra);
+  const folder = workspaceFolders?.[0]?.path;
+  return folder === undefined || folder === '' ? '' : pathKey(folder);
+}
+
+export const TREE_OPEN_STORE_PREFIX = 'kojo.treeOpen.v1:';
+/** 单棵树最多记多少个展开目录（整份现场 ≈ 200 × 60 字符 ≈ 12KB，落在 localStorage 常见配额里很轻） */
+export const TREE_OPEN_MAX_DIRS = 200;
+
+export function treeOpenStoreKey(root: string): string {
+  return `${TREE_OPEN_STORE_PREFIX}${root}`;
+}
+
+/** 盘上原文 → 目录清单：坏 JSON / 非数组 / 非字符串项一律丢弃（绝不抛），去重并截断 */
+export function parseTreeOpenDirs(raw: string | null): string[] {
+  if (raw === null || raw === '') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of parsed) {
+    if (typeof item !== 'string' || item === '') continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= TREE_OPEN_MAX_DIRS) break;
+  }
+  return out;
+}
+
+/** 读回某棵树上次的展开目录；无 localStorage（服务端渲染 / node 测试）或读抛错 ⇒ [] */
+export function loadTreeOpenDirs(root: string): string[] {
+  if (root === '') return [];
+  try {
+    return parseTreeOpenDirs(globalThis.localStorage?.getItem(treeOpenStoreKey(root)) ?? null);
+  } catch {
+    return [];
+  }
+}
+
+/** 写回（写失败静默：展开位置是锦上添花，绝不因为配额满把作者的操作打断） */
+export function saveTreeOpenDirs(root: string, dirs: readonly string[]): void {
+  if (root === '') return;
+  try {
+    globalThis.localStorage?.setItem(
+      treeOpenStoreKey(root),
+      JSON.stringify(dirs.slice(0, TREE_OPEN_MAX_DIRS)),
+    );
+  } catch {
+    /* 配额满 / 无 storage：不抛 */
+  }
+}

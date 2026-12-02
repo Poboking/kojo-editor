@@ -4,7 +4,7 @@
  * ## 这条反馈说的是什么
  *
  * 新建口上项目时只有糖写法一条路，作者想要"从原生就开始写"就没有选项。
- * 本模块把这件事变成**作者看得见的一格**：Kojo 2.0 写法（缺省）/ 原生写法 /
+ * 本模块把这件事变成**作者看得见的一格**：原生写法（缺省）/ Kojo 2.0 写法（可选）/
  * kojo1 封存写法。
  *
  * ## 为什么住共享层（而不是某个 adapter）
@@ -36,15 +36,13 @@ export type KojoLangDoc = 'kojo2' | 'native' | 'sugar';
 /**
  * 取值清单（顺序即向导下拉顺序：默认档在前）。
  *
- * **2026-10-27 翻转（LAU-3b-FLIP）**：老扩展名当场让给 2.0，糖档起手模板仍是 kojo1
- * 写法 ⇒ 只能落封存层。当时 2.0 的起手骨架还没做，缺省暂借原生档。
- * **2026-11-02 P0-5**：2.0 起手骨架随本批落地，缺省回到 kojo（`kojo2` 档）；
- * 糖档保留但排在最后、文案写明封存；原生档作为老路径留着。
+ * **2026-11-28 P1-3**：普通新项目回到原生 ERB；Kojo 2.0 保留为显式可选项，
+ * 仍带「不转译 / 导出部署读不到」警示；糖档继续封存。
  */
-export const KOJO_LANG_DOC_VALUES: readonly KojoLangDoc[] = ['kojo2', 'native', 'sugar'];
+export const KOJO_LANG_DOC_VALUES: readonly KojoLangDoc[] = ['native', 'kojo2', 'sugar'];
 
-/** 缺省档 = Kojo 2.0（理由见 {@link KOJO_LANG_DOC_VALUES}） */
-export const DEFAULT_KOJO_LANG_DOC: KojoLangDoc = 'kojo2';
+/** 缺省档 = 原生（理由见 {@link KOJO_LANG_DOC_VALUES}） */
+export const DEFAULT_KOJO_LANG_DOC: KojoLangDoc = 'native';
 
 /**
  * 该档起手文件的扩展名（**唯一取值口**）。
@@ -85,25 +83,24 @@ export interface KojoLangDocChoice {
  */
 export const KOJO_LANG_DOC_CHOICES: readonly KojoLangDocChoice[] = [
   {
+    value: 'native',
+    label: `原生写法（${kojoLangDocExtension('native')}，默认）`,
+    hint:
+      `起手文件直接就是游戏认得的 ${kojoLangDocExtension('native')}：只写原生语法，不经转译，导出或部署时原样带走。`,
+  },
+  {
     value: 'kojo2',
-    label: `Kojo 2.0 写法（${kojoLangDocExtension('kojo2')}，默认）`,
+    label: `Kojo 2.0 写法（${kojoLangDocExtension('kojo2')}，可选）`,
     hint:
       `起手文件是 ${kojoLangDocExtension('kojo2')}：Kojo 2.0 现行写法（行首 # @ > ? ! 决定这一行是什么），` +
       '第一枚文件就带一份能直接继续写的 2.0 正文。',
-  },
-  {
-    value: 'native',
-    label: `原生写法（${kojoLangDocExtension('native')}，老路径）`,
-    hint:
-      `起手文件直接就是游戏认得的 ${kojoLangDocExtension('native')}：只写原生语法，不经转译，导出或部署时原样带走。` +
-      '新作品建议选 Kojo 2.0 写法。',
   },
   {
     value: 'sugar',
     label: `kojo1 封存写法（${kojoLangDocExtension('sugar')}，仅维护老工程）`,
     hint:
       `起手文件是 ${kojoLangDocExtension('sugar')}：kojo1 已封存（只等删除），只能用旧写法；` +
-      `导出或部署时转成游戏认得的 ${kojoLangDocExtension('native')}。新作品请选 Kojo 2.0 写法或原生写法。`,
+      `导出或部署时转成游戏认得的 ${kojoLangDocExtension('native')}。新作品请选原生写法。`,
   },
 ];
 
@@ -126,7 +123,7 @@ export function normalizeKojoLangDoc(doc: KojoLangDoc | undefined | null): KojoL
  * 非 2.0 档 → `null`（原生与封存两条腿今天都能进游戏，不制造噪音）。
  */
 export function kojo2TierWarning(doc: KojoLangDoc | undefined | null): string | null {
-  if (normalizeKojoLangDoc(doc) !== 'kojo2') return null;
+  if (doc !== 'kojo2') return null;
   return (
     `注意：Kojo 2.0 写法（起手文件 ${kojoLangDocExtension('kojo2')}）这一版不会被转译——` +
     `导出与部署都会原样带上它、都不报错，而游戏里读不到任何东西。` +
@@ -144,7 +141,7 @@ export function kojo2SwitchChoices(
   langDocs: readonly KojoLangDocChoice[],
   doc: KojoLangDoc | undefined | null,
 ): readonly KojoLangDocChoice[] {
-  if (normalizeKojoLangDoc(doc) !== 'kojo2') return [];
+  if (doc !== 'kojo2') return [];
   return langDocs.filter((c) => c.value !== 'kojo2');
 }
 

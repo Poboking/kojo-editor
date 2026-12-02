@@ -64,6 +64,22 @@ describe('labelScopeAt · 定义 + 跳转点全集', () => {
     ]);
   });
 
+  it('全角 `＿` 标签名：定义与跳转整段命中（槽位不借记号尺在 `＿` 处截断）', () => {
+    const text = '@F\n$INPUT＿LOOP＿KISS\n\tPRINT A\n\tGOTO INPUT＿LOOP＿KISS\n';
+    const jump = labelScopeAt(text, PATH, 4, 7);
+    expect(jump?.normalizedName).toBe('INPUT＿LOOP＿KISS');
+    expect(jump?.occurrences.map((o) => [o.line, o.kind, o.name])).toEqual([
+      [2, 'definition', 'INPUT＿LOOP＿KISS'],
+      [4, 'jump', 'INPUT＿LOOP＿KISS'],
+    ]);
+    // 定义行入口同样成立（整串形状校验不收 `＿` 之外的记号尺口径）
+    expect(labelScopeAt(text, PATH, 2, 3)?.occurrences.length).toBe(2);
+    // 转到定义：跳转目标腿落到本函数同名定义
+    expect(definitionTargetsAt(idx(), PATH, text, 4, 7)).toEqual([
+      expect.objectContaining({ name: 'INPUT＿LOOP＿KISS', startLine: 2, nameColumn: 2 }),
+    ]);
+  });
+
   it('跨函数不认：标签是函数局部作用域', () => {
     expect(labelScopeAt('@F\n$NEXT\n@G\n\tGOTO NEXT\n', PATH, 4, 7)).toBeNull();
   });

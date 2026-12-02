@@ -69,7 +69,7 @@ import {
   type KeywordId,
 } from './keywords';
 import { STATEMENT_FUNCTIONS } from './statement-functions';
-// TRY 系九枚的名单真源（`sugar-ident` 是零依赖叶子模块，与本模块无环；`native-display/control.ts`
+// TRY 系开块十一枚的名单真源（`sugar-ident` 是零依赖叶子模块，与本模块无环；`native-display/control.ts`
 // 取的是同一张表）——本包只**派生**并集，绝不抄第二份名单。
 import { TRY_CATCH_OPEN, TRY_LIST_OPEN } from './sugar-ident';
 // 空白 / 缩进字符集的唯一真源（CHARSET-SS 批）：行首、缩进折算、行尾去空白全走同一张表，
@@ -381,7 +381,7 @@ export type LineClass =
    * 开块模态判定——只有 `循环：`（`DO … LOOP <条件>`）那一形收得住条件）。
    */
   | { kind: 'loopEnd'; condition?: string }
-  /** `出错处理：` ⇄ `CATCH` … `ENDCATCH`（TRY 系九枚的写形另起一形，见 `tryStatement`） */
+  /** `出错处理：` ⇄ `CATCH` … `ENDCATCH`（TRY 系开块十一枚的写形另起一形，见 `tryStatement`） */
   | { kind: 'catchHead' }
   | { kind: 'catchEnd' }
   /** `数据表：` / `数据表 原形 PRINTDATADL：`（`engine` 恒是 `PRINTDATA[A-Z]*` 记号原文） */
@@ -399,7 +399,7 @@ export type LineClass =
    */
   | { kind: 'functionJump'; engine: string; target: string }
   /**
-   * `试探 原形 <TRY 记号> <原文>`（⇄ 引擎 TRY 系九枚整行）。
+   * `试探 原形 <TRY 记号> <原文>`（⇄ 引擎 TRY 系开块十一枚整行）。
    *
    * `engine` = 名单里那枚记号的**规范大写原文**；`body` = 记号之后的**逐字节余文**
    * （自带前置空白，故发射端直接 `engine + body` 即可）——含行尾注释，一个字符不剥。
@@ -922,7 +922,7 @@ const LABEL_W = primaryWord('inline.label');
 const BREAK_W = primaryWord('inline.breakLoop');
 const CONTINUE_W = primaryWord('inline.continueLoop');
 const RESTART_W = primaryWord('inline.restartLoop');
-/** TRY 系九枚写形的词头（与只读面 `native-display/control.ts` 的中性显示形同一枚词形） */
+/** TRY 系开块十一枚写形的词头（与只读面 `native-display/control.ts` 的中性显示形同一枚词形） */
 const TRY_W = primaryWord('inline.tryStatement');
 
 /* --------------------------- 预处理条件块 / 行连接块（v1.9 P0） --------------------------- */
@@ -1050,13 +1050,16 @@ const PRINTDATA_TOKEN_RE = /^PRINTDATA[A-Z]*$/;
 const DATA_ENTRY_TOKENS: readonly string[] = ['DATAFORM', 'DATA'];
 
 /**
- * TRY 系九枚记号（`原形` 回显只放行这九枚）。
+ * TRY 系开块**十一枚**记号（`原形` 回显只放行这十一枚）。
  *
- * **名单从 `sugar-ident.ts` 派生**，本层不抄第二份：`TRY_CATCH_OPEN`（六枚，配 `CATCH`）∪
+ * **名单从 `sugar-ident.ts` 派生**，本层不抄第二份：`TRY_CATCH_OPEN`（八枚，配 `CATCH`）∪
  * `TRY_LIST_OPEN`（三枚，配 `ENDFUNC`）是识别核里"哪几枚开块、配哪个闭合"的唯一真源，
- * 只读面（`native-display/control.ts`）认领的也是这九枚 ⇒ 写侧与显示侧一张名单，加一枚两侧同时长。
- * `TRYCALL` / `TRYCALLFORM` / `TRYJUMP` / `TRYGOTO` 属引擎**单行语句**、不开块 ⇒ 不在名单内，
- * 本形也不接（它们今天已由原生直通通道 `RAW_INSTR_RE` 逐字节透传，写侧无须再造一形）。
+ * 只读面（`native-display/control.ts`）认领的也是这十一枚 ⇒ 写侧与显示侧一张名单，加一枚两侧同时长。
+ *
+ * 口径按引擎真源：**11 开块 + 8 单行**（`erb-vocab/control-flow.ts` 的三档表）。
+ * 单行那八枚（`TRYCALL` / `TRYCALLFORM` / `TRYCALLSTR` / `TRYJUMP` / `TRYJUMPFORM` /
+ * `TRYJUMPSTR` / `TRYGOTO` / `TRYGOTOFORM`）不开块 ⇒ 不在本形名单内（它们已由原生直通通道
+ * `RAW_INSTR_RE` 逐字节透传，写侧无须再造一形）。
  */
 const TRY_ECHO_TOKENS: ReadonlySet<string> = new Set([...TRY_CATCH_OPEN, ...TRY_LIST_OPEN]);
 
@@ -1068,7 +1071,7 @@ const TRY_ECHO_TOKENS: ReadonlySet<string> = new Set([...TRY_CATCH_OPEN, ...TRY_
  */
 const TRY_HEAD_HINT =
   `「${TRY_W}」的写法只有一种：「${TRY_W} ${ECHO_W} <TRY 记号> <原文>」，` +
-  `记号只能是引擎 TRY 系九枚之一（${[...TRY_ECHO_TOKENS].sort().join(' / ')}）`;
+  `记号只能是引擎 TRY 系开块十一枚之一（${[...TRY_ECHO_TOKENS].sort().join(' / ')}）`;
 
 /**
  * `循环 <表达式> 次：` 的尾随量词切分（表达式段贪婪到**最后一个**空白之前，故算式里
@@ -1175,7 +1178,7 @@ function parseDataHead(rest: string): LineClass {
 }
 
 /**
- * `试探 原形 <TRY 记号> <原文>` ⇄ 引擎 TRY 系九枚的整行（写形本体）。
+ * `试探 原形 <TRY 记号> <原文>` ⇄ 引擎 TRY 系开块十一枚的整行（写形本体）。
  *
  * 三条判据：
  * 1. **切分吃 `content`（注释剥离**之前**的整行内容），不吃 `code`**：本形的验收红线是
@@ -1206,7 +1209,7 @@ function parseTryStatement(content: string): LineClass | null {
 
 /**
  * 整行语句形（不带块头冒号）的收束行（含 `循环结束 当 <条件>` 尾随形）/ 循环出口 /
- * 跳转 / 标签 / 步进 / 条目 / TRY 系九枚；不认 ⇒ `null` 交回主管线
+ * 跳转 / 标签 / 步进 / 条目 / TRY 系开块十一枚；不认 ⇒ `null` 交回主管线
  *
  * `content` = **注释剥离之前**的整行内容，只有 TRY 那一支用得上（见 `parseTryStatement`）；
  * 其余各形维持既有口径（吃 `code`，行尾注释不进产物）。
@@ -1240,7 +1243,7 @@ function classifyControlStatement(code: string, content: string): LineClass | nu
     case DATA_W:
       return malformed(`块头必须以冒号结尾（「${code}：」）`);
   }
-  // TRY 系九枚写形（`试探 原形 <记号> <原文>`）排在所有词首扫描之前：它是本族里唯一吃
+  // TRY 系开块十一枚写形（`试探 原形 <记号> <原文>`）排在所有词首扫描之前：它是本族里唯一吃
   // **整行原文**（含行尾注释）的一支，判据与其余各形不同轴（见 `parseTryStatement`）。
   // 裸 `试探`（整行只有这个词）在上面 `switch` 之后**不**给残缺回执——`试探` 是日常中文动词，
   // 光杆一行更可能是台词；本形没有 `原形` 界标就无从确定要发哪枚记号，交回主管线按台词处理。

@@ -16,7 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Kernel } from '@kojo/kernel';
 import type { GameProject } from '@kojo/plugin-api';
 import { pathKey } from '@kojo/plugin-api';
-import { buildWorkspaceFolders, type SessionWorkspaceRoot, type WorkspaceFolder } from './workspace-folders';
+import { buildWorkspaceFolders, type SessionFolderRoot, type SessionWorkspaceRoot, type WorkspaceFolder } from './workspace-folders';
 import { workspaceProjectDirsOf } from './workspace-roots';
 
 /** 作品目录清单的**身份串**（判"这份清单变了没有"；写法变体不算变） */
@@ -44,6 +44,7 @@ export function useWorkspaceFolders(
    * 目录**（标题用作品名）。游戏会话 / 欢迎页传 null ⇒ 与改前逐字同形。
    */
   sessionWorkspace?: SessionWorkspaceRoot | null,
+  sessionFolder?: SessionFolderRoot | null,
 ): WorkspaceFolder[] {
   const [authorDirs, setAuthorDirs] = useState<readonly string[]>([]);
 
@@ -79,7 +80,8 @@ export function useWorkspaceFolders(
         authorDirs,
         extraRoots: extraRoots ?? [],
         sessionWorkspace: sessionWorkspace ?? null,
+        sessionFolder: sessionFolder ?? null,
       }),
-    [project, authorDirs, extraRoots, sessionWorkspace],
+    [project, authorDirs, extraRoots, sessionWorkspace, sessionFolder],
   );
 }

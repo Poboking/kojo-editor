@@ -12,7 +12,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { FileIO, Logger, WorkspaceProject, WorkspaceService } from '@kojo/plugin-api';
-import { createNewFileFlow, latestArtifact, type KojoFileDraft } from '../src/new-file-flow';
+import { createNewFileFlow, kojoArtifacts, latestArtifact, type KojoFileDraft } from '../src/new-file-flow';
 
 const log: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -162,11 +162,19 @@ describe('落点目录推导', () => {
     expect(h.flow.landingDir('w1', artifact('', 5))).toBeNull();
   });
 
-  it('默认落点包 = 最近创建的那个（作者的下一步总在刚建好的包里继续）', () => {
-    const p = project('w1', [artifact('老包', 1, 'a1'), artifact('新包', 9, 'a2'), artifact('中包', 5, 'a3')]);
+  it('默认落点包 = 最近创建的口上包；更新的原生 ERB 包不参与', () => {
+    const p = project('w1', [
+      artifact('老口上包', 1, 'a1'),
+      artifact('新口上包', 9, 'a2'),
+      { ...artifact('原生 ERB', 100, 'a3'), meta: { kind: 'blank', source: 'erb' } },
+    ]);
     expect(latestArtifact(p)?.id).toBe('a2');
+    expect(kojoArtifacts(p).map((a) => a.id)).toEqual(['a1', 'a2']);
     expect(latestArtifact(null)).toBeNull();
     expect(latestArtifact(project('空', []))).toBeNull();
+    expect(latestArtifact(project('只有原生 ERB', [
+      { ...artifact('原生 ERB', 100), meta: { kind: 'blank', source: 'erb' } },
+    ]))).toBeNull();
   });
 });
 
@@ -242,7 +250,7 @@ describe('交给新建项目向导后自动落盘（反馈 3 a1）', () => {
     expect(h.opens[1]!.token).not.toBe(token);
   });
 
-  it('号对上了：写进新项目最新的作者包，并打开它', async () => {
+  it('号对上了：写进新项目最新的口上包，并打开它', async () => {
     const created = project('w-new', [artifact('东方口上合集-灵梦 v1.0', 100)]);
     const h = makeHarness({ projects: [created] });
     h.flow.handoffToNewProject(DRAFT);
@@ -253,6 +261,20 @@ describe('交给新建项目向导后自动落盘（反馈 3 a1）', () => {
     expect(h.reveals).toEqual([path]);
     expect(h.reopens).toBe(0);
     expect(h.flow.takeNotice()).toBeNull();
+  });
+
+  it('号对上了但新项目只有原生 ERB 包：不写口上文件，并把作者请回向导', async () => {
+    const created = project('w-new', [
+      { ...artifact('原生 ERB', 100), meta: { kind: 'blank', source: 'erb' } },
+    ]);
+    const h = makeHarness({ projects: [created] });
+    h.flow.handoffToNewProject(DRAFT);
+    const token = tokenOfOpen(h);
+    await h.flow.onProjectCreated('w-new', token);
+    expect(h.writes).toEqual([]);
+    expect(h.reveals).toEqual([]);
+    expect(h.reopens).toBe(1);
+    expect(h.flow.takeNotice()).toContain('没有作者包');
   });
 
   it('号不对（作者取消了那次请求，之后从面板正常新建）：一个字都不写', async () => {

@@ -7,7 +7,6 @@ import {
   NOT_READY_MESSAGE,
   ONE_DIRECTORY_REASON,
   OPENABLE_EXT,
-  PROJECT_GATE_MESSAGE,
   UNREADABLE_REASON,
   UNKNOWN_FILE_REASON,
   classifyDrop,
@@ -16,6 +15,7 @@ import {
   copyExistsReason,
   dragDropImportHintMessage,
   dropTargetDirFrom,
+  folderOpenedMessage,
   formatRejections,
   importRequestedPayload,
   isAdapterConflictError,
@@ -155,6 +155,17 @@ describe('splitByStat：stat 三态拆分', () => {
     expect(split.unreadable).toEqual(['C:\\c']);
   });
 
+  it('单条 stat 抛错不阻断其余文件，异常项归入 unreadable', async () => {
+    const f = fakeIo();
+    f.io.stat.mockImplementation(async (p: string) => {
+      if (p === 'broken.erb') throw new Error('denied');
+      return { size: 1, mtimeMs: 0, isDirectory: false };
+    });
+    expect(await splitByStat(['broken.erb', 'ok.erb'], f.io)).toEqual({
+      directories: [], files: ['ok.erb'], unreadable: ['broken.erb'],
+    });
+  });
+
   it('空输入 → 三组全空（不抛）', async () => {
     const f = fakeIo();
     expect(await splitByStat([], f.io)).toEqual({ directories: [], files: [], unreadable: [] });
@@ -170,9 +181,18 @@ describe('routeDroppedPaths：文件夹即项目入口', () => {
       paths: [],
       projectOpen: false,
       currentProjectDir: null,
-      openFile: (p) => f.calls.push(`open:${p}`),
-      openProject: (d) => f.calls.push(`openProject:${d}`),
-      reloadProject: () => f.calls.push('reload'),
+      openFile: (p) => {
+        f.calls.push(`open:${p}`);
+      },
+      openFilesInFolder: (ps) => {
+        f.calls.push(`openFilesInFolder:${ps.join('|')}`);
+      },
+      openProject: (d) => {
+        f.calls.push(`openProject:${d}`);
+      },
+      reloadProject: () => {
+        f.calls.push('reload');
+      },
       notify: (m) => f.calls.push(`notify:${m}`),
       ...over,
     };
@@ -180,21 +200,47 @@ describe('routeDroppedPaths：文件夹即项目入口', () => {
 
   const noticesOf = (calls: readonly string[]): string[] => calls.filter((c) => c.startsWith('notify:'));
 
+  it('欢迎页多文件：全部开标签（一次交给宿主，父目录会话由它按首个文件建），坏扩展名仍聚合通知', async () => {
+    const f = fakeIo();
+    await routeDroppedPaths(routingOf(f, { paths: ['a.erb', 'D:/b.erb', 'x.exe'] }));
+    // 松散多文件工作区（EDW-WS-MODEL 第五格）：不再"只认第一枚"
+    expect(f.calls.filter((c) => c.startsWith('openFilesInFolder:'))).toEqual([
+      'openFilesInFolder:a.erb|D:/b.erb',
+    ]);
+    const notices = noticesOf(f.calls);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('x.exe');
+    expect(notices[0]).not.toContain('b.erb');
+    expect(notices[0]).toContain(UNKNOWN_FILE_REASON);
+  });
+
+  it('项目态拖多文件：逐个开标签，不建父目录会话', async () => {
+    const f = fakeIo();
+    await routeDroppedPaths(routingOf(f, { paths: ['a.erb', 'b.erb'], projectOpen: true }));
+    expect(f.calls).toEqual(['stat:a.erb', 'stat:b.erb', 'open:a.erb', 'open:b.erb']);
+  });
+
   it('欢迎页拖一个文件夹 = 直接开项目，零打扰', async () => {
     const f = fakeIo({ dirs: ['D:\\我的游戏'] });
     await routeDroppedPaths(routingOf(f, { paths: ['D:\\我的游戏'] }));
     expect(f.calls).toEqual(['stat:D:\\我的游戏', 'openProject:D:\\我的游戏']);
   });
 
-  it('欢迎页拖文件：不开项目，逐文件给 gate 理由聚一条通知', async () => {
+  it('欢迎页拖文件：逐个交给宿主先建父目录文件夹会话，坏扩展名只给聚合通知', async () => {
     const f = fakeIo();
     await routeDroppedPaths(routingOf(f, { paths: ['a.kojo', 'x.exe'] }));
+    expect(f.calls).toEqual([
+      'stat:a.kojo',
+      'stat:x.exe',
+      'openFilesInFolder:a.kojo',
+      `notify:这些没能打开：x.exe（${UNKNOWN_FILE_REASON}）`,
+    ]);
     expect(f.calls.some((c) => c.startsWith('openProject:'))).toBe(false);
     const notices = noticesOf(f.calls);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toContain('a.kojo');
     expect(notices[0]).toContain('x.exe');
-    expect(notices[0]).toContain(PROJECT_GATE_MESSAGE);
+    expect(notices[0]).toContain(UNKNOWN_FILE_REASON);
+    expect(notices[0]).not.toContain('游戏目录');
   });
 
   it('欢迎页多目录 + 文件：第一个生效，其余目录与文件聚成一条通知', async () => {
@@ -206,7 +252,7 @@ describe('routeDroppedPaths：文件夹即项目入口', () => {
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain(ONE_DIRECTORY_REASON);
     expect(notices[0]).toContain('x.exe');
-    expect(notices[0]).toContain(PROJECT_GATE_MESSAGE);
+    expect(notices[0]).not.toContain('游戏目录');
   });
 
   it('项目态拖不同目录、无脏 → 切项目（不是重载）', async () => {
@@ -385,9 +431,10 @@ describe('processDroppedFiles：文件落地面只读链路', () => {
     );
   });
 
-  it('未打开项目时拖文件的 gate 理由：说人话、不出现内部词', () => {
-    expect(PROJECT_GATE_MESSAGE).toContain('游戏目录');
-    expect(PROJECT_GATE_MESSAGE).not.toMatch(/phase|宿主|白名单/);
+  it('普通文件夹打开提示：说清保留编辑器现场，不把检测失败说成终止错误', () => {
+    expect(folderOpenedMessage('C:/notes')).toContain('notes');
+    expect(folderOpenedMessage('C:/notes')).toContain('已作为普通文件夹打开');
+    expect(folderOpenedMessage('C:/notes')).not.toMatch(/失败|无法打开|游戏目录/);
   });
 });
 

@@ -200,6 +200,7 @@ export interface CodeActionRequest {
   readonly project: GameProject | null;
   readonly line?: number;
   readonly lineCount?: number;
+  readonly selection?: { startLine: number; endLine: number };
   readonly diagnostics: readonly LineDecoration[];
 }
 
@@ -235,6 +236,7 @@ export function collectCodeActions(
         project: request.project,
         lineCount: request.lineCount,
         ...(request.line !== undefined ? { line: request.line } : {}),
+        ...(request.selection !== undefined ? { selection: request.selection } : {}),
         diagnostics: [...request.diagnostics],
       });
     } catch (e: unknown) {

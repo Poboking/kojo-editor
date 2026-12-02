@@ -1,7 +1,7 @@
 # ADR-0009: 游戏插件安装、函数覆盖与信任链 —— 改的是盘上文件，不是运行中的进程
 
 - **日期**：2026-10-26
-- **状态**：**已接受（设计口径定稿；实现未开工）**——本文不含「已实现」的任何断言
+- **状态**：**已接受并已实现（2026-11-29 核账）**——安装 plan/apply/备份回滚（`launcher-core/src/content-manager.ts`）、启停与函数覆盖门禁（`launcher-core/src/plugin-manager.ts`，§10.1–10.4）、存档影响面（`save-manager.ts`）已落地；判据 = `launcher-core/tests/plugin-plan/apply/lifecycle/activation.test.ts` + `content-*.test.ts` + `save-backup-restore.test.ts`。条款级逐条对账未做，本文正文语义不变
 - **相关**：[`LAUNCHER-ARCHITECTURE.md`](../LAUNCHER-ARCHITECTURE.md) v0.4 §5.4（清单）、§6.7（`PluginManager`）、
   §10.1–§10.4（安装 / 冲突 / 启停 / 门禁）、§13.1、§16 风险 5/14/15/17；ADR-0007（代码插件轨）、
   ADR-0008（进程特权面与写授权表）、ADR-0010（插件项目的构建与源/产物分离）

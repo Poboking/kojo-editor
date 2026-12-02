@@ -1,7 +1,7 @@
 /**
  * 「开发者的碎碎念」首启动纸条（用户反馈 2，2026-10-18）。
  *
- * 为什么是一张纸条、而不是第二个模态卡：这条提示的信息量很小（绑定游戏根目录 + 一个邮箱），
+ * 为什么是一张纸条、而不是第二个模态卡：这条提示的信息量很小（打开任意文件夹 + 一个邮箱），
  * 但它出现在**作者第一次进编辑器**的时刻——此时界面上唯一的任务是"打开文件夹"。做成与
  * 确认框同款的玻璃卡，会被读成"又一道要过的流程"；做成贴在屏幕上的便签纸（胶带 + 横格 +
  * 微倾斜），才像"开发者随手留了句话"，不跟欢迎页的克制基调打架。
@@ -9,7 +9,7 @@
  * 只弹一次的口径见 `dev-note-pref.ts`：本组件只管画与转发，不碰 localStorage。
  *
  * 关闭语义：X / Esc / 遮罩 / 「先看看」都算看过（由宿主写 seen 标记）；主按钮
- * 「去绑定游戏根目录」额外把作者直接送去目录选择器（宿主传 `onOpenDirectory`）——
+ * 「打开文件夹」额外把作者直接送去目录选择器（宿主传 `onOpenDirectory`）——
  * 纸条说的事，就地给一个能做完的按钮，不让人回头再找入口。
  */
 
@@ -29,7 +29,7 @@ import '../dev-note.css';
 export interface DevNoteDialogProps {
   /** 看过即关：Esc / 遮罩 / ✕ / 「先看看」共用这一个出口 */
   onClose: () => void;
-  /** 「去绑定游戏根目录」：关掉纸条并直接打开目录选择器（与欢迎页主按钮同一个入口） */
+  /** 「打开文件夹」：关掉纸条并直接打开目录选择器（与欢迎页主按钮同一个入口） */
   onOpenDirectory: () => void;
 }
 
@@ -111,7 +111,7 @@ export function DevNoteDialog({ onClose, onOpenDirectory }: DevNoteDialogProps):
           <h2 className="dev-note-title" id={titleId}>
             开发者的碎碎念
           </h2>
-          <p className="dev-note-line">欢迎使用本编辑器！初次进入编辑器需要绑定游戏根目录。</p>
+          <p className="dev-note-line">欢迎使用本编辑器！打开文件或任意文件夹即可开始，不必先绑定游戏目录。</p>
           <p className="dev-note-line">由于还在开发阶段，缺乏大量测试，如果遇到什么奇怪 Bug 的话，请不要犹豫！联系以下邮箱进行反馈，说不定明天就能解决了？<span className="dev-note-heart">❤️</span></p>
           <p className="dev-note-mail">
             联系邮箱：
@@ -127,7 +127,7 @@ export function DevNoteDialog({ onClose, onOpenDirectory }: DevNoteDialogProps):
             先看看
           </button>
           <button className="primary small" onClick={onOpenDirectory}>
-            去绑定游戏根目录
+            打开文件夹
           </button>
         </div>
       </div>

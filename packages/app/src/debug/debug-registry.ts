@@ -23,6 +23,8 @@ export interface DebugCommandMeta {
 export interface DebugCommandRunner {
   list(): readonly DebugCommandMeta[];
   run(id: string): Promise<void>;
+  /** 当前编辑器会话根；普通文件夹与游戏项目共用，Start Page 为 null。 */
+  sessionRoot(): string | null;
 }
 
 let kernel: Kernel | null = null;

@@ -247,13 +247,21 @@ export const CONTROL_SHAPES: ReadonlyMap<string, ControlShape> = new Map<string,
   CS('PRINTDATAD', 'structural-open'),
   CS('PRINTDATADL', 'structural-open'),
   CS('PRINTDATADW', 'structural-open'),
-  /* ---- TRY 系：糖层不做（规范 §7） ---- */
+  /* ---- TRY 系：糖层不做（规范 §7）----
+     名单口径按引擎真源 **11 开块 + 8 单行**（`erb-vocab/control-flow.ts` 的三档表，
+     出处 Emuera `FunctionIdentifier.cs` 的 funcMatch）：开块 11 = 配 `CATCH` 的 8 枚
+     （TRYC{GOTO,JUMP,CALL} ±FORM 六枚 + **TRYCJUMPSTR / TRYCCALLSTR**）∪ 配 `ENDFUNC`
+     的 3 枚 LIST；单行 8 枚见下方 `TRY_SINGLE_LINE`。
+     旧版本这里只登记 9 枚（漏了 *STR 两枚配 CATCH 的写法），注释还写「九枚」——
+     真语料里 `TRYCCALLSTR … CATCH … ENDCATCH` 那段就是被这一漏骗出幻影深度的。 */
   CS('TRYCGOTO', 'structural-open'),
   CS('TRYCJUMP', 'structural-open'),
   CS('TRYCCALL', 'structural-open'),
   CS('TRYCGOTOFORM', 'structural-open'),
   CS('TRYCJUMPFORM', 'structural-open'),
   CS('TRYCCALLFORM', 'structural-open'),
+  CS('TRYCJUMPSTR', 'structural-open'),
+  CS('TRYCCALLSTR', 'structural-open'),
   CS('TRYCALLLIST', 'structural-open'),
   CS('TRYGOTOLIST', 'structural-open'),
   CS('TRYJUMPLIST', 'structural-open'),
@@ -289,7 +297,10 @@ export const TRY_LIST_OPEN: ReadonlySet<string> = new Set(openKindsForPair('func
 export const TRY_SINGLE_LINE: ReadonlySet<string> = new Set([
   'TRYCALL',
   'TRYCALLFORM',
+  'TRYCALLSTR',
   'TRYJUMP',
+  'TRYJUMPFORM',
+  'TRYJUMPSTR',
   'TRYGOTO',
   'TRYGOTOFORM',
 ]);

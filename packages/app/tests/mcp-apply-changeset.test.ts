@@ -129,6 +129,32 @@ describe('fileTree.applyChangeset：一批写 → 一份清单 / 逐条 applied/
     expect(backupSpy).toHaveBeenCalledTimes(20);
   });
 
+  it('独立文件并行备份/写盘，回执与事件仍保持输入顺序', async () => {
+    let active = 0;
+    let peak = 0;
+    const delayed = async <T,>(value: T): Promise<T> => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      return value;
+    };
+    const { kernel, events } = fakeKernel({
+      backup: (p) => delayed(`${p}.bak`),
+      writeText: () => delayed(undefined),
+    });
+    const s = sup(kernel);
+    const out = (await s('fileTree.applyChangeset', {
+      changes: [change('docs/c.txt', 'c'), change('docs/a.txt', 'a'), change('docs/b.txt', 'b')],
+    }, writeScope)) as Record<string, unknown>;
+
+    expect(peak).toBeGreaterThan(1);
+    expect((out['applied'] as Record<string, unknown>[]).map((a) => a['path'])).toEqual([
+      'docs/c.txt', 'docs/a.txt', 'docs/b.txt',
+    ]);
+    expect(events.map((e) => e.path)).toEqual(['D:/proj/docs/c.txt', 'D:/proj/docs/a.txt', 'D:/proj/docs/b.txt']);
+  });
+
   it('部分失败逐条可见：2 个不存在文件 refused（带 code/message），其余 applied 照常', async () => {
     const writeSpy = vi.fn(async () => undefined);
     const exists = async (p: string) => !p.includes('ghost');

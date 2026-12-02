@@ -24,6 +24,7 @@ export type {
   KernelEventName,
   PluginEventMap,
   ProjectEvictedEvent,
+  ProjectReloadEvent,
   RevealRange,
   StickyEventName,
 } from './events';
@@ -63,6 +64,15 @@ export type { ScopedStorage, StorageService } from './storage';
 
 export { WriteNotAllowedError } from './io';
 export type { BackupVersion, EolStyle, FileIO, TextFile, TrashEntry, WriteTextOptions } from './io';
+
+/* ---- 根枚举标识（MCP-RELOAD-HOOK · additive；内核事件与 WebView 同一枚纯函数） ---- */
+export {
+  ROOT_ID_SHAPE,
+  findRootById,
+  isRootIdShape,
+  normalizeRootForId,
+  rootIdOf,
+} from './events';
 export type { FilePickFilter } from './platform';
 
 /* ---- 批操作 journal（1016 undo 批独占追加区块；勿在他处重排） ---- */
@@ -924,148 +934,7 @@ export type { DialectCarrierKind, DialectContext } from './slots-types';
  * 教训：值导出决定模块图，type 导出不会）。运行期表（中文话术 / 限额档位 / 模板下拉）
  * 一律归消费方，契约层连一个 `const` 都不留。
  */
-export type {
-  /* §5.1 实例 */
-  IsolationMode,
-  InstanceState,
-  LauncherInstance,
-  LaunchExecutable,
-  ExecutableTrust,
-  ExitRecord,
-  /* §5.2 启动描述 */
-  LaunchCandidate,
-  LaunchProfile,
-  SaveRootSpec,
-  ContentRootSpec,
-  /* §5.3 运行时 / 语言环境 */
-  RuntimeRef,
-  RuntimeRequirement,
-  RuntimeVerification,
-  LocaleProfile,
-  EncodingProfile,
-  /* §5.4 内容包与游戏插件清单 */
-  ContentPackKind,
-  PluginCapability,
-  ContentPackManifest,
-  ContentFileEntry,
-  ContentFileRef,
-  PluginSourceManifest,
-  PluginSourceRootMap,
-  /* §5.5 进程 / 任务 / 日志 */
-  ProcessState,
-  ProcessStatus,
-  TaskKind,
-  TaskState,
-  LauncherTask,
-  LogSession,
-  LogLine,
-  LogLocation,
-  /* §5.6 错误 */
-  LauncherErrorCode,
-  LauncherError,
-  /* §6.1 adapter 启动面 */
-  GameLaunchAdapter,
-  LaunchBuildOptions,
-  SaveLayoutSpec,
-  LogParseRules,
-  GamePluginRules,
-  PluginTemplateId,
-  PluginScaffoldOptions,
-  PluginScaffoldResult,
-  ScriptFunctionDefinition,
-  PluginCompatibilityContext,
-  /* §6.2 总门面 */
-  LauncherService,
-  /* §6.3 实例库 */
-  InstanceStore,
-  CreateInstanceRequest,
-  InstancePatch,
-  InstanceCreation,
-  InstanceInspection,
-  RemoveInstanceOptions,
-  InstanceChange,
-  ImportBundleOptions,
-  ExportBundleOptions,
-  /* §6.4 进程 */
-  ProcessSupervisor,
-  StopOptions,
-  /* §6.5 运行时 */
-  RuntimeManager,
-  /* §6.6 内容包 */
-  ContentManager,
-  InstallPlanOptions,
-  ContentInstallPlan,
-  ContentConflict,
-  ConflictResolution,
-  InstalledContent,
-  ContentDiagnosis,
-  /* §6.7 插件 */
-  PluginManager,
-  PluginRisk,
-  InstalledPlugin,
-  PluginTrust,
-  PluginCompatibility,
-  FunctionConflict,
-  PluginConflictResolution,
-  PluginApplyOptions,
-  PluginInstallPlan,
-  PluginDiagnosis,
-  /* §6.8 插件源码项目 */
-  PluginProjectService,
-  PluginProjectSource,
-  PluginProjectMeta,
-  PluginProject,
-  PluginProjectArtifact,
-  PluginInstalledRef,
-  PluginProjectCreateInput,
-  PluginBuildOptions,
-  PluginBuildResult,
-  PluginBuildSummary,
-  PluginProjectInstallPlan,
-  PluginExtractOptions,
-  PluginProjectDrift,
-  /* §6.9 存档 */
-  SaveManager,
-  SaveEntry,
-  SaveBackup,
-  SaveBackupRequest,
-  RestoreOptions,
-  SaveImportPlan,
-  SaveExportRequest,
-  /* §6.10 日志 */
-  LogService,
-  LogQuery,
-  LogPage,
-  /* §6.11 任务 */
-  TaskCenter,
-  /* §6.12 更新（P2） */
-  LauncherUpdateService,
-  UpdateCheckResult,
-  VerifyReport,
-  /* §7 宿主桥与事件载荷（L1b 补齐：内核透传 / 桌面壳桥的实现方形状） */
-  InstanceOpenTarget,
-  HostLogChunk,
-  HostLogPage,
-  LauncherProcessEvent,
-  LauncherLogEvent,
-  LauncherTaskEvent,
-  LauncherInstanceEvent,
-  LauncherHostBridge,
-  /* §7.4 内容包 / 存档的宿主读数（L1c） */
-  HostSaveRootState,
-  HostSaveListing,
-  HostSaveImportPlan,
-  HostContentConflict,
-  HostContentPlan,
-  HostContentIssueCode,
-  HostContentIssue,
-  HostContentDiagnosis,
-  /* §7.4 插件源码项目的宿主读数（L7B 收口） */
-  HostProjectHashInput,
-  HostFileDigest,
-  HostProjectExtractEntry,
-  HostProjectExtractResult,
-} from './launcher';
+export type * from './launcher';
 
 /* ---- 内联补全（幽灵文本）候选源契约（mzuka 1027 IC 批独占追加区块；勿在他处重排） ----
  * 与上面启动器那条**同一条纪律**：`inline-completion.ts` 是纯类型叶子，桶里只许
@@ -1088,6 +957,20 @@ export type {
    插件（`@kojo/plugin-erb-parser`）只许依赖 plugin-api ⇒ "永远有定义"的引擎词表住这里；
    着色显示层那份（`ENGINE_VARIABLE_REFERENCE_HEADS`）在 `@kojo/kojo-vocab/engine`。 */
 export { ERB_ENGINE_RESERVED_IDENTIFIERS, ERB_ENGINE_STRING_IDENTIFIERS } from './erb';
+/* ERBDIAG-ERATW：引擎名数据契约（生成区间的只读面；测试据此对拍权威表 ⊆ 生产表）。 */
+export { ERB_ENGINE_NAMES, ERB_ENGINE_NAME_LIST } from './erb';
+export type { ErbEngineNameEntry } from './erb';
+/* ERBDIAG-ERATW：引擎报错原话契约（同批生成区间）。诊断文案一律以引擎原文为锚、
+   编辑器补充信息只许**追加**在原文之后——措辞与玩家实际看到的引擎界面同源。 */
+export { ERB_ENGINE_ERROR_TEXTS, formatEngineErrorText } from './erb';
+export type { ErbEngineErrorText } from './erb';
+/* ERBDIAG-ERATW：引擎事件标签名（4.981 IsEventLabelName 生成区间）。
+   duplicate-function 等规则据此豁免「允许多处定义且全部执行」的事件族。 */
+export { ERB_EVENT_LABEL_NAMES, isErbEventLabelName } from './erb';
+/* ERBDIAG-ERATW：指令 ISA 规约（isa.yaml 生成区间，177 条 / 266 别名）。
+   语句悬停据此展示引擎原话；形态 prose 不用于猜实参个数。 */
+export { ERB_INSTRUCTION_SPECS, erbInstructionSpecOf } from './erb';
+export type { ErbInstructionSpec } from './erb';
 
 /* ---- Monaco 语言面契约（SDK B4，2026-10-27；独占追加区块，勿在他处重排） ----
    与 IC 批同一条纪律：`monaco-language.ts` 是纯类型叶子，桶里只许 `export type`。 */

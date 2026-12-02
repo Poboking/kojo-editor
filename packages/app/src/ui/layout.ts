@@ -1,4 +1,11 @@
 import type { PanelLocation, UIPanelContribution } from '@kojo/plugin-api';
+import {
+  DORMANT_PROJECT_WORKFLOW_PANEL_IDS,
+  isGameProjectPanel,
+  isGameProjectPanelId,
+  isProjectWorkflowPanel,
+  readProjectWorkflow,
+} from './project-workflow';
 
 /**
  * 壳层布局模型（2026-10-11 UI 重设计批 P1；定稿 §二/§七）。
@@ -467,14 +474,22 @@ export function gameScopeByPlugin(
  * 另一个游戏铺游戏根子树）⇒ 拿错那枚去部署会把文件铺错层。
  *
  * 判据是 **pluginId → gameId 的映射**（宿主现取 `game.adapter` 槽），不是游戏名：
- * 本函数零游戏知识。`activeGameId` 为 null（未知/无项目）时不过闸，行为与改动前逐字一致。
+ * 本函数零游戏知识。检测到游戏项目时按原规则只展示当前 adapter 的口上面板；
+ * 没有游戏项目时，普通 ERB 面常驻，口上高级面须由作者显式开启工作流。
  */
-export function filterGameScopedPanels<T extends { pluginId?: string }>(
+export function filterGameScopedPanels<T extends { id: string; pluginId?: string }>(
   panels: readonly T[],
   gameByPlugin: ReadonlyMap<string, string>,
   activeGameId: string | null,
+  workflowEnabled: boolean = readProjectWorkflow().enabled,
 ): T[] {
-  if (activeGameId === null) return [...panels];
+  if (activeGameId === null) {
+    return panels.filter((p) => {
+      // 项目新建 / 部署入口必须有真实游戏上下文；普通文件夹升级不能伪造 adapter。
+      if (isGameProjectPanel(p, gameByPlugin)) return false;
+      return workflowEnabled || !isProjectWorkflowPanel(p, gameByPlugin);
+    });
+  }
   return panels.filter((p) => {
     const owner = p.pluginId;
     if (!owner) return true;
@@ -626,18 +641,37 @@ export function reconcileLayout(persisted: Partial<LayoutState> | null, org: Org
   const auxIds = new Set(org.aux.map((p) => p.id));
   const bottomIds = new Set(org.bottom.map((p) => p.id));
   const allIds = new Set([...auxIds, ...bottomIds, ...org.views.flatMap((v) => v.panels.map((p) => p.id))]);
+  const persistedDock = Array.isArray(persisted.bottomDock)
+    ? persisted.bottomDock.filter((id): id is string => typeof id === 'string')
+    : [];
+  // 口上工作流关闭 = 面板休眠，不是卸载。已知高级面的布局记忆必须跨隐藏 / 重开保留；
+  // 真正注销的未知幽灵仍按旧规则清洗。
+  const rememberedPanelIds = [
+    ...Object.keys(persisted.panelLocations ?? {}),
+    ...Object.keys(persisted.floating ?? {}),
+    ...Object.keys(persisted.bottomHeights ?? {}),
+    ...persistedDock,
+    ...[persisted.sidebar?.active, persisted.aux?.active, persisted.bottom?.active]
+      .filter((id): id is string => typeof id === 'string' && id.startsWith('panel:'))
+      .map((id) => id.slice('panel:'.length)),
+  ];
+  const dormantIds = new Set(
+    [...DORMANT_PROJECT_WORKFLOW_PANEL_IDS, ...rememberedPanelIds]
+      .filter((id) => !allIds.has(id) && (DORMANT_PROJECT_WORKFLOW_PANEL_IDS.includes(id) || isGameProjectPanelId(id))),
+  );
+  const retainedIds = new Set([...allIds, ...dormantIds]);
 
   const floating: Record<string, FloatingState> = {};
   if (persisted.floating && typeof persisted.floating === 'object') {
     for (const [id, f] of Object.entries(persisted.floating)) {
-      if (allIds.has(id) && f && typeof f === 'object') floating[id] = sanitizeFloating(f);
+      if (retainedIds.has(id) && f && typeof f === 'object') floating[id] = sanitizeFloating(f);
     }
   }
 
   const overrides: Record<string, PanelLocation> = {};
   if (persisted.panelLocations && typeof persisted.panelLocations === 'object') {
     for (const [id, loc] of Object.entries(persisted.panelLocations)) {
-      if (allIds.has(id) && (loc === 'sidebar' || loc === 'aux' || loc === 'bottom')) overrides[id] = loc;
+      if (retainedIds.has(id) && (loc === 'sidebar' || loc === 'aux' || loc === 'bottom')) overrides[id] = loc;
     }
   }
   // override 清洗后再编排骨架（持久化数据可能与当前贡献冲突）
@@ -654,21 +688,29 @@ export function reconcileLayout(persisted: Partial<LayoutState> | null, org: Org
   const dock =
     persisted.bottomDock === undefined
       ? undefined
-      : effBottomIds.filter((id) => persisted.bottomDock?.includes(id) === true);
+      : persistedDock.filter((id, index, ids) =>
+          (effBottomIds.includes(id) || dormantIds.has(id)) && ids.indexOf(id) === index,
+        );
   const heights: Record<string, number> = {};
   if (persisted.bottomHeights && typeof persisted.bottomHeights === 'object') {
     for (const [id, px] of Object.entries(persisted.bottomHeights)) {
-      // 只留"当前确实在底栏在场、且值像个正像素"的格；脏值（非有限 / ≤0 / 非数）与注销面板一并丢
-      if (effBottomIds.includes(id) && typeof px === 'number' && Number.isFinite(px) && px > 0) {
+      // 当前底栏在场或已知休眠面的高度都保留；脏值（非有限 / ≤0 / 非数）与未知幽灵一并丢。
+      if ((effBottomIds.includes(id) || dormantIds.has(id)) && typeof px === 'number' && Number.isFinite(px) && px > 0) {
         heights[id] = clampDockHeight(px);
       }
     }
   }
   const hasHeights = Object.keys(heights).length > 0;
+  const sidebarActives = new Set([
+    ...orgEff.views.map((v) => v.key),
+    ...[...dormantIds].map((id) => `panel:${id}`),
+  ]);
+  const auxActives = new Set([...orgEff.aux.map((p) => p.id), ...dormantIds]);
+  const bottomActives = new Set([...orgEff.bottom.map((p) => p.id), ...dormantIds]);
   return {
-    sidebar: sanitizeContainer('sidebar', persisted.sidebar, dfltEff.sidebar, new Set(orgEff.views.map((v) => v.key))),
-    aux: sanitizeContainer('aux', persisted.aux, dfltEff.aux, new Set(orgEff.aux.map((p) => p.id))),
-    bottom: sanitizeContainer('bottom', persisted.bottom, dfltEff.bottom, new Set(orgEff.bottom.map((p) => p.id))),
+    sidebar: sanitizeContainer('sidebar', persisted.sidebar, dfltEff.sidebar, sidebarActives),
+    aux: sanitizeContainer('aux', persisted.aux, dfltEff.aux, auxActives),
+    bottom: sanitizeContainer('bottom', persisted.bottom, dfltEff.bottom, bottomActives),
     zen: persisted.zen === true,
     // 缺省 true（定稿 §八默认限宽）；仅显式 false 关闭
     zenLimitWidth: persisted.zenLimitWidth !== false,

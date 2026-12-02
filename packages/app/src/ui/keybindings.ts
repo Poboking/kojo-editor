@@ -4,6 +4,14 @@ import {
   chordEquals,
   formatKeybinding,
   byCodePoint,
+  bindingStateOf,
+  clearKeybindingOverrides,
+  hasKeybindingOverride,
+  keybindingsVersion,
+  overrideCount,
+  readKeybindingOverride,
+  subscribeKeybindings,
+  writeKeybindingOverride,
   type KeyChord,
   type CommandEntry,
 } from './commands';
@@ -13,6 +21,15 @@ import {
   type KeybindingSpec,
 } from './keybinding-specs';
 import { COMMAND_PANEL_KEYBINDING_SPECS } from './keybinding-specs-commands';
+
+export { bindingStateOf, hasKeybindingOverride, keybindingsVersion, overrideCount, subscribeKeybindings };
+
+export function useKeybindingsVersion(): number {
+  const [value, setValue] = useState(keybindingsVersion());
+  useEffect(() => subscribeKeybindings(() => setValue(keybindingsVersion())), []);
+  return value;
+}
+
 
 /**
  * 集中键位注册表（R8 快捷键批）——宿主层单一真源。
@@ -109,87 +126,11 @@ export interface KeybindingRow {
   readonly conflictWith: string | null;
 }
 
-const STORAGE_KEY = 'kojo.keybindings.v1';
-
-/** 覆盖表（id → 键位串）。node/无 localStorage 环境退化为内存表（测试与 SSR 不炸） */
-let overrides: Record<string, string> = loadOverrides();
-
-function loadOverrides(): Record<string, string> {
-  try {
-    if (typeof localStorage === 'undefined') return {};
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) return {};
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof k !== 'string' || typeof v !== 'string') continue;
-      // 空串 = 作者显式要求「这个命令没有键位」，是合法持久化值。
-      // 旧写法一刀切 `parseKeybinding(v) !== null` 会把它当坏数据滤掉（parseKeybinding('') 返回 null），
-      // 于是解绑存进去、下次启动悄悄复活——作者以为解绑没生效。
-      if (v === '' || parseKeybinding(v) !== null) out[k] = v;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function persist(): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(overrides));
-    }
-  } catch {
-    // 存储不可写（隐私模式等）：覆盖仍在内存里活到本会话结束，改键不因此坏掉
-  }
-}
-
-/* ---------------------------- 订阅（版本号驱动重建） ---------------------------- */
-
-let version = 0;
-const listeners = new Set<() => void>();
-
-function bump(): void {
-  version++;
-  for (const l of listeners) l();
-}
-
-/** 订阅覆盖表变化（返回退订函数） */
-export function subscribeKeybindings(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-/** 当前版本号（React 侧经 useKeybindingsVersion 消费） */
-export function keybindingsVersion(): number {
-  return version;
-}
-
-/** React 钩子：覆盖表变化即重渲染（命令表据此重建，改键即刻生效） */
-export function useKeybindingsVersion(): number {
-  const [v, setV] = useState(version);
-  useEffect(() => subscribeKeybindings(() => setV(keybindingsVersion())), []);
-  return v;
-}
-
-/* ---------------------------- 查询与修改 ---------------------------- */
-
-/** 生效键位 = 覆盖 ?? 缺省；不在注册表 = undefined；已解绑也 = undefined（无键位可用） */
+/** 生效键位 = 覆盖 ?? 完整注册表缺省；已解绑 = undefined。 */
 export function effectiveKeybindingOf(id: string): string | undefined {
-  const o = overrides[id];
-  if (o === '') return undefined; // 显式解绑：覆盖表里存空串，对分发与展示都等于「没有键位」
-  if (o !== undefined) return o;
-  return defaultKeybindingOf(id);
-}
-
-/** 这条键位现在是原样、被改过，还是被作者关掉了（快捷键页的行徽标据此画） */
-export function bindingStateOf(id: string): BindingState {
-  const o = overrides[id];
-  if (o === undefined) return 'default';
-  return o === '' ? 'unbound' : 'overridden';
+  const override = readKeybindingOverride(id);
+  if (override === '') return undefined;
+  return override ?? DEFAULTS.get(id);
 }
 
 /**
@@ -210,28 +151,8 @@ export function isKeybindingRowModified(row: KeybindingRow): boolean {
   return row.state !== 'default';
 }
 
-/** 覆盖条数（含已解绑——解绑也是作者做过的改动，得计入「有几处不是缺省」） */
-export function overrideCount(): number {
-  return Object.keys(overrides).length;
-}
-
-/**
- * 全部回到缺省（含解绑），返回被清掉的条数。
- * 空表**不落盘也不广播**：一次无改动的点击让整张命令表重建一遍，只是白白抖一次界面，
- * 还会把「恢复过」这个信号抹平成「刚刚改过」。
- */
 export function resetAllKeybindings(): number {
-  const cleared = overrideCount();
-  if (cleared === 0) return 0;
-  overrides = {};
-  persist();
-  bump();
-  return cleared;
-}
-
-/** 该 id 是否有用户覆盖 */
-export function hasKeybindingOverride(id: string): boolean {
-  return overrides[id] !== undefined;
+  return clearKeybindingOverrides();
 }
 
 /**
@@ -242,25 +163,20 @@ export function hasKeybindingOverride(id: string): boolean {
 export function setKeybindingOverride(id: string, keys: string | null): boolean {
   const spec = keybindingSpecOf(id);
   if (!spec || !spec.rebindable) return false;
+  const current = readKeybindingOverride(id);
   if (keys === null) {
-    if (overrides[id] === undefined) return true; // 幂等：本来就没有覆盖
-    delete overrides[id];
-    persist();
-    bump();
+    if (current === undefined) return true;
+    writeKeybindingOverride(id, null);
     return true;
   }
   if (keys === '') {
-    if (overrides[id] === '') return true; // 幂等：已经是解绑态
-    overrides[id] = '';
-    persist();
-    bump();
+    if (current === '') return true;
+    writeKeybindingOverride(id, '');
     return true;
   }
   const parsed = parseKeybinding(keys);
   if (parsed === null || /\s/.test(parsed.key)) return false; // 主键带空白 = 不是一键（坏数据不进持久化）
-  overrides[id] = keys;
-  persist();
-  bump();
+  writeKeybindingOverride(id, keys);
   return true;
 }
 

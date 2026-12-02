@@ -491,17 +491,21 @@ export function cleanDocBlock(rawLines: readonly string[]): string | undefined {
   return text;
 }
 
-/** 解析 `$` 标签行的标签名（行首 `$` 之后到终止符；终止符 = 空白 / `;`，与 `@` 名同款宽容）。空 → undefined */
+/** 解析 `$` 标签行的标签名（剥 `$` 后先跳空白，再到空白 / `;` 止，与 `@` 名同款宽容）。空 → undefined */
 export function parseLabelDefinition(trimmed: string): string | undefined {
+  // 引擎词法（LogicalLineParser.cs:316-328 ShiftNext）：剥掉行首 `$` 后先跳空白再取标识符，
+  // 故 `$ GOOUT`（`$` 后带空格）与 `$GOOUT` 同形；容忍全角空白，与目标侧跳空白口径一致。
+  let i = 1;
+  while (i < trimmed.length && (trimmed[i] === ' ' || trimmed[i] === '\t' || trimmed[i] === '\u3000')) i++;
   let end = trimmed.length;
-  for (let i = 1; i < trimmed.length; i++) {
-    const c = trimmed[i]!;
+  for (let j = i; j < trimmed.length; j++) {
+    const c = trimmed[j]!;
     if (c === ' ' || c === '\t' || c === ';') {
-      end = i;
+      end = j;
       break;
     }
   }
-  const name = trimmed.slice(1, end).trim();
+  const name = trimmed.slice(i, end).trim();
   return name.length > 0 ? name : undefined;
 }
 

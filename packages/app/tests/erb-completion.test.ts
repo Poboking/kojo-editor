@@ -672,7 +672,9 @@ describe('装配收口 · erb-declared（`#DIM` 声明名，解析器事实通�
     const { monaco, registered } = stubMonaco();
     installErbCompletion(monaco, () => ({}));
     const items = provideOn(registered[0]!.provider, modelOfPath('#DIM LOCAL_CNT\nIF LOCAL', ''), 10, 2);
-    expect(labelText(items[0]!.label)).toBe('LOCAL_CNT');
+    // 内建表随上游填账扩过两次（331→376），首条归谁会随表序漂；判据钉的是
+    // 「声明名在候选里照出」，不钉它是否排第一。
+    expect(items.map((i) => labelText(i.label))).toContain('LOCAL_CNT');
   });
 
   it('缓冲区声明名扫描（纯函数）：修饰形 / 数组后缀 / `[SKIPSTART]` 区间 / 注释行 / 大小写去重', () => {

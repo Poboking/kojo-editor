@@ -1,0 +1,505 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement as h } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { Kernel } from '@kojo/kernel';
+import { isPathUnder, type GameProject, type RecentProject } from '@kojo/plugin-api';
+import { ensureProjectPlugins } from '../src/bootstrap';
+import { invoke } from '../src/bridge/invoke';
+import { initialEditorGroups, type EditorGroupsState } from '../src/ui/editor-groups';
+import { clearRecoveredContents, setRecoveredContents } from '../src/ui/recovery-store';
+import { emptySessionRecord } from '../src/ui/session-store';
+import { untitledPathFor } from '../src/ui/untitled-document';
+import {
+  useProjectSession,
+  type FolderSession,
+  type ProjectSession,
+  type ProjectSessionHost,
+  type RefLike,
+} from '../src/ui/use-project-session';
+
+vi.mock('../src/bootstrap', () => ({ ensureProjectPlugins: vi.fn(async () => undefined) }));
+// EDW-P0-AUTH：授权链靠宿主两条命令（confirm_write_domain / register_write_domain），
+// 单测拿假 invoke 就能把"确认才登记"钉死，不需要起壳。
+vi.mock('../src/bridge/invoke', () => ({
+  invoke: vi.fn(async () => null),
+  isTauri: () => true,
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const invokeMock = vi.mocked(invoke);
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const DIR = 'C:/notes';
+const ref = <T,>(value: T): RefLike<T> => ({ current: value });
+const noop = (): void => {};
+
+interface Harness {
+  readonly host: ProjectSessionHost;
+  readonly phases: string[];
+  readonly writable: (boolean | null)[];
+  readonly notices: { kind: string; message: string }[];
+  readonly errors: string[];
+  readonly opened: string[];
+  readonly pending: unknown[];
+  readonly groupStates: EditorGroupsState[];
+  readonly projectOpen: ReturnType<typeof vi.fn>;
+  readonly approveWritablePaths: ReturnType<typeof vi.fn>;
+  readonly folderRef: RefLike<FolderSession | null>;
+  /** 会话写根（`Kernel.setSessionWriteRoots` 的落地账） */
+  readonly writeRoots: string[];
+}
+
+function makeHarness(
+  opts: {
+    writable?: boolean;
+    dirty?: boolean;
+    currentRoot?: string;
+    gameRoots?: readonly string[];
+    extraRoots?: readonly string[];
+    appDataDir?: string;
+  } = {},
+): Harness {
+  const phases: string[] = [];
+  const writable: (boolean | null)[] = [];
+  const notices: { kind: string; message: string }[] = [];
+  const errors: string[] = [];
+  const opened: string[] = [];
+  const pending: unknown[] = [];
+  const groupStates: EditorGroupsState[] = [];
+  const writeRoots: string[] = [];
+  let groupState = initialEditorGroups();
+  const folderRef = ref<FolderSession | null>(null);
+  const projectOpen = vi.fn(async (): Promise<GameProject> => {
+    const error = new Error('No registered game adapter recognized the directory');
+    error.name = 'ProjectDetectionError';
+    throw error;
+  });
+  const approveWritablePaths = vi.fn(async () => {});
+  const io = {
+    isWritable: (p: string) => (opts.writable ?? false) || writeRoots.some((root) => isPathUnder(root, p)),
+    setWritableRoots: (roots: string[]) => {
+      writeRoots.length = 0;
+      writeRoots.push(...roots);
+    },
+    appDataDir: async () => opts.appDataDir ?? 'C:/appdata',
+    exists: async () => true,
+  };
+  const kernel = {
+    workspaces: { projectDirs: () => [], list: () => [] },
+    bus: { on: () => noop, emit: noop },
+    services: { get: () => ({ ensureIndex: async () => null }) },
+    storage: { global: () => ({ get: async () => null, set: async () => {} }) },
+    io,
+    // EDW-P0-AUTH：文件夹会话的写根入口（真内核 = io.setWritableRoots 的窄口）
+    setSessionWriteRoots: (roots: readonly string[]) => io.setWritableRoots([...roots]),
+    fileWatch: { start: noop, stop: noop },
+    project: {
+      current: () => null,
+      close: async () => {},
+      recent: async (): Promise<RecentProject[]> =>
+        (opts.gameRoots ?? []).map((rootDir) => ({ rootDir }) as RecentProject),
+      open: projectOpen,
+      approvedWritableFor: async () => null,
+      approveWritablePaths,
+    },
+  } as unknown as Kernel;
+  const host: ProjectSessionHost = {
+    kernel,
+    project: null,
+    workspaceSession: null,
+    folderSession: null,
+    folderSessionRef: folderRef,
+    setFolderSession: (next) => {
+      folderRef.current = next;
+    },
+    sessionRoot: opts.currentRoot ?? null,
+    dirtyRef: ref(new Set(opts.dirty ? [`${DIR}/a.md`] : [])),
+    extraRoots: opts.extraRoots ?? [],
+    notify: (notice) => notices.push({ kind: notice.kind, message: notice.message }),
+    cancelPrefetchRef: ref<(() => void) | null>(null),
+    requestOpenFileRef: ref<((path: string) => void) | null>((path) => opened.push(path)),
+    resetProjectUiState: noop,
+    sessionRecordRef: ref(emptySessionRecord()),
+    pendingRecoverRef: ref(false),
+    setPhase: (phase) => phases.push(phase),
+    setError: (message) => {
+      if (message !== null) errors.push(message);
+    },
+    raiseError: (message) => errors.push(message),
+    setProject: noop,
+    setWorkspaceSession: noop,
+    setIndex: noop,
+    setIndexing: noop,
+    setIndexError: noop,
+    setWritable: (value) => writable.push(value),
+    setRecent: noop,
+    setPendingApproval: noop,
+    setPendingProjectSwitch: (value) => pending.push(value),
+    setEditorGroups: (update) => {
+      groupState = typeof update === 'function' ? update(groupState) : update;
+      groupStates.push(groupState);
+    },
+    setPinnedPaths: noop,
+    setSplitSizes: noop,
+    setExtraRoots: noop,
+    setReveal: noop,
+    pendingApproval: null,
+  };
+  return { host, phases, writable, notices, errors, opened, pending, groupStates, projectOpen, approveWritablePaths, folderRef, writeRoots };
+}
+
+describe('普通文件夹会话（Lane A：适配器识别只是增强）', () => {
+  let root: Root | null = null;
+  let container: HTMLElement | null = null;
+
+  async function mount(hs: Harness): Promise<ProjectSession> {
+    let captured: ProjectSession | null = null;
+    function Probe(): null {
+      captured = useProjectSession(hs.host);
+      return null;
+    }
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(h(Probe));
+    });
+    if (captured === null) throw new Error('hook 没挂载上');
+    return captured;
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  afterEach(async () => {
+    clearRecoveredContents();
+    await act(async () => {
+      root?.unmount();
+    });
+    container?.remove();
+    root = null;
+    container = null;
+  });
+
+  it('直接建立会话：不调 kernel.project.open / 不装项目插件，可写态只问 io.isWritable', async () => {
+    const hs = makeHarness({ writable: false });
+    const session = await mount(hs);
+    await act(async () => {
+      expect(await session.openFolderSession({ dir: DIR, name: 'notes' })).toBe(true);
+    });
+    expect(hs.projectOpen).not.toHaveBeenCalled();
+    expect(hs.approveWritablePaths).not.toHaveBeenCalled();
+    expect(ensureProjectPlugins).not.toHaveBeenCalled();
+    expect(hs.folderRef.current).toEqual({ dir: DIR, name: 'notes' });
+    expect(hs.phases).toContain('project');
+    expect(hs.writable.at(-1)).toBe(false);
+  });
+
+  it('有根崩溃恢复：Untitled 虚拟路径不探盘、不误报缺失，仍装回标签组', async () => {
+    const hs = makeHarness();
+    const untitled = untitledPathFor(1);
+    const exists = vi.spyOn(hs.host.kernel!.io, 'exists').mockResolvedValue(false);
+    setRecoveredContents([{ path: untitled, text: 'PRINTFORM %CSTR("恢复")\n', encoding: 'utf-8', eol: 'crlf' }]);
+    hs.host.pendingRecoverRef.current = true;
+    const session = await mount(hs);
+    await act(async () => {
+      expect(await session.openFolderSession({ dir: DIR, name: 'notes' })).toBe(true);
+    });
+    expect(exists).not.toHaveBeenCalled();
+    expect(hs.notices).toEqual([]);
+    expect(hs.groupStates.at(-1)?.groups.flatMap((g) => g.tabs)).toContain(untitled);
+  });
+
+  it('已建立 folder 会话后检测失败：只提示普通文件夹打开，phase 保持 project，不报终止错误', async () => {
+    const hs = makeHarness();
+    const session = await mount(hs);
+    await act(async () => {
+      await session.openFolderSession({ dir: DIR, name: 'notes' });
+      await session.openProject(DIR, { keepView: true, detectionFailureIsOptional: true });
+    });
+    expect(hs.projectOpen).toHaveBeenCalledWith(DIR);
+    expect(hs.phases.at(-1)).toBe('project');
+    expect(hs.errors).toEqual([]);
+    expect(hs.notices).toContainEqual({ kind: 'info', message: '「notes」已作为普通文件夹打开。' });
+    expect(hs.folderRef.current).toEqual({ dir: DIR, name: 'notes' });
+  });
+
+  it('同根普通文件夹升级为游戏项目：preserveActive 保住脏标签的激活与模型生命周期', async () => {
+    const hs = makeHarness({ currentRoot: DIR });
+    hs.projectOpen.mockResolvedValue({
+      rootDir: DIR,
+      adapterId: 'eratw',
+      kojoPaths: [`${DIR}/ERB`],
+      writablePaths: [],
+      charaIndex: new Map(),
+    });
+    const session = await mount(hs);
+    await act(async () => {
+      expect(await session.openFolderSession({ dir: DIR, name: 'notes' }, { keepView: true })).toBe(true);
+    });
+    const path = `${DIR}/dirty.erb`;
+    hs.host.setEditorGroups({
+      groups: [{ id: 'eg-1', tabs: [path], active: path }],
+      activeGroupId: 'eg-1',
+      orientation: 'row',
+    });
+    await act(async () => {
+      await session.openProject(DIR, { keepView: true, preserveActive: true, detectionFailureIsOptional: true });
+    });
+    expect(hs.projectOpen).toHaveBeenCalledWith(DIR);
+    expect(hs.groupStates.at(-1)?.groups[0]?.active).toBe(path);
+    expect(hs.groupStates.at(-1)?.groups[0]?.tabs).toEqual([path]);
+  });
+
+  it('单文件拖放：父目录会话就绪后打开待开文件；有脏则挂起且不打开', async () => {
+    const hs = makeHarness({ dirty: true, currentRoot: 'C:/old' });
+    const session = await mount(hs);
+    let opened = false;
+    await act(async () => {
+      opened = await session.openFolderSession(
+        { dir: DIR, name: 'notes' },
+        { pendingOpenFile: `${DIR}/a.md`, folderOnly: true },
+      );
+    });
+    expect(opened).toBe(false);
+    expect(hs.pending).toEqual([
+      {
+        dir: DIR,
+        paths: new Set([`${DIR}/a.md`]),
+        openAsFolder: true,
+        folderOnly: true,
+        pendingOpenFile: `${DIR}/a.md`,
+      },
+    ]);
+    expect(hs.opened).toEqual([]);
+  });
+
+  it('普通文件夹脏确认不标 folderOnly：续跑仍可尝试游戏增强', async () => {
+    const hs = makeHarness({ dirty: true, currentRoot: 'C:/old' });
+    const session = await mount(hs);
+    await act(async () => {
+      expect(await session.openFolderSession({ dir: DIR, name: 'notes' })).toBe(false);
+    });
+    expect(hs.pending).toEqual([
+      { dir: DIR, paths: new Set([`${DIR}/a.md`]), openAsFolder: true },
+    ]);
+  });
+});
+
+/**
+ * EDW-P0-AUTH（2026-12-01）：只读文件夹的「允许编辑此文件夹」。
+ *
+ * 钉住四件事：
+ * 1. 授权链只走原生确认框（`confirm_write_domain`）→ 宿主登记（`register_write_domain`）→
+ *    会话写根；确认之前一次登记都不许发生（确认即授权，铁律 6）；
+ * 2. 三类越权落点（游戏根 / 编辑器数据目录 / 工作区附加根）**连对话框都不弹**；
+ * 3. 取消不改任何状态（照旧只读）；
+ * 4. 写根随会话走：关会话、换根都收回（否则上一枚文件夹的授权会踩进下一个现场）。
+ */
+describe('EDW-P0-AUTH 普通文件夹授权', () => {
+  let root: Root | null = null;
+  let container: HTMLElement | null = null;
+
+  /**
+   * 授权编排是**懒加载**的（`folder-session-auth.ts`，理由见其文件头 PS-10 一节）：
+   * 单靠 microtask 冲刷等不到动态 import 落地，这里给真定时器几拍（最多 ~300ms）。
+   */
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 30; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+
+  /**
+   * 挂载探针：`folderSession` 每次渲染都从**宿主 ref** 现取——harness 的 `setFolderSession`
+   * 只写 ref（真实 App 是 setState 触发重渲），这里就得靠手动 `refresh()` 把新一帧喂进来，
+   * 否则 `requestReauth` 的闭包里 `folderSession` 永远是挂载时那个 null。
+   */
+  async function mount(hs: Harness): Promise<{ session: () => ProjectSession; refresh: () => Promise<void> }> {
+    let captured: ProjectSession | null = null;
+    function Probe(): null {
+      captured = useProjectSession({ ...hs.host, folderSession: hs.folderRef.current });
+      return null;
+    }
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(h(Probe));
+    });
+    const refresh = async (): Promise<void> => {
+      await act(async () => {
+        root?.render(h(Probe));
+      });
+    };
+    return {
+      session: () => {
+        if (captured === null) throw new Error('hook 没挂载上');
+        return captured;
+      },
+      refresh,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invokeMock.mockImplementation(async () => null);
+  });
+
+  afterEach(async () => {
+    clearRecoveredContents();
+    await act(async () => {
+      root?.unmount();
+    });
+    container?.remove();
+    root = null;
+    container = null;
+  });
+
+  it('确认通过 ⇒ 登记 + 装写根 + 翻可写；确认之前不登记', async () => {
+    const hs = makeHarness({ writable: false });
+    const page = await mount(hs);
+    await act(async () => {
+      await page.session().openFolderSession({ dir: DIR, name: 'notes' });
+    });
+    expect(hs.writable.at(-1)).toBe(false);
+    await page.refresh();
+
+    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
+    await act(async () => {
+      page.session().requestReauth();
+      await settle();
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('confirm_write_domain', { root: DIR });
+    expect(invokeMock).toHaveBeenCalledWith('register_write_domain', { root: DIR });
+    expect(hs.writeRoots).toEqual([DIR]);
+    expect(hs.host.kernel!.io.isWritable(`${DIR}/a.md`)).toBe(true);
+    expect(hs.writable.at(-1)).toBe(true);
+    expect(hs.notices.some((n) => n.kind === 'info' && n.message.includes('已允许编辑器写入'))).toBe(true);
+  });
+
+  it('取消（确认框按否）⇒ 一个字节都不登记，照旧只读', async () => {
+    const hs = makeHarness({ writable: false });
+    const page = await mount(hs);
+    await act(async () => {
+      await page.session().openFolderSession({ dir: DIR, name: 'notes' });
+    });
+    await page.refresh();
+    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? false : null));
+    await act(async () => {
+      page.session().requestReauth();
+      await settle();
+    });
+    expect(invokeMock).toHaveBeenCalledWith('confirm_write_domain', { root: DIR });
+    expect(invokeMock).not.toHaveBeenCalledWith('register_write_domain', expect.anything());
+    expect(hs.writeRoots).toEqual([]);
+    expect(hs.writable.at(-1)).toBe(false);
+  });
+
+  it('游戏根越权：文件夹在游戏目录里 / 是游戏目录的上级 ⇒ 连确认框都不弹', async () => {
+    const gameRoot = 'C:/games/eratw';
+    for (const dir of [`${gameRoot}/notes`, 'C:/games']) {
+      const hs = makeHarness({ writable: false, gameRoots: [gameRoot] });
+      const page = await mount(hs);
+      await act(async () => {
+        await page.session().openFolderSession({ dir, name: 'notes' });
+      });
+      await page.refresh();
+      await act(async () => {
+        page.session().requestReauth();
+        await settle();
+      });
+      expect(invokeMock, `${dir} 不该弹确认框`).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
+      expect(hs.writeRoots).toEqual([]);
+      expect(hs.writable.at(-1)).toBe(false);
+      expect(hs.notices.some((n) => n.kind === 'info' && n.message.includes('游戏目录'))).toBe(true);
+      await act(async () => {
+        root?.unmount();
+      });
+      container?.remove();
+      root = null;
+      container = null;
+    }
+  });
+
+  it('编辑器数据目录越权：不弹确认框、不装写根', async () => {
+    const hs = makeHarness({ writable: false, appDataDir: 'C:/appdata' });
+    const page = await mount(hs);
+    await act(async () => {
+      await page.session().openFolderSession({ dir: 'C:/appdata/backup', name: 'backup' });
+    });
+    await page.refresh();
+    await act(async () => {
+      page.session().requestReauth();
+      await settle();
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
+    expect(hs.writeRoots).toEqual([]);
+    expect(hs.notices.some((n) => n.message.includes('编辑器自己的数据目录'))).toBe(true);
+  });
+
+  it('工作区附加根越权：不弹确认框、不装写根', async () => {
+    const hs = makeHarness({ writable: false, extraRoots: [DIR] });
+    const page = await mount(hs);
+    await act(async () => {
+      await page.session().openFolderSession({ dir: DIR, name: 'notes' });
+    });
+    await page.refresh();
+    await act(async () => {
+      page.session().requestReauth();
+      await settle();
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
+    expect(hs.writeRoots).toEqual([]);
+    expect(hs.notices.some((n) => n.message.includes('附加文件夹'))).toBe(true);
+  });
+
+  it('宿主登记失败 ⇒ 不装写根、不翻可写、错误原文可见', async () => {
+    const hs = makeHarness({ writable: false });
+    const page = await mount(hs);
+    await act(async () => {
+      await page.session().openFolderSession({ dir: DIR, name: 'notes' });
+    });
+    await page.refresh();
+    invokeMock.mockImplementation(async (cmd) => {
+      if (cmd === 'confirm_write_domain') return true;
+      throw new Error('这个文件夹还没确认过「允许编辑器写入」');
+    });
+    await act(async () => {
+      page.session().requestReauth();
+      await settle();
+    });
+    expect(hs.writeRoots).toEqual([]);
+    expect(hs.writable.at(-1)).toBe(false);
+    expect(hs.notices.some((n) => n.kind === 'error' && n.message.includes('还没确认过'))).toBe(true);
+  });
+
+  it('写根随会话收回：关会话 / 换根之后都不再可写', async () => {
+    const hs = makeHarness({ writable: false });
+    const page = await mount(hs);
+    await act(async () => {
+      await page.session().openFolderSession({ dir: DIR, name: 'notes' });
+    });
+    await page.refresh();
+    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
+    await act(async () => {
+      page.session().requestReauth();
+      await settle();
+    });
+    expect(hs.writeRoots).toEqual([DIR]);
+
+    await act(async () => {
+      await page.session().openFolderSession({ dir: 'C:/other', name: 'other' });
+    });
+    expect(hs.writeRoots).toEqual([]);
+    expect(hs.writable.at(-1)).toBe(false);
+
+    await act(async () => {
+      await page.session().closeProject();
+    });
+    expect(hs.writeRoots).toEqual([]);
+  });
+});

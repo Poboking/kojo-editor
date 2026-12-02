@@ -1742,11 +1742,259 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     与上一格记的 `a801a0f5` **逐字节相同** ⇒ MCP 那六提交一枚都没进开机图（设置面走懒边），
     //     故本系列对基线的净增＝3,400,370 − 3,360,610 = **+39,760 B**（上一格的 +34,603 是
     //     中途读数，之后又落了 source 搬家的字段与三段判据头注）。
+    //   - **erbdiag 收口系列（2026-11-29 本批：P2-7 真值订正 + P3 上游 45 函数填账）**：
+    //     本批唯一进图改动 = `erb-parser/builtins.ts` **净 +1,745 B**（45 行上游签名快照合并，
+    //     P1-6 锁档钉死的 45 名欠账填账——snake 4.981 函数面 349 名全数进内建表，真源 =
+    //     `tools/data/upstream-builtin-signatures.tsv`，锁档判据 (c) 改钉「差集为空 + 45 名齐 +
+    //     签名抽查」）。数据是真值不是赘肉；`BUILTIN_FUNCTION_NAMES` 的单一真源就在 eager 表，
+    //     无法等价出图。
+    //   - **收口读数（同批，rebase 到最新 dev `8fefaca5` 之后现取）**：
+    //     **197 文件 / 3,421 KB · 3,503,348 B**，距闸 3,430 KB 余量约 9 KB ⇒ **本批不抬闸**。
+    //     （批次分支上曾据 rebase 前读数 3,432 KB 抬到 3,433；合流后对面 ERB-first 工作台重构
+    //     把开机图净减约 11 KB，该抬闸已撤回。）文件顶仍顶格 197。口径同前：**预算闸不为合流
+    //     放宽**，也不给装得下的批次留白余量。
+    //   - **ERB-first 补账批（2026-11-29）**：普通文件夹会话 / Untitled / 工作流休眠等
+    //     首屏真消费进图，净 +10,713 B（3,503,348 → 3,514,061 B）。文件顶仍 197；
+    //     KB 闸 **3,430 → 3,433**（余量 1,331 B），不为批次留白。
+    //   - **ERBDIAG 三路池铺轨批（2026-11-29，组长批）**：现读数 **200 文件 / 3,441 KB ·
+    //     3,523,199 B**（+3 文件 / +9,138 B）。两枚闸按新增 eager 面逐文件归因后上抬
+    //     （文件 197 → **200**、KB 3,433 → **3,441**，机械余量 385 B）：
+    //       · +2,089 B `erb-parser/form-placeholders.ts`（FMT 车道影子桩，**新进图**）
+    //       · +2,111 B `erb-parser/dataflow.ts`（FLOW 车道影子桩，**新进图**）
+    //       · +2,000 B `erb-parser/type-check.ts`（TYPE 车道影子桩，**新进图**）
+    //       · +2,328 B `erb-parser/offload.ts`（三个 LANE-SLOT 接缝 + 失败账三枚 rule 名）
+    //       · +610 B `plugin-api/diagnostic-copy.ts`（三段 LANE 登记区，纯注释零运行时）
+    //       · +407 B 两枚宿主影子过滤点（`decorationsToMarkers` / `EditorPane` 问题面板映射）
+    //     `plugin-api/slots-types.ts` 的 `LineDecoration.shadow`（+653 B）是**类型面**、不进图，
+    //     故不计入上表（类型经 `import type` 擦除）。三枚桩现在恒返回 `[]` ⇒ 行为零变化；
+    //     车道填实现时的字节增量由组长逐批再归因，**不许车道自己改这一格**。
+    //   - **ERBDIAG 三路池 · U5 FLOW 未使用局部 `#DIM`（2026-11-29，flow 车道落 dev，组长抬闸）**：
+    //     现读数 **200 文件 / 3,454 KB · 3,537,072 B**（+13,873 B；文件数 200 不变，无新进图文件）。
+    //     KB 闸 3,441 → **3,454**（余量 0 B——再进图必须先出图）。逐文件归因：
+    //       · +13,634 B `erb-parser/dataflow.ts`（U5 本体：39 行恒 `[]` 桩 → 函数域归集 + 读侧扫描；
+    //         全部产出 `shadow: true`，宿主上屏 0 条 ⇒ 行为零变化）
+    //       · +239 B `plugin-api/diagnostic-copy.ts`（`ERB_UNUSED_LOCAL_DIM` 码 + 中文短名）
+    //     真语料误报读数**未实测**（本机语料不在盘）：翻闸（治理 U1/U2 落地后）前须补真语料对拍。
+    //   - **ERBDIAG 三路池 · U3 FMT 占位符对账（2026-11-29，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **200 文件 / 3,467 KB · 3,549,940 B**（+12,868 B；文件数 200 不变，无新进图文件）。
+    //     KB 闸 3,454 → **3,467**（余量 0 B——再进图必须先出图）。逐文件归因（git blob 字节）：
+    //       · +11,851 B `erb-parser/form-placeholders.ts`（2,089 → 13,940：U3 本体，PRINTFORM 族
+    //         单行解析 + 序号对账；四码全部 `shadow: true`，宿主上屏 0 条 ⇒ 行为零变化）
+    //       · +1,017 B `plugin-api/diagnostic-copy.ts`（四枚 `ERB_FORM_PLACEHOLDER_*` + 中文短名；
+    //         本文件自 86c46c22 累计 +1,256，其中 239 B 已计入上一格 flow 车道）
+    //     真语料误报读数**未实测**（本机语料不在盘）：BOARD 判据要求误报压到个位数才许翻闸。
+    //   - **ERBDIAG 三路池 · U1 GOV 单条抑制（2026-11-29，gov 车道落 dev，组长抬闸）**：
+    //     现读数 **200 文件 / 3,482 KB · 3,565,663 B**（+15,723 B；文件数 200 不变，无新进图文件）。
+    //     KB 闸 3,467 → **3,482**（余量 0 B——再进图必须先出图）。逐文件归因（git blob 字节）：
+    //       · +13,896 B `erb-parser/offload.ts`（`/* --- GOV-PURGE --- */` 过滤段 + 抑制指令解析 /
+    //         合并 / 动作计划；**刻意折进既有 eager 模块**，不为本车道新开 eager 文件——
+    //         文件闸 200 已顶格，新开一枚就得先出图）
+    //       · +1,236 B `erb-parser/plugin.ts`（`erb-suppress` codeAction 注册一条，order 31）
+    //       · +591 B `plugin-api/diagnostic-copy.ts`（`ERB_INVALID_SUPPRESS_DIRECTIVE` + 中文短名；
+    //         GOV 段刻意落在数组顶端 / labels 末尾，与三段 LANE 标记不相邻）
+    //     `app/ui/problem-menu.ts`（+1,193 B，「忽略此条」菜单项）**不在开机图内**（面板懒 chunk），
+    //     故不占闸；上表三项之和 15,723 B 与总增量逐字相等。
+    //     抑制是**源头过滤**（不发波浪线、不进面板、MCP 读到的也不含），不是宿主画时跳过。
+    //   - **ERBDIAG 三路池 · U4 FMT 跳转标签目标（2026-11-29，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,492 KB · 3,575,347 B**（+9,684 B / **+1 文件**）。逐文件归因：
+    //       · +8,148 B `erb-parser/label-targets.ts`（U4 本体，**新进图**：`GOTO`/`JUMP`/`TRYJUMP`
+    //         的 `$标签` 目标存在性；全部 `shadow: true`，宿主上屏 0 条）
+    //       · +1,266 B `erb-parser/offload.ts`（fmt SLOT 第二条腿 + `options.labelNames` 覆盖位 +
+    //         失败规则名 `label-targets`）
+    //       · +272 B `plugin-api/diagnostic-copy.ts`（`ERB_LABEL_TARGET_MISSING` + 中文短名）
+    //     **文件闸 200 → 201**（本批是本轮唯一一枚确有必要的进图文件：跳转目标检查是独立判据腿，
+    //     与占位符对账不共语言；折进 `offload.ts` 会把两条腿的解析搅在一起，得不偿失）。
+    //     KB 闸 3,482 → **3,492**（余量 0 B——再进图必须先出图）。
+    //   - **ERBDIAG 三路池 · U6 FLOW 未赋值先读（2026-11-29，flow 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,503 KB · 3,586,831 B**（+11,484 B；文件数 201 不变，无新进图文件）。
+    //     KB 闸 3,492 → **3,503**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +10,801 B `erb-parser/dataflow.ts`（U6 收集器 + 与 U5 共用的声明判据 `inspectDecl`
+    //         + U6 口径与 fail-open 清单头注；全部 `shadow: true`）
+    //       · +410 B `erb-parser/offload.ts`（flow SLOT 第二条腿 + 失败规则名 `dataflow-assign`）
+    //       · +273 B `plugin-api/diagnostic-copy.ts`（`ERB_READ_BEFORE_ASSIGN` + 中文短名）
+    //   - **ERBDIAG 三路池 · U2 GOV 规则开关 + baseline（2026-11-29，gov 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,524 KB · 3,608,967 B**（+22,136 B；文件数 201 不变，无新进图文件）。
+    //     KB 闸 3,503 → **3,524**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +15,624 B `erb-parser/offload.ts`（治理段：规则/码策略 + 基线棘轮 + 治理态选项与
+    //         结果账 `disabledByPolicy` / `baselineMatched`；空策略缺省 ⇒ 与改动前逐字同形）
+    //       · +6,230 B `erb-parser/plugin.ts`（治理态读写、`governanceSnapshot()` 服务暴露、
+    //         被关规则可见性那条 info 诊断）
+    //       · +282 B `plugin-api/diagnostic-copy.ts`（`ERB_GOVERNANCE_SWITCH_ACTIVE` + 中文短名）
+    //     `plugin-api/erb-types.ts`（+1,421 B，服务契约扩两个只读方法）是**类型面**、不进图，不计。
+    //   - **ERBDIAG 三路池 · U7 FLOW 不可达代码（2026-11-29，flow 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,531 KB · 3,615,278 B**（+6,311 B；文件数 201 不变）。
+    //     KB 闸 3,524 → **3,531**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +5,652 B `erb-parser/dataflow.ts`（U7 第三收集器：`RETURN` 后同层语句；
+    //         `TRYGOTO` 一族不建边、`GOTO`/`JUMP` 与分支块内 RETURN 整个放行）
+    //       · +414 B `erb-parser/offload.ts`（flow SLOT 第三条腿 + 失败规则名 `dataflow-unreachable`）
+    //       · +245 B `plugin-api/diagnostic-copy.ts`（`ERB_UNREACHABLE_CODE` + 中文短名）
+    //   - **ERBDIAG 三路池 · U8 TYPE 赋值类型不符（2026-11-29，type 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,545 KB · 3,629,862 B**（+14,584 B；文件数 201 不变）。
+    //     KB 闸 3,531 → **3,545**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +14,076 B `erb-parser/type-check.ts`（1,999 → 16,076：U8 本体，`#DIM` 族声明真源 +
+    //         右值可证常量对账 + 14 条 fail-open 头注；两码全部 `shadow: true`，宿主上屏 0 条）
+    //       · +508 B `plugin-api/diagnostic-copy.ts`（`ERB_ASSIGN_STR_FROM_NUMBER` /
+    //         `ERB_ASSIGN_NUM_FROM_STRING` + 中文短名）
+    //   - **ERBDIAG 三路池 · U11 TYPE 实参档解锁（2026-11-29，gov 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,548 KB · 3,633,477 B**（+3,615 B；文件数 201 不变）。
+    //     KB 闸 3,545 → **3,548**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +1,349 B `erb-parser/offload.ts`（arity 腿投影闸：显式选项 > 治理放行 > 编译期缺省）
+    //       · +1,333 B `erb-parser/plugin.ts`（`missingRequiredEnabled` 持有态 / 落盘 / 服务方法）
+    //       · +933 B `erb-parser/arity.ts`（影子档标识 `arity/missing-required` + 收窄判断的头注台账）
+    //     `plugin-api/erb-types.ts`（+542 B，服务契约再扩一个 additive 可选方法）是类型面、不进图。
+    //     本档**默认仍为关**：收窄所需的「基础名作用域」事实不在本层契约里，没有真语料读数就不翻默认值。
+    //   - **ERBDIAG 三路池 · U9 TYPE 二元运算两侧（2026-11-29，type 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,558 KB · 3,643,286 B**（+9,809 B；文件数 201 不变）。
+    //     KB 闸 3,548 → **3,558**（余量 0 B）。逐文件归因（git blob 字节）：
+    //       · +9,330 B `erb-parser/type-check.ts`（U9 收集器 + 与 U8 共用的 `buildDeclMap` /
+    //         `provenOperandType`；两码 `ERB_ARITHMETIC_WITH_STRING` / `ERB_COMPARE_CROSS_TYPE`
+    //         全部 `shadow: true`；`+` 同类可加可拼、跨类放行）
+    //       · +479 B `plugin-api/diagnostic-copy.ts`（两枚新码 + 中文短名）
+    //   - **ERBDIAG 三路池 · U14 REFAC 调用层级不可证边（2026-11-29，refac 车道落 dev，组长抬闸）**：
+    //     现读数 **201 文件 / 3,562 KB · 3,647,221 B**（+3,935 B；文件数 201 不变）。
+    //     KB 闸 3,558 → **3,562**（余量 0 B）。逐文件归因（git blob 字节，三项之和与总增量逐字相等）：
+    //       · +3,275 B `erb-parser/symbols.ts`（入边 / 出边两枚 `unprovable` 收集器 + fail-open 头注）
+    //       · +616 B `erb-parser/plugin.ts`（`provideErbCallHierarchy` 带 `unprovable`，非空才带）
+    //       · +44 B `erb-parser/index.ts`（barrel 再导出两枚收集器）
+    //     不进图的两项：`app/ui/CallHierarchyOverlay.tsx`（+1,452 B，浮层懒链）、
+    //     `plugin-api/slots-types.ts`（+590 B，`unprovable?: readonly string[]` 类型面）。
+    //     只读视图：零写盘、零诊断产出，本单不进 `diagnostic-copy.ts` 码表。
+    //   - **ERBDIAG 三路池 · U12 REFAC 提取到新函数（2026-11-29，refac 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,579 KB · 3,665,300 B**（+18,079 B，**文件数 201 → 202**）。
+    //     文件闸 201 → **202**、KB 闸 3,562 → **3,579**（余量各 0）。逐文件归因（git blob，
+    //     进图两项之和与总增量逐字相等）：
+    //       · **+16,477 B `erb-parser/src/extract-function.ts`（新文件，进图）**——纯计划器，
+    //         零 IO / 零 Monaco / 零诊断；codeAction 契约是同步提供 edits、无异步计划通道，
+    //         只能被 `plugin.ts` 静态 import，走不了懒面（这是本单唯一新进图文件）
+    //       · +1,602 B `erb-parser/plugin.ts`（order 32 `erb-extract-function` 注册段）
+    //     不进图的三项（+1,372 B，与差额逐字相等）：`app/ui/editor-global-providers.ts`
+    //     +863 B（选区放行 / 缓存键）、`app/monaco/kojo-code-action.ts` +149 B（选区透传）、
+    //     `plugin-api/slots-types.ts` +360 B（`selection?` 类型面）。
+    //   - **ERBDIAG 三路池 · U10 TYPE 实参↔形参对位（2026-11-29，type 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,583 KB · 3,668,976 B**（+3,676 B；文件数 202 不变）。
+    //     KB 闸 3,579 → **3,583**（余量 0）。归因：`erb-parser/src/type-check.ts` **+3,676 B**，
+    //     `plugin-api/diagnostic-copy.ts` **0 B**（本单零新码）。
+    //     **这一格是负结果落地**：形参类型事实在契约层不可得（`ErbParam` 只有 name/hasDefault、
+    //     默认值表达式被 scanner 丢弃、本腿输入不带索引），故收集器恒空、不产码，只留 seam 与
+    //     头注里那三格缺失事实——字节几乎全是文档。**开机图余量已耗尽的第二笔，记账用。**
+    //   - **ERBDIAG 三路池 · U13 REFAC 语义快修补齐（2026-11-29，refac 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,595 KB · 3,681,359 B**（+12,383 B；**文件数守住 202 零新进图**）。
+    //     KB 闸 3,583 → **3,595**（余量 0）。逐文件归因（git blob，两项之和 = 总增量，逐字相等）：
+    //       · +10,934 B `erb-parser/src/structure-fix.ts`（追加语义快修节 + 八枚码处置表头注）
+    //       · +1,449 B `erb-parser/plugin.ts`（order 33 `erb-semantic-fix` 注册段）
+    //     不进图（测试）：`semantic-fix.test.ts` 9,498 / `plugin.test.ts` +3,098 /
+    //     `quickfix-surface-matrix.test.ts` +6,642。
+    //     处置口径记账：8 枚码位里 **2 枚给快修**（EXTRA / UNUSED_LOCAL_DIM，各带改完复检归零
+    //     闭环）、**6 枚明确拒修**（补位=发明值、重排序号=改映射、补标签=改控制流、补初值=猜量纲、
+    //     删不可达段=替作者裁意图），拒修理由进头注，没有为凑数造快修。
+    //   - **ERBDIAG 真语料误报普查后的 TYPE 收窄（2026-11-30，type 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,596 KB · 3,682,189 B**（+830 B；文件数 202 不变）。
+    //     KB 闸 3,595 → **3,596**（余量 0）。归因：`erb-parser/src/type-check.ts` **+830 B**；
+    //     `plugin-api/diagnostic-copy.ts` 0 B（零新码）。
+    //     改动性质：**误报收窄**——真语料里 `"a/" * 3` 是引擎合法的文字列重复（`OperatorMethod.cs`
+    //     的 `MultStrInt`），原判据把它当算术错报；`*` 一侧文字列一侧数值改放行（两侧顺序都收），
+    //     `*` 两侧同类文字列仍报。普查读数 2/2 → **0/0**。
+    //   - **ERBDIAG 真语料普查后的 FMT 标签名尺修复（2026-11-30，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,598 KB · 3,684,385 B**（+2,196 B；文件数 202 不变）。
+    //     KB 闸 3,596 → **3,598**（余量 0）。逐文件归因（git blob，两项之和 = 总增量）：
+    //       · +1,647 B `erb-parser/src/label-targets.ts`（目标槽改用标签尺 + 动态边界切名守卫）
+    //       · +549 B `erb-parser/src/completion.ts`（导出标签字符尺 `LABEL_NAME_CHAR_RE` 作单源；
+    //         `MODEL_TOKEN_CLASS` 记号尺**一字未动**，故着色/改名/引用读数零漂移）
+    //     改动性质：**误报收窄**——语料标签大量用全角下划线 `＿`(U+FF3F)，目标侧此前借了不含它的
+    //     记号尺、在 `＿` 处截断成前缀 ⇒ 假红。普查读数 26/11 文件 → **7/6**，改后 7 条**全是跨文件
+    //     引用**（同文件内零误报）；跨文件可见性未证，按未决保留。
+    //   - **ERBDIAG 真语料普查后的 FLOW 三修（2026-11-30，flow 车道落 dev，组长记账）**：
+    //     现读数 **202 文件 / 3,592 KB · 3,677,750 B**（**−6,635 B，本池唯一一次负增长**；
+    //     闸不动，仍是 ≤202 / ≤3,598 KB，余量回宽到 6 KB）。
+    //     归因：`erb-parser/src/dataflow.ts` **−6,035 B**（U6 未赋值先读**整体退役**、U7 收集器
+    //     重写为分支栈模型、U5 读侧守卫收窄）；`plugin-api/diagnostic-copy.ts` **−约 200 B**
+    //     （退役码从 `NATIVE_SEMANTIC_CODES` 与 `DIAGNOSTIC_LABELS` 同时摘除）。
+    //     真语料读数：`UNREACHABLE_CODE` 53,824/1,969 文件 → **568/85**（SIF 单行条件与 IF 兄弟
+    //     分支毒化两条机制修掉，残余经 3,845 函数复核无机制性残留）；
+    //     `UNUSED_LOCAL_DIM` 880/390 → **773/340**（`名:下标` 读位计已读）；
+    //     `READ_BEFORE_ASSIGN` 459/141 → **0/0**，判据前提被证不成立（引擎装载期给未写初值的
+    //     形参槽合成 0 / 空串，读到默认值是合法惯用法），**退役、永久零产出、永不翻闸**。
+    //   - **U17 标签跳转槽对齐 + 全量跑三红销账（2026-11-30）**：现读数 **202 文件 / 3,594 KB ·
+    //     3,679,858 B**（**闸不动**，≤202 / ≤3,598 KB，余量 4 KB）。归因：`erb-parser/symbols.ts`
+    //     **+1,814 B**（跳转槽切分改跟 `LABEL_NAME_CHAR_RE`，全角 `＿` 标签的可解析引用 **0 → 18 处**）、
+    //     `plugin-api/diagnostic-copy.ts` −约 40 B（`ERB_UNREACHABLE_CODE` 短名 15 字 → 11 字，
+    //     过 12 字闸）、`app/ui/icons.tsx` +294 B（补注册 `eye-off`，表体 45 → 46 枚）。
+    //     三处都是**全量池才暴露**的红：两条定向测试没覆盖到（`diagnostic-copy` 短名闸 /
+    //     `icons-registry-closure` 图标册），一处是跨批文档漂移（MCP README 缺口账）。
+    //   - **ERBDIAG 三个遗留单（2026-11-30，type + gov 两格落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,601 KB · 3,687,699 B**（+7,841 B；文件数 202 不变）。
+    //     KB 闸 3,598 → **3,601**（余量 0）。逐文件归因（git blob，五项之和 = 总增量，逐字相等）：
+    //       · +4,221 B `erb-parser/src/type-check.ts`（U10 二次复核**负结果**：形参类型真源分层
+    //         记账——`ARG`/`ARGS` 前缀本身已编码类型、裸私有名类型在函数体局部 `#DIM` 但契约无
+    //         作用域字段；字节几乎全是带引擎出处的头注，**不扩契约、不加字段**）
+    //       · +1,862 B `app/ui/problem-store.ts`（治理宿主座 seam：类型 + 注册/读取）
+    //       · +940 B `erb-parser/src/plugin.ts`（五类改态后广播 `editor.decorationsInvalidated`）
+    //       · +731 B `app/ui/App.tsx`（既有 effect 内动态 import 接线，静态边未增）
+    //       · +87 B `erb-parser/src/index.ts`（barrel 补导出抑制解析器 + 两类型）
+    //     不进图：`ProblemPanel.tsx` +3,223 / `problem-filter.ts` +3,658（均在懒 chunk）。
+    //   - **ERBDIAG 跨文件标签可见性（2026-11-30，fmt 车道落 dev，组长抬闸）**：
+    //     现读数 **202 文件 / 3,602 KB · 3,688,887 B**（+1,188 B；文件数 202 不变）。
+    //     KB 闸 3,601 → **3,602**（余量 0）。逐文件归因（git blob，两项之和 = 总增量，逐字相等）：
+    //       · +840 B `erb-parser/src/label-targets.ts`（标签腿命名空间收窄到 `GOTO/TRYGOTO/TRYCGOTO`）
+    //       · +348 B `erb-parser/src/scanner.ts`（`parseLabelDefinition` 容忍 `$` 后空白）
+    //     ⚠ 这两枚**在开机图里**（车道回执曾误记为懒 chunk——按文件数不变推断，未逐文件量字节；
+    //     判据：进图与否只看逐文件 blob 增量，不看文件数）。
+    //     改动性质：**判据纠偏**——标签表按引擎口径是**函数局部**（`ProcessRuntime.kt:4649` 按当前
+    //     被调函数定义实例查 `CallLabel`），原任务假设的「项目级并集」会把真跨函数/跨文件错跳压掉，
+    //     故未实现并集；真正缺的是两条：① 定义侧漏收 `$ 名`（`$` 后有空格）写法，② `JUMP` 系属
+    //     `@函数` 命名空间却被塞进标签腿判。普查读数 7/6 → **0/0**。
+    //     **余量归零**：下次动 `scanner.ts` / `label-targets.ts` / `type-check.ts` / `dataflow.ts`
+    //     任一进图文件前，必须先出一笔负增长或抬闸需组长批。
+    //   - **EDW P1 第一批（2026-12-01，CLI 转发 / git 只读 / 自动保存切窗口档 / 设置导入导出）**：
+    //     现读数 **202 文件 / 3,602 KB · 3,688,939 B**（−11 B；文件数 202 不变）。
+    //     闸不动（≤202 / ≤3,602 KB）。归因：只有 `app/ui/App.tsx` **−11 B**（新增两个 effect 与
+    //     注释瘦身相互抵消）；`EditorPane.tsx` +786 / `SettingsPanel.tsx` +2,385 /
+    //     `autosave-pref.ts` +1,128 / `settings-search.ts` +880 **均不在开机图**（逐文件 blob 增量
+    //     为 0 才算不进图，文件数不变不能反推——上一条的教训）。新逻辑全部走动态边：
+    //     `ui/cli-open.ts` / `ui/settings-transfer.ts` / `ui/settings-transfer-row.tsx`（lazy）/
+    //     `ui/restore-session-pref.ts` 四枚一枚都不进图。
+    //   - **EDW-WS-MODEL 抬闸（2026-12-01，项目 owner HOMEJIA-MAYBE 亲批）**：
+    //     KB 闸 3,602 → **3,620**（机械余量 18,452 B ＝ 3,707,391 − 3,688,939）。
+    //     **批件口径**：① 批准人＝项目 owner（强于「组长批」），批准理由＝EDW-WS-MODEL 剩余四格
+    //     （普通文件夹进最近 / 附加根逐根授权 / Workspace Trust 前置闸 / 文件树展开位置恢复）
+    //     全都要落进已有开机图文件，余额 0 时无法开工；② **文件数闸 202 一字不动**——新逻辑只许
+    //     写进已在图里的模块（`recent-workspace-projects.ts` / `session-store.ts` / `WelcomeView`
+    //     / `FileTree` / `App`），或挂动态边；新增一枚静态入图模块即红；③ 抬闸不当余额花：
+    //     本批只许花在与四格直接相关的字节上，且收尾时把逐文件增量写回本条（照上两条的归因格式）。
+    //   - **EDW-WS-MODEL 前两格（2026-12-01，最近文件夹 + 文件树展开位置恢复）**：
+    //     现读数 **202 文件 / 3,613 KB · 3,699,999 B**（+11,060 B；闸 ≤202 / ≤3,620 KB，
+    //     余量 **7,392 B**）。逐文件归因（git blob，三项之和 = 总增量，逐字相等）：
+    //       · +4,370 B `app/ui/recent-workspace-projects.ts`（最近文件夹分表：清洗 / upsert /
+    //         摘除 / 逐条等值 / KV 读写的纯逻辑）
+    //       · +4,636 B `app/ui/WelcomeView.tsx`（「最近打开的文件夹」小区：列表 + 失效灰标 +
+    //         探测 effect，行内不参与授权）
+    //       · +2,054 B `app/ui/App.tsx`（读回 / 落盘 / 开文件夹成功即记 / 移除 / 两枚 prop）
+    //     不进图：`app/ui/FileTree.tsx` **+4,284 B**（树是项目态才加载的懒 chunk——判据同前：
+    //     逐文件 blob 增量与总增量之差恰等于它，故未计入图内字节）。
+    //     余项两格（附加根逐根授权 / Workspace Trust 前置闸）要在内核写域与项目加载路径上动，
+    //     预算也从这 7,392 B 里出；不够就再走一次抬闸申请，不许挤占判据。
+    //   - **EDW-WS-MODEL 第三格（2026-12-01，附加根逐根授权）**：
+    //     现读数 **202 文件 / 3,615 KB · 3,701,773 B**（+1,774 B）。归因：`app/ui/App.tsx`
+    //     +1,774 B（两条 handler + 两枚 prop + `locationForbidRoots` 引一行）；
+    //     `FileTree.tsx` / `ProjectView.tsx` 的改动全在懒 chunk 里（逐文件增量不计入），
+    //     `src-tauri/src/lib.rs` 属 Rust 宿主不在 JS 图。
+    //   - **EDW-WS-MODEL 第四 / 五格 + 抬闸（2026-12-01，组长接管后经 owner 授权）**：
+    //     现读数 **203 文件 / 3,628 KB · 3,714,721 B**（+12,948 B；闸 **≤203** / **≤3,640 KB**）。
+    //     **抬闸批件**：① 批准链＝owner 2026-12-01 当面授权「折中默认信任，到 3,640 KB」，
+    //     组长（本 agent）执行；② KB 3,620 → **3,640**（机械上限 3,727,360 B，余 **12,639 B**）；
+    //     ③ **文件数 202 → 203**——本批新增**恰一枚**静态入图模块 `app/ui/workspace-trust.ts`
+    //     （信任判据 + 持久层 + 自动保存闸，7,259 B），这是「新增一枚静态入图模块即红」那条的
+    //     显式豁免对象，除此之外不许有第二枚；④ 逐文件归因（git blob，三项之和 = 总增量，
+    //     逐字相等）：+7,259 B 新模块 `workspace-trust.ts` / +3,838 B `use-project-session.ts`
+    //     （信任判据接线、受限不载项目插件、关会话复位）/ +1,851 B `App.tsx`（trustSource
+    //     在五条打开入口的接线 + 横幅两枚 prop + 多文件拖入）。
+    //     不进图：`drag-drop.ts` +209 B、`ProjectView.tsx` +1,313 B、`EditorPane.tsx` +383 B
+    //     （三者都是懒 chunk；差值与总增量恰等于上式三项之和 ⇒ 判据自洽）。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤197 文件 / ≤3,430 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤203 文件 / ≤3,640 KB）`,
     );
-    expect(totalKb).toBeLessThanOrEqual(3_430);
-    expect(files.length).toBeLessThanOrEqual(197);
+    expect(totalKb).toBeLessThanOrEqual(3_640);
+    expect(files.length).toBeLessThanOrEqual(203);
   });
 
   /**

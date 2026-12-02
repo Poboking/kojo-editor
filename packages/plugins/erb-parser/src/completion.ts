@@ -63,6 +63,7 @@ import {
   ERB_PREPROC_CANDIDATES,
   ERB_SKIP_MARKERS,
   MODEL_TOKEN_CLASS,
+  erbInstructionSpecOf,
   erbContinuationRoleOf,
   erbPreprocRoleOf,
   isAllErbBlank,
@@ -230,8 +231,17 @@ export interface ErbLabelSlot {
   readonly prefix: string;
 }
 
+/**
+ * 标签名字符尺：非空白、非 `;`（与定义扫描 `parseLabelDefinition` 正向口径对齐）。
+ *
+ * 与 {@link NAME_CHAR_RE}（`MODEL_TOKEN_CLASS` 记号尺，服务着色 / 改名 / 引用）是**两把尺**：
+ * 标签定义名可以合法含全角 `＿` / `「」` / `！` 等标点（引擎按空白 / `;` 切名），记号尺刻意
+ * 不收这些字符；标签槽与跳转存在性腿必须跟定义侧同尺，不能借记号尺。字面量只住这一处。
+ */
+export const LABEL_NAME_CHAR_RE = /[^\s;]/u;
+
 /** 标签名字符：非空白、非 `;`（与定义扫描 `^\s*\$名字` 的正向口径对齐） */
-const isLabelChar = (ch: string): boolean => !/[\s;]/.test(ch);
+const isLabelChar = (ch: string): boolean => LABEL_NAME_CHAR_RE.test(ch);
 
 /**
  * 跳转上下文：光标**前文**以 `<分隔>(跳转关键字)` + 空白 + 可选 `$` + 名字残片 收尾。
@@ -2390,8 +2400,10 @@ function firstNonBlank(line: string): number {
 }
 
 /**
- * 原生标记分类（v1.9 P2「悬停」面）：只回答"这是什么"，不给逐词文档，也不抢前五路的事实。
- * 判据全部来自单源：预处理 / 行连接角色 = 契约 `erb.ts`；声明族与语句词表 = `./instructions.ts`。
+ * 原生标记分类（v1.9 P2「悬停」面）：只回答"这是什么"，不抢前五路的事实。
+ * 判据全部来自单源：预处理 / 行连接角色 = 契约 `erb.ts`；声明族与语句词表 = `./instructions.ts`；
+ * 行首语句命中 ISA 时**追加引擎原话**（argForm / semantics / errors + 源码行锚）——
+ * 来自 4.981/1.824 有锚的规约，查不到就只答分类，不自行推断实参个数。
  */
 export function resolveErbMarkHover(
   lineText: string,
@@ -2466,12 +2478,20 @@ export function resolveErbMarkHover(
     };
   }
   if (!DIRECTIVE_SET.has(upper)) return undefined;
+  const lines = ['原生 ERB 语句（整行直通，不拆糖形）。'];
+  const spec = erbInstructionSpecOf(upper);
+  if (spec !== undefined) {
+    if (spec.argForm !== '') lines.push(`引擎实参形态：\`${spec.argForm}\``);
+    if (spec.semantics !== '') lines.push(spec.semantics);
+    if (spec.errors !== '') lines.push(`引擎报错：${spec.errors}`);
+    if (spec.source !== '') lines.push(`源码锚：\`${spec.source}\``);
+  }
   return {
     name: upper,
     kind: 'ERB 语句',
     startColumn: token.startColumn,
     endColumn: token.endColumn,
-    lines: ['原生 ERB 语句（整行直通，不拆糖形）。'],
+    lines,
   };
 }
 

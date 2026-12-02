@@ -33,7 +33,23 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "fileAssociations": [
+      {
+        "ext": ["erb"],
+        "name": "ERB",
+        "description": "ERB 脚本",
+        "role": "Editor",
+        "mimeType": "text/plain"
+      },
+      {
+        "ext": ["kojo", "kojo1"],
+        "name": "Kojo",
+        "description": "Kojo 口上",
+        "role": "Editor",
+        "mimeType": "text/plain"
+      }
+    ]
   },
   "plugins": {
     "updater": {

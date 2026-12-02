@@ -10,6 +10,7 @@ import type { EditorCommandContext, EditorCommandContribution } from '@kojo/plug
 import { ERB_DIALECT_EXTENSIONS, KOJO_V1_SOURCE_EXTENSIONS } from '@kojo/plugin-api';
 // 2.0 追加项：清单与开关判据只住在 `ui/kojo2-open.ts`（本文件不读开关、不抄字面量）
 import { kojo2SourceExtensions } from './kojo2-open';
+import { defaultKeybindingOf } from './keybinding-specs';
 
 /** 归一化后的按键描述 */
 export interface KeyChord {
@@ -73,7 +74,7 @@ export function chordKey(c: KeyChord): string {
  * 而带键位的命令数随插件贡献增长——输入路径上不该有这条线性税。
  *
  * 语义与逐条比对**逐字等价**：
- * - 多和弦（`ctrl+k ctrl+x`，带空格）不进表，仍由壳层上方那条特例分支处理；
+ * - 多和弦（`ctrl+k ctrl+x`，带空格）不进表，改由 `buildKeySequenceTree` 的序列路径处理；
  * - 同一和弦有多条命令时只留**注册表顺序第一条**——原实现命中即 `return`，
  *   无论它 `commandEnabled` 是真是假都不会再看下一条（见 `ShellLayout` 的 keydown 注释）。
  */
@@ -205,7 +206,13 @@ export function byCodePoint(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** 命令面板的过滤（大小写不敏感子串；空串返回全部，按 category+title 稳定排序） */
+/** 产品明确要求的新建动作在同分类内的次序；其余仍走 category + title 稳定序。 */
+const COMMAND_PRODUCT_PRIORITY: Readonly<Record<string, number>> = {
+  'workbench.newFile': 0,
+  'kojo.newKojoFile': 1,
+};
+
+/** 命令面板的过滤（大小写不敏感子串；分类稳定序内应用产品优先级，再按 title 码点） */
 export function filterCommands(commands: readonly CommandEntry[], query: string): CommandEntry[] {
   const q = query.trim().toLowerCase();
   const matched = q
@@ -215,6 +222,9 @@ export function filterCommands(commands: readonly CommandEntry[], query: string)
     const ca = a.category ?? '';
     const cb = b.category ?? '';
     if (ca !== cb) return byCodePoint(ca, cb);
+    const pa = COMMAND_PRODUCT_PRIORITY[a.id] ?? Number.POSITIVE_INFINITY;
+    const pb = COMMAND_PRODUCT_PRIORITY[b.id] ?? Number.POSITIVE_INFINITY;
+    if (pa !== pb) return pa < pb ? -1 : 1;
     return byCodePoint(a.title, b.title);
   });
 }
@@ -353,4 +363,93 @@ export function createSourceFileCache(walkDir: WalkDirLike): SourceFileCache {
       return request;
     },
   };
+}
+
+const KEYBINDING_STORAGE_KEY = 'kojo.keybindings.v1';
+let keybindingOverrides: Record<string, string> = loadKeybindingOverrides();
+let keybindingPreferenceVersion = 0;
+const keybindingListeners = new Set<() => void>();
+
+function loadKeybindingOverrides(): Record<string, string> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(KEYBINDING_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return {};
+    const out: Record<string, string> = {};
+    for (const [id, keys] of Object.entries(parsed)) {
+      if (typeof id !== 'string' || typeof keys !== 'string') continue;
+      if (keys === '' || parseKeybinding(keys) !== null) out[id] = keys;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function persistKeybindingOverrides(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(KEYBINDING_STORAGE_KEY, JSON.stringify(keybindingOverrides));
+    }
+  } catch {
+    // 存储不可写时覆盖仍留在本次会话内。
+  }
+}
+
+function bumpKeybindingVersion(): void {
+  keybindingPreferenceVersion++;
+  for (const listener of keybindingListeners) listener();
+}
+
+export function subscribeKeybindings(listener: () => void): () => void {
+  keybindingListeners.add(listener);
+  return () => {
+    keybindingListeners.delete(listener);
+  };
+}
+
+export function keybindingsVersion(): number {
+  return keybindingPreferenceVersion;
+}
+
+export function readKeybindingOverride(id: string): string | undefined {
+  return keybindingOverrides[id];
+}
+
+export function writeKeybindingOverride(id: string, keys: string | null): void {
+  if (keys === null) delete keybindingOverrides[id];
+  else keybindingOverrides[id] = keys;
+  persistKeybindingOverrides();
+  bumpKeybindingVersion();
+}
+
+export function clearKeybindingOverrides(): number {
+  const cleared = Object.keys(keybindingOverrides).length;
+  if (cleared === 0) return 0;
+  keybindingOverrides = {};
+  persistKeybindingOverrides();
+  bumpKeybindingVersion();
+  return cleared;
+}
+
+export function effectiveStartupKeybindingOf(id: string): string | undefined {
+  const override = keybindingOverrides[id];
+  if (override === '') return undefined;
+  return override ?? defaultKeybindingOf(id);
+}
+
+export function bindingStateOf(id: string): 'default' | 'overridden' | 'unbound' {
+  const override = keybindingOverrides[id];
+  if (override === undefined) return 'default';
+  return override === '' ? 'unbound' : 'overridden';
+}
+
+export function hasKeybindingOverride(id: string): boolean {
+  return keybindingOverrides[id] !== undefined;
+}
+
+export function overrideCount(): number {
+  return Object.keys(keybindingOverrides).length;
 }

@@ -20,11 +20,13 @@ import {
   SEVERITY_TINT,
   PROBLEM_SCOPE,
   scanUnfinishedText,
+  readGovernanceHost,
   type EditorProblem,
 } from './problem-store';
 import { rowNavDecision } from './panel-row-nav';
 import {
   ALL_SEVERITIES,
+  buildGovernanceReadout,
   filterOfPrefs,
   filterProblems,
   groupProblems,
@@ -320,6 +322,20 @@ export function ProblemPanel({
 
   /** 扫描缺口那句人话（空串 = 没有还没查的一份 ⇒ 「未发现问题」才是真结论，见 D10 覆盖轮转批） */
   const scanUnfinished = scanUnfinishedText();
+
+  /**
+   * 治理读数（ERBDIAG-GOV 面板接线批）：关闭码 / 关闭规则 / 文件内抑制清单。
+   *
+   * 真源 = 宿主座读到的服务快照 + 既有抑制解析器；面板不从问题条目反推名单。
+   * 枚举范围只取 problem-store 注册表当前覆盖的路径；座未装配 ⇒ `available: false`，
+   * 治理区不画（旧行为零回归）。
+   */
+  const storePaths = useMemo(() => [...new Set(items.map((p) => p.path))], [items]);
+  const governanceHost = readGovernanceHost();
+  const governance = useMemo(
+    () => buildGovernanceReadout(governanceHost, storePaths),
+    [governanceHost, storePaths],
+  );
 
   const header =
     items.length === 0
@@ -955,6 +971,61 @@ export function ProblemPanel({
           </div>
         </KitPanelHeader>
       )}
+
+      {governance.available ? (
+        <section className="prob-gov" aria-label="诊断治理读数">
+          {governance.codeRows.length === 0 &&
+          governance.ruleRows.length === 0 &&
+          governance.suppressRows.length === 0 ? (
+            <div className="prob-gov-group dim">当前无被关闭的检查、无文件内抑制指令</div>
+          ) : null}
+          {governance.codeRows.length > 0 || governance.ruleRows.length > 0 ? (
+            <div className="prob-gov-group">
+              <span className="prob-gov-title">被关闭的检查</span>
+              <ul className="prob-gov-list">
+                {governance.codeRows.map((row) => (
+                  <li key={row.code} className="prob-gov-row" title={row.title}>
+                    <span className="prob-gov-name">{row.name}</span>
+                    <span className="prob-gov-code dim">{row.code}</span>
+                  </li>
+                ))}
+                {governance.ruleRows.map((row) => (
+                  <li key={`rule:${row.rule}`} className="prob-gov-row">
+                    <span className="prob-gov-name">规则 {row.rule}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {governance.suppressRows.length > 0 ? (
+            <div className="prob-gov-group">
+              <span className="prob-gov-title">文件内抑制指令</span>
+              <ul className="prob-gov-list">
+                {governance.suppressRows.map((row) => (
+                  <li
+                    key={`${row.path}:${row.line}`}
+                    className="prob-gov-row"
+                    data-gov-suppress-line={row.line}
+                    title={row.path}
+                  >
+                    <span className="prob-gov-path">{shortPath(row.path)}</span>
+                    <span className="prob-gov-line dim">第 {row.line} 行</span>
+                    <span className="prob-gov-detail dim">
+                      {row.wildcard ? '整行' : row.codes.join('、')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {(governance.baselineCount > 0 || governance.missingRequiredEnabled) && (
+            <div className="prob-gov-meta dim">
+              {governance.baselineCount > 0 ? `基线冻结 ${governance.baselineCount} 条` : null}
+              {governance.missingRequiredEnabled ? '影子档（实参缺失检查）已放行' : null}
+            </div>
+          )}
+        </section>
+      ) : null}
 
       {filtered.length === 0 ? (
         items.length > 0 ? (

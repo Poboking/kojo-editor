@@ -2,7 +2,9 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from 'react';
@@ -15,14 +17,6 @@ import type { RevealTarget } from '../monaco/reveal-position';
 import type { AppPhase } from './App';
 import { projectDirName } from './window-title';
 import {
-  adapterConflictMessage,
-  dragDropImportHintMessage,
-  importRequestedPayload,
-  isAdapterConflictError,
-  isProjectDetectionError,
-  notGameDirMessage,
-} from './drag-drop';
-import {
   alignSplitSizes,
   restoreGroups,
   serializeGroups,
@@ -31,6 +25,33 @@ import {
 import { reportDictionaryStatus, variableSchemaFor } from './dictionary-notice-ledger';
 import type { Notify } from './NotificationCenter';
 import { closeProjectSession } from './project-close';
+
+/**
+ * EDW-P7：工作区覆盖的活动根登记——**走懒边**。
+ *
+ * 为什么不是静态 import：`workspace-overrides.ts` 是纯模型（十几 KB），若被本 hook 静态拖进来
+ * 就落进开机图，PS-10 的文件数 / 体积闸当场双红。它真正被用到是在「项目已打开、编辑器要算
+ * 生效偏好」那一刻，那时懒 chunk 早已就位；这里 await 一次拿到同一份模块实例即可。
+ */
+async function syncActiveWorkspaceRoot(root: string | null): Promise<void> {
+  pendingWorkspaceRoot = root;
+  let setter: (next: string | null) => void;
+  try {
+    setter = (await import('./workspace-overrides')).setActiveWorkspaceRoot;
+  } catch (error) {
+    // 懒 chunk 取不到（打包/磁盘异常）不该连坐开项目这件正事：登记失败 = 项目覆盖暂不生效，
+    // 全局设置照旧，下一趟再试。出声一次，不静默。
+    console.warn('[workspace-overrides] 项目覆盖登记失败，本次按全局设置运行', error);
+    return;
+  }
+  // 竞态闸：`await` 期间若又有一次登记（关项目紧接开项目），后到的口径才是对的，
+  // 旧值一律作废——否则一次晚解析的 `null` 会把刚打开的项目覆盖成"没有项目"。
+  if (pendingWorkspaceRoot !== root) return;
+  setter(root);
+}
+
+/** 最近一次请求登记的活动根（只用于上面那道竞态闸） */
+let pendingWorkspaceRoot: string | null = null;
 import { planProjectSwitch } from './project-switch';
 import { recoveredPaths } from './recovery-store';
 import {
@@ -48,6 +69,16 @@ import {
   type SessionRootKind,
 } from './session-store';
 import { useWorkspaceFolders } from './use-workspace-folders';
+import {
+  addTrustedRoot,
+  decideWorkspaceTrust,
+  isTrustedRoot,
+  loadTrustedRoots,
+  saveTrustedRoots,
+  setWorkspaceTrustRestricted,
+  type TrustSource,
+} from './workspace-trust';
+import { isUntitledPath } from './untitled-document';
 import { watchRootsOf } from './workspace-folders';
 import type { ProjectErrorAction } from './project-error-notice';
 import {
@@ -96,6 +127,22 @@ export interface WorkspaceSession {
   readonly name: string;
 }
 
+/** 普通文件夹会话：不经过适配器检测，也不自行授予写权限。 */
+export interface FolderSession {
+  readonly dir: string;
+  readonly name: string;
+}
+
+/** 切根确认的续跑目标：游戏项目与普通文件夹都复用同一组保存确认。 */
+export interface PendingProjectSwitch {
+  readonly dir: string;
+  readonly paths: ReadonlySet<string>;
+  readonly openAsFolder?: boolean;
+  /** 单文件父目录会话：脏确认续跑时也只开普通文件夹，不尝试游戏增强。 */
+  readonly folderOnly?: boolean;
+  readonly pendingOpenFile?: string;
+}
+
 /**
  * 「屏上该画哪一面」的**唯一**渲染闸：`editorSurfaceOpen`（KW4C 段③）。
  * 本体与 `visibleProjectError` 同住在 `project-error-notice.tsx`（phase 查表一族，
@@ -127,10 +174,21 @@ function confirmWriteDomainGrant(root: string): Promise<boolean> {
 
 export interface OpenProjectOptions {
   keepView?: boolean;
+  /** 同根普通文件夹升级为游戏项目：保留激活标签，避免脏模型随编辑器卸载被销毁。 */
+  preserveActive?: boolean;
   skipDirtyConfirm?: boolean;
   routeDetectionFailToImport?: boolean;
+  /** 文件夹会话已先建立：适配器未命中只提示，不把会话踢回欢迎页。 */
+  detectionFailureIsOptional?: boolean;
   /** MM-7：欢迎页「最近文件」跨项目点开——项目打开成功后接着开它（失败分支绝不打开） */
   pendingOpenFile?: string;
+  /** 单文件父目录会话：即使触发脏确认，续跑也不尝试游戏识别或写域交付。 */
+  folderOnly?: boolean;
+  /**
+   * 这一趟目录是**从哪儿**进来的（EDW-WS-MODEL 第四格）。缺省 `unknown` ⇒ 按读回处理
+   * （有信任记录才放行）。判据与持久层见 `workspace-trust.ts`，这里只传事实。
+   */
+  trustSource?: TrustSource;
 }
 
 /**
@@ -145,8 +203,12 @@ export interface ProjectSessionHost {
    * 写入只在本 hook（`openWorkspaceSession` / `openProject` / `closeProject` 三处）。
    */
   readonly workspaceSession: WorkspaceSession | null;
+  /** 普通文件夹会话（与游戏 / 作品会话互斥）。 */
+  readonly folderSession: FolderSession | null;
+  /** openProject 的失败回落要读同步事实，不能吃尚未 render 的 state 闭包。 */
+  readonly folderSessionRef: RefLike<FolderSession | null>;
   /**
-   * 本会话的**现场根**：游戏项目根 ∪ 口上作品目录 ∪ null。
+   * 本会话的**现场根**：游戏项目根 ∪ 口上作品目录 ∪ 普通文件夹 ∪ null。
    *
    * 这是"我在不在一个会话里"的唯一判据（此前是 `project !== null`）。监视腿与会话落盘
    * 都吃这一格 ⇒ 作品会话一起生效，不再需要第二条"作品也要挂 watcher"的分支。
@@ -174,13 +236,14 @@ export interface ProjectSessionHost {
   readonly setProject: (project: GameProject | null) => void;
   /** 作品会话的**唯一**写入口（本 hook 内在三处调用：进作品会话 / 开游戏项目 / 关会话） */
   readonly setWorkspaceSession: (next: WorkspaceSession | null) => void;
+  readonly setFolderSession: (next: FolderSession | null) => void;
   readonly setIndex: (index: ErbIndex | null) => void;
   readonly setIndexing: (indexing: boolean) => void;
   readonly setIndexError: (error: string | null) => void;
   readonly setWritable: (writable: boolean | null) => void;
   readonly setRecent: (recent: RecentProject[]) => void;
   readonly setPendingApproval: (project: GameProject | null) => void;
-  readonly setPendingProjectSwitch: (pending: { dir: string; paths: ReadonlySet<string> } | null) => void;
+  readonly setPendingProjectSwitch: (pending: PendingProjectSwitch | null) => void;
   readonly setEditorGroups: Dispatch<SetStateAction<EditorGroupsState>>;
   readonly setPinnedPaths: Dispatch<SetStateAction<ReadonlySet<string>>>;
   /**
@@ -198,9 +261,15 @@ export interface ProjectSession {
   readonly openProject: (dir: string, opts?: OpenProjectOptions) => Promise<void>;
   /** 进「只有口上作品」的会话（KW4C）：不认游戏、不注册项目插件、不交付写允许域 */
   readonly openWorkspaceSession: (session: WorkspaceSession, opts?: OpenProjectOptions) => Promise<void>;
+  /** 建立普通文件夹会话；false = 脏确认挂起，调用方不得继续适配器增强。 */
+  readonly openFolderSession: (session: FolderSession, opts?: OpenProjectOptions) => Promise<boolean>;
   readonly closeProject: () => Promise<void>;
   readonly decideApproval: (allow: boolean) => Promise<void>;
   readonly requestReauth: () => void;
+  /** 当前会话是否处于「受限」（读回且无信任记录）：ProjectView 据此摆横幅 */
+  readonly trustRestricted: boolean;
+  /** 横幅按钮：按第一手档重开一次（= 记一笔信任 + 载入项目插件） */
+  readonly trustWorkspace: (dir: string) => Promise<void>;
 }
 
 /**
@@ -232,7 +301,9 @@ function useRestoreSessionTabs(
       if (tabs.length === 0) return;
       // 探盘：记录标签 ∪ 组态快照里的标签（多组时两者不一定相等），有界并发
       const candidates = [...new Set([...tabs, ...(restored?.groups.flatMap((g) => g.tabs) ?? [])])];
-      const exists = kernel ? (p: string) => kernel.io.exists(p) : async () => true;
+      const exists = kernel
+        ? async (p: string) => isUntitledPath(p) || (await kernel.io.exists(p))
+        : async () => true;
       const alive = await probeExistingPaths(candidates, exists);
       const plan = planSessionRestore({
         tabs: rec?.tabs ?? [],
@@ -269,6 +340,8 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     kernel,
     project,
     workspaceSession,
+    folderSession,
+    folderSessionRef,
     sessionRoot,
     dirtyRef,
     extraRoots,
@@ -283,6 +356,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     raiseError,
     setProject,
     setWorkspaceSession,
+    setFolderSession,
     setIndex,
     setIndexing,
     setIndexError,
@@ -297,6 +371,34 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     setReveal,
     pendingApproval,
   } = host;
+
+  /**
+   * 工作区信任的渲染面（EDW-WS-MODEL 第四格）：`true` = 受限（项目插件没载入、
+   * 自动保存被闸住），ProjectView 据此摆一条横幅 + 一颗「信任并重新加载」。
+   *
+   * 判据本身在 `workspace-trust.ts`（纯函数 + KV）；这里只做"开目录那一拍问一次"。
+   */
+  const [trustRestricted, setTrustRestricted] = useState(false);
+
+  const resolveTrust = useCallback(
+    async (dir: string, source: TrustSource | undefined): Promise<{ restricted: boolean }> => {
+      const kv = kernel?.storage.global() ?? null;
+      const list = kv === null ? [] : await loadTrustedRoots(kv).catch(() => []);
+      const decision = decideWorkspaceTrust({
+        source: source ?? 'unknown',
+        recorded: isTrustedRoot(list, dir),
+      });
+      setTrustRestricted(decision.restricted);
+      // 模块级闸：自动保存调度点在 EditorPane 深处，走这里而不是透传 prop
+      setWorkspaceTrustRestricted(decision.restricted);
+      if (decision.reason === 'first-hand' && kv !== null) {
+        // 第一手 ⇒ 记一笔（下次读回不再受限）。写失败只影响"下次还要再确认一次"，不出声。
+        await saveTrustedRoots(kv, addTrustedRoot(list, dir, Date.now())).catch(() => undefined);
+      }
+      return { restricted: decision.restricted };
+    },
+    [kernel],
+  );
 
   const restoreSessionTabs = useRestoreSessionTabs(
     kernel,
@@ -356,16 +458,33 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
   }, [applyWriteDomainAdmission, kernel, setPendingApproval]);
   redeliverRef.current = () => void redeliverWriteDomain();
 
+  const grantFolderWritable = useCallback(
+    async (session: FolderSession) => {
+      if (!kernel) return;
+      const mod = await import('./folder-session-auth').catch(() => null);
+      if (mod === null) return notify({ kind: 'error', message: '面板没载入' });
+      await mod.authorizeFolderSession({ kernel, dir: session.dir, extraRoots, setWritable, notify });
+    },
+    [extraRoots, kernel, notify, setWritable],
+  );
+
   const openProject = useCallback(
     async (dir: string, opts?: OpenProjectOptions) => {
       if (!kernel) return;
+      // folder 会话刚由同步 ref 立起来时 React 尚未 render：增强识别按 ref 认同根，
+      // 不能把刚恢复的标签又当成"换项目"清空。
+      const currentRoot = kernel.project.current()?.rootDir ?? workspaceSession?.dir ?? folderSessionRef.current?.dir ?? sessionRoot;
       // SAFE-1（2026-10-16）：换根开项目前先过脏确认——旧项目有未保存修改时，
       // recent 点击 / chooseAndOpen / 拖入新目录三条路收在这同一个决策口
       //（与 requestCloseProject 同款三选一），绝不随 EditorPane 卸载静默 dispose。
       // 确认回调续跑时带 skipDirtyConfirm 直进，不再二次弹框。
-      const plan = planProjectSwitch(project?.rootDir ?? null, dir, dirtyRef.current, opts);
+      const plan = planProjectSwitch(currentRoot, dir, dirtyRef.current, opts);
       if (plan.kind === 'confirm') {
-        setPendingProjectSwitch({ dir, paths: plan.paths });
+        setPendingProjectSwitch({
+          dir,
+          paths: plan.paths,
+          ...(opts?.pendingOpenFile ? { pendingOpenFile: opts.pendingOpenFile } : {}),
+        });
         return;
       }
       // 崩溃恢复意图只对"下一次开项目"生效一次（打开失败也不悬挂到更晚的打开）
@@ -376,9 +495,11 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       setError(null);
       // 换项目 / 重开都从"宿主还没表态"起算：上一次交付结果不许踩进这一趟
       setSessionWriteDomainFact(initialWriteDomainFact);
+      if (kernel.project.current() === null) kernel.setSessionWriteRoots?.([]);
       // 静默只读修复（P0）：不一致事件只在 open() 期间同步发出——局部订阅，
       // 避免常驻监听与 openProject 状态写入之间的竞态
       let approvalMismatch = false;
+      const dragDrop = await import('./drag-drop').catch(() => null);
       const unMismatch = kernel.bus.on('project.writableApprovalMismatch', () => {
         approvalMismatch = true;
       });
@@ -387,8 +508,11 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         // 状态栏贡献）。**必须赶在 open() 之前**：插件们挂在 `project.opened` 那一拍上，
         // 漏拍就是级联与快照少一家。指针意图已把这块预热过，这里通常只剩注册。
         // 顺带撤防预取（PS-10 ③）：真加载由下面的 lazy 与这里共同负责，抢跑没有意义。
+        // EDW-WS-MODEL 第四格：**受限工作区不载项目插件**（读回且无信任记录）——这是信任闸
+        // 的本体动作；内核扫描 / 索引 / 文件树都在 `open()` 里，不受影响。
         cancelPrefetchRef.current?.();
-        await ensureProjectPlugins(kernel);
+        const trust = await resolveTrust(dir, opts?.trustSource);
+        if (!trust.restricted) await ensureProjectPlugins(kernel);
         const p = await kernel.project.open(dir);
         /**
          * TW-DICT-VISIBLE：`project.open()` 返回即 `loadProject` 已把变量字典填好（`project.opened`
@@ -398,21 +522,26 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
          */
         reportDictionaryStatus(notify, p.rootDir, variableSchemaFor(kernel, p.adapterId));
         setProject(p);
-        // 会话互斥（KW4C）：游戏现场到手，作品会话这一格同时归零 ⇒ 屏上任何一条腿都只可能
-        // 认一个现场，不存在"既在作品会话又开着游戏"的第三种状态。
+        // EDW-P7：项目覆盖的活动根在项目打开这一刻落定（先于任何编辑器挂载），
+        // 于是生效偏好从第一帧起就是「全局 ⊕ 本项目覆盖」。规范化（pathKey）由
+        // setActiveWorkspaceRoot 自己做，这里给原始 rootDir 即可。
+        await syncActiveWorkspaceRoot(p.rootDir);
+        // 会话互斥：游戏现场到手，作品 / 普通文件夹会话同时归零。
         setWorkspaceSession(null);
+        folderSessionRef.current = null;
+        setFolderSession(null);
         // 换项目（欢迎页首开 / 拖入新目录）：旧项目的整套 UI 态整体带走；
         // 同目录 reload 靠 keepView 保住标签，只清激活与定位（原行为）。
         // 换项目即恢复该项目的会话标签集（退出/崩溃守护批）：重启后重开、同会话
         // 切回、崩溃恢复合并，走的是同一条路
-        if (project?.rootDir !== dir) {
+        if (currentRoot === null || pathKey(currentRoot) !== pathKey(dir)) {
           resetProjectUiState();
           // WS-08：附加根独立于标签恢复（标签全关但根还在的项目也回得来）；
           // 记录里的根已过绝对路径 / 去重 / 上限清洗，这里再按项目根剔一次自我指涉。
           setExtraRoots(sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, dir)?.extraRoots, dir));
           // WS-06：恢复前逐条探盘，缺失标签剔除（剔了会出声）
           await restoreSessionTabs(dir, wantRecovery ? recoveredPaths() : []);
-        } else {
+        } else if (!opts?.preserveActive) {
           // 同目录重开：标签保住（keepView），激活与定位清掉——清的是**每组**的激活
           // （多组都还在，激活态一并回空态，与单组时代语义一致）
           setEditorGroups((prev) => ({
@@ -466,22 +595,25 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         //（放在成功路径末尾：打开失败走下面的 catch，绝不顺带打开文件）
         if (opts?.pendingOpenFile) requestOpenFileRef.current?.(opts.pendingOpenFile);
       } catch (e: unknown) {
-        if (isAdapterConflictError(e)) {
+        if (dragDrop?.isAdapterConflictError(e)) {
           // 两个适配器都认领同一目录 = 识别规则重叠（程序性冲突），不是用户选错目录。
           // 点名「谁和谁」但不透传内核英文原文；错误条与通知同时可见。
-          const message = adapterConflictMessage(e, dir);
+          const message = dragDrop.adapterConflictMessage(e, dir);
           raiseError(message);
           notify({ kind: 'error', message });
-        } else if (isProjectDetectionError(e)) {
-          // 检测失败（拖进来 / 打开的目录不是可识别的游戏目录）：内部英文术语绝不上屏。
-          // 拖拽这条路径顺势引导去「导入项目」向导（emit 意图，adapter 消费后弹窗，
-          // 用户选目标/改名才真正字节复制，不静默写盘）；其它入口只做人话化报错。
-          const toImport = opts?.routeDetectionFailToImport === true;
-          notify({
-            kind: toImport ? 'info' : 'error',
-            message: toImport ? dragDropImportHintMessage(dir) : notGameDirMessage(dir),
-          });
-          if (toImport) kernel.bus.emit('workspace.importRequested', importRequestedPayload(dir));
+        } else if (dragDrop?.isProjectDetectionError(e)) {
+          // 普通文件夹已先建立时，适配器未命中不是终止错误：保留现场，只告知增强缺席。
+          if (opts?.detectionFailureIsOptional) {
+            notify({ kind: 'info', message: dragDrop.folderOpenedMessage(dir) });
+          } else {
+            // 直接开游戏项目的旧入口仍保留显式诊断；内部英文术语绝不上屏。
+            const toImport = opts?.routeDetectionFailToImport === true;
+            notify({
+              kind: toImport ? 'info' : 'error',
+              message: toImport ? dragDrop.dragDropImportHintMessage(dir) : dragDrop.notGameDirMessage(dir),
+            });
+            if (toImport) kernel.bus.emit('workspace.importRequested', dragDrop.importRequestedPayload(dir));
+          }
           setError(null);
         } else {
           const msg = errorText(e);
@@ -491,14 +623,18 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         }
         // 内核 open() 失败不会关掉还活着的旧项目——留在项目态，别把用户踢回欢迎页
         // （KW4C：作品会话同样是"还活着的现场"，一次失败的游戏目录打开不许把它踢没）
-        setPhase(kernel.project.current() !== null || workspaceSession !== null ? 'project' : 'welcome');
+        setPhase(
+          kernel.project.current() !== null || workspaceSession !== null || folderSessionRef.current !== null
+            ? 'project'
+            : 'welcome',
+        );
       } finally {
         unMismatch();
         setIndexing(false);
       }
     },
     // 与搬迁前逐字一致：requestOpenFile 经 ref 取（它 deps 链全空、引用恒稳定）
-    [kernel, notify, project, workspaceSession, resetProjectUiState, restoreSessionTabs, setWorkspaceSession],
+    [kernel, notify, project, workspaceSession, folderSessionRef, sessionRoot, resetProjectUiState, restoreSessionTabs, setFolderSession, setWorkspaceSession],
   );
 
   /**
@@ -530,6 +666,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       }
       if (workspaceSession !== null && pathKey(workspaceSession.dir) === pathKey(session.dir)) {
         setWorkspaceSession(session); // 同一枚作品重进：只刷新名字与 id，不再走一遍拆除
+        await syncActiveWorkspaceRoot(session.dir);
         setPhase('project');
         return;
       }
@@ -548,7 +685,11 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       // 宿主写域事实属于游戏项目那一趟；作品会话没有这一格 ⇒ 复位成"没交过"，
       // 免得上一条被拒的错误条与置灰的保存按钮跟着踩进新现场
       setSessionWriteDomainFact(initialWriteDomainFact);
+      kernel.setSessionWriteRoots?.([]);
+      folderSessionRef.current = null;
+      setFolderSession(null);
       setWorkspaceSession(session);
+      await syncActiveWorkspaceRoot(session.dir);
       resetProjectUiState();
       setExtraRoots(
         sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, session.dir)?.extraRoots, session.dir),
@@ -578,6 +719,104 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
   );
 
   /**
+   * 建立普通文件夹会话。复用作品会话的标签恢复 / 附加根 / 监视 / 脏确认，
+   * 但不调 `kernel.project.open()`、不注册插件、不交付写允许域。
+   */
+  const openFolderSession = useCallback(
+    async (session: FolderSession, opts?: OpenProjectOptions): Promise<boolean> => {
+      if (!kernel) return false;
+      // 信任判据与游戏会话同一口径（文件夹会话本来就不载项目插件；这里决定的是
+      // 自动保存这门闸——受限目录不自动写，手动保存照旧走写允许域）
+      await resolveTrust(session.dir, opts?.trustSource);
+      const plan = planProjectSwitch(sessionRoot, session.dir, dirtyRef.current, opts);      if (plan.kind === 'confirm') {
+        setPendingProjectSwitch({
+          dir: session.dir,
+          paths: plan.paths,
+          openAsFolder: true,
+          ...(opts?.folderOnly ? { folderOnly: true } : {}),
+          ...(opts?.pendingOpenFile ? { pendingOpenFile: opts.pendingOpenFile } : {}),
+        });
+        return false;
+      }
+      const currentFolder = folderSessionRef.current;
+      if (currentFolder !== null && pathKey(currentFolder.dir) === pathKey(session.dir) && opts?.keepView) {
+        folderSessionRef.current = session;
+        setFolderSession(session);
+        // EDW-P7：同目录重开也要重钉一次活动根（首开那条路会钉，这条别漏）
+        await syncActiveWorkspaceRoot(session.dir);
+        setPhase('project');
+        try {
+          setWritable(kernel.io.isWritable(session.dir));
+        } catch {
+          setWritable(false);
+        }
+        if (opts?.pendingOpenFile) requestOpenFileRef.current?.(opts.pendingOpenFile);
+        return true;
+      }
+      // 从游戏会话换到普通文件夹时，先走内核关闭语义：它会收回写根并广播
+      // `project.closed`（Rust 侧据此清允许域）。关不掉就留在原现场，绝不带着旧写域进新根。
+      if (project !== null || kernel.project.current() !== null) {
+        try {
+          await kernel.project.close();
+        } catch (e: unknown) {
+          const message = `关闭当前项目失败：${errorText(e)}`;
+          raiseError(message);
+          notify({ kind: 'error', message });
+          return false;
+        }
+      }
+      const wantRecovery = pendingRecoverRef.current;
+      pendingRecoverRef.current = false;
+      if (!opts?.keepView) setPhase('opening');
+      setError(null);
+      setSessionWriteDomainFact(initialWriteDomainFact);
+      kernel.setSessionWriteRoots?.([]);
+      setPendingApproval(null);
+      setProject(null);
+      setWorkspaceSession(null);
+      folderSessionRef.current = session;
+      setFolderSession(session);
+      await syncActiveWorkspaceRoot(session.dir);
+      resetProjectUiState();
+      setExtraRoots(
+        sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, session.dir)?.extraRoots, session.dir),
+      );
+      await restoreSessionTabs(session.dir, wantRecovery ? recoveredPaths() : []);
+      setIndex(null);
+      setIndexError(null);
+      setPhase('project');
+      try {
+        setWritable(kernel.io.isWritable(session.dir));
+      } catch {
+        setWritable(false);
+      }
+      if (opts?.pendingOpenFile) requestOpenFileRef.current?.(opts.pendingOpenFile);
+      return true;
+    },
+    [
+      kernel,
+      notify,
+      project,
+      folderSessionRef,
+      sessionRoot,
+      raiseError,
+      resetProjectUiState,
+      resolveTrust,
+      restoreSessionTabs,
+      setFolderSession,
+      setWorkspaceSession,
+      setProject,
+      setPhase,
+      setError,
+      setPendingApproval,
+      setExtraRoots,
+      setIndex,
+      setIndexError,
+      setWritable,
+    ],
+  );
+
+  /**
    * 文件监视的根集合收口（D1）：**首开与"加了文件夹"共用同一条路**。
    * 原注释见 App.tsx 历史：`fileWatch.start(roots)` 的语义是「用新的一组根替换旧的」，
    * 所以"加根" = 用完整根集合再 start 一次，不需要先 stop。
@@ -586,7 +825,15 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
    * 与树 / Ctrl+P / 检索 / 整项目诊断**同一份**根表。作品目录是活读数（本会话新建的作品
    * 也立刻进模型），所以这条 effect 跟的是 `workspaceFolders` 的引用而不是 project 的字面量。
    */
-  const workspaceFolders = useWorkspaceFolders(kernel, project, extraRoots, workspaceSession);
+  const sessionFolder = useMemo(() => {
+    if (!kernel || folderSession === null) return null;
+    try {
+      return { dir: folderSession.dir, name: folderSession.name, writable: kernel.io.isWritable(folderSession.dir) };
+    } catch {
+      return { dir: folderSession.dir, name: folderSession.name, writable: false };
+    }
+  }, [kernel, folderSession]);
+  const workspaceFolders = useWorkspaceFolders(kernel, project, extraRoots, workspaceSession, sessionFolder);
   useEffect(() => {
     // 闸跟的是**会话**（`sessionRoot`）而不是 `project`：KW4C 起"只有作品"也算一个会话，
     // 作品目录与附加根一样要有人盯着（作者在外 editor 里存盘 ⇒ 树/检索要跟上）。
@@ -596,6 +843,25 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     // 游戏目录挂全量 watcher（体量 + 噪声都不该发生）——作品目录才进表（2026-10-27 收窄批）。
     void kernel.fileWatch.start(watchRootsOf(workspaceFolders));
   }, [kernel, sessionRoot, workspaceFolders]);
+
+  /**
+   * 受限横幅上的「信任并重新加载」（EDW-WS-MODEL 第四格）：按**第一手**档重开一次
+   * （`trustSource: 'dialog'` ⇒ `resolveTrust` 记一笔信任），插件此刻才载入、
+   * 自动保存闸同时打开。标签与激活态靠 `keepView` / `preserveActive` 保住。
+   */
+  const trustWorkspace = useCallback(
+    async (dir: string): Promise<void> => {
+      if (project !== null && pathKey(project.rootDir) === pathKey(dir)) {
+        await openProject(dir, { keepView: true, preserveActive: true, trustSource: 'dialog' });
+        return;
+      }
+      const folder = folderSessionRef.current;
+      if (folder !== null) {
+        await openFolderSession(folder, { keepView: true, trustSource: 'dialog' });
+      }
+    },
+    [folderSessionRef, openFolderSession, openProject, project],
+  );
 
   const closeProject = useCallback(async () => {
     if (!kernel) return;
@@ -636,6 +902,9 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         // 作品会话走同一条退出路（KW4C）：`kernel.project.close()` 在没有游戏现场时是
         // 幂等 no-op，监视句柄、检索态、phase 回落都照同一份拆除序收尾，不另开第二条
         setWorkspaceSession(null);
+        folderSessionRef.current = null;
+        setFolderSession(null);
+        void syncActiveWorkspaceRoot(null);
         setIndex(null);
         resetProjectUiState();
         setPendingApproval(null);
@@ -645,6 +914,10 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         // 项目一关，Rust 侧回到「仅应用数据目录可写」，屏上不许留着"这个项目不能写"的话
         // 和一颗对着空现场按得下去的按钮（clear_write_domain 真失败仍会另报一条）。
         setSessionWriteDomainFact(initialWriteDomainFact);
+        kernel.setSessionWriteRoots?.([]);
+        // 信任闸只属于一个会话：回欢迎页即解除（下一趟开目录重新判一次）
+        setTrustRestricted(false);
+        setWorkspaceTrustRestricted(false);
         setError(null);
         // 检索结果按项目根算出来的：项目一关，旧结果里的路径全部失去意义（留着只会误导）
         // （KW-31：这一格换成上面那次动态取到的函数——同步调用点、同一族拆除序，一字未动）
@@ -664,6 +937,7 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
     setPhase,
     setProject,
     setRecent,
+    setFolderSession,
     setWorkspaceSession,
     setWritable,
   ]);
@@ -722,10 +996,23 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
           `作品会话里的「${workspaceSession.name}」住在你自己的作品目录，本来就可写——` +
           '这里没有需要授权的游戏目录；要改游戏里的文件，请打开游戏项目。',
       });
+      return;
     }
-  }, [notify, project, setPendingApproval, workspaceSession]);
+    if (folderSession !== null) {
+      void grantFolderWritable(folderSession);
+    }
+  }, [notify, project, setPendingApproval, workspaceSession, folderSession, grantFolderWritable]);
 
-  return { openProject, openWorkspaceSession, closeProject, decideApproval, requestReauth };
+  return {
+    openProject,
+    openWorkspaceSession,
+    openFolderSession,
+    closeProject,
+    decideApproval,
+    requestReauth,
+    trustRestricted,
+    trustWorkspace,
+  };
 }
 
 /* ------------------------------ 会话记录落盘 ------------------------------ */

@@ -34,6 +34,9 @@
  *
  * `additionalProperties:false` 的严格化（B11）实测仍是 **80 处 / 2,400 字节**，本批一处没摘。
  * 复现读数：`node tools/mcp-list-payload-evidence.mjs static --top 8` 与 `... dedup --top 8`。
+ *
+ * T1（2026-11-28，第二轮全量指针化）：五组逐字重复结构性收口后现取实测
+ * frame **141,889** / desc **60,944** / schema **69,589**，逐字重复 58,045 → **18,227 B（33.1% → 12.8%）**。
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -42,7 +45,9 @@ import {
   PAGE_SIZE_ARG_ALIASES,
   SEMANTIC_TOOL_SPECS,
   SUPPLEMENTAL_TOOL_SPECS,
+  TRANSPORT_RESPONSE_LIMIT_BYTES,
   createMcpCapabilityRegistry,
+  toolsListFrameBytes,
   type McpSessionScope,
   type McpTool,
 } from '@kojo/mcp-host';
@@ -143,10 +148,44 @@ const B21_FULL_FRAME_BYTES = 218_897;
  *  现取实测：desc **69,993**（−162）/ schema **107,026**（−5,352）/ frame **188,375**（−5,514，
  *  static 量具；判据口径 −5 B）。按现取收紧：desc 70,500 → 70,300（余量 307）、schema 112,900 →
  *  108,000（余量 974）；帧带底数只许下调 177,000 → 172,200（新带顶 189,420，机械余量 1,045 B）。
- *  BAND 0.1 与记账下界 163,000 一字不动；下一批增面前仍须先瘦再钉。 */
-const B22_FULL_FRAME_BYTES = 172_200;
-/** B22 记账下界（约 −3.5%）：还要再瘦必须先改这一格并留下读数，不许把删内容当瘦身。 */
-const B22_ACCOUNTED_FLOOR = 163_000;
+ *  BAND 0.1 与记账下界 163,000 一字不动；下一批增面前仍须先瘦再钉。
+ *  T1 底数按例重钉（2026-11-28，第二轮全量指针化）：172,200 → **140,000**——五组逐字重复
+ *  （limit 全文 / PAGE_SIZE_ALIAS_POINTER / PAGE_ACCOUNT_NOTE / cursor / instanceId）结构性
+ *  收口后全量帧实拍 **141,889**（static 量具；判据口径 −5 B），记账下界 163,000 → **135,000**
+ *  （约 −3.5%），新带顶 154,000，机械余量 12,111 B。
+ *  T2 底数再钉（2026-11-28，`initialize.instructions` + 特权档位尾注收口）：**140,000 → 130,000**。
+ *  本轮不增面、只搬字：27 枚 launcher_* 面的 187 字符尾注 → 102 字符（每面 −85 B），
+ *  并把同一条短尾注补给 3 枚原本没挂它的特权面（fileTree.remove / fileTree.rename /
+ *  commands.run，每面 +103 B＝1 个空格 + 102）。判据口径实拍 **139,898**（desc 58,958 /
+ *  schema 69,589 / launcher 46,305），上一轮 141,889 → 本轮 139,898（−1,991）。
+ *  新带顶 143,000，机械余量 **3,102 B**（≥2,000 B 的增面余量：一枚中位面 ~1,200–2,100 B）。
+ *  schema 本批零变化（69,589），上界 70,200 不动——不为本批方便而放宽。
+ *  T5 双面收敛（2026-11-28）：`search.all` / `workspace.searchAll` 合并为同一份实现 + 同一套
+ *  入参；`workspace.searchAll` 的描述压成别名指针、四段长 schema 文案改成指向 `search.all`
+ *  对应属性的指针（`Hidden entries never enter the plan … pages cannot overlap` 那句合并进
+ *  `search.all` 的 `resumeBySlice`，没有删）。判据口径实拍 **137,764**（static 量具 137,770，
+ *  两通道包装差 6 B；desc **58,122** / schema **68,294**）。上一轮 139,898 → 本轮 137,764
+ *  （−2,134）。**本批不增面、只腾余量**：desc 上界 61,000 → 60,500（余量 2,042 → 2,378）、
+ *  schema 上界 70,200 → 70,000（余量 611 → 1,706）——两档都向下钉了一点，同时把省出来的
+ *  字节留给 T6 增面。
+ *
+ *  **T5 补（组长复核时改的，这是本轮唯一的反向修正）**：T5 原把帧带底数钉到 125,400，
+ *  带顶 137,940 ⇒ 机械余量只剩 **176 B**。这不是「更紧更安全」，是**把带写成了单点上限**：
+ *  底数取 `帧 / 1.1`，于是 ±10% 的下半侧永远是死区（真正的下界是 ACCOUNTED_FLOOR），
+ *  只剩一条贴着当前帧的天花板——下一批**任何**合法增长（哪怕只多 177 B）都得先重钉。
+ *  历史上连续三次「按例重钉」正是这个取法的产物（168,000→172,000→177,000→172,200→
+ *  168,000→140,000→130,000），每一轮都把余量吃干净再被迫重钉。
+ *  本轮改成**按「要留多少余量」反解底数**：留 ≥3,000 B 增面余量（一枚中位面 ~1,200–2,100 B）
+ *  ⇒ 底数 = ⌈(137,764 + 3,000) / 1.1⌉ ≈ 128,000，带顶 **140,800**、机械余量 **3,036 B**。
+ *  下界仍由 ACCOUNTED_FLOOR 135,000 兜（这一侧本来就不靠 BAND）。
+ */
+const B22_FULL_FRAME_BYTES = 128_000;
+
+/** B22 记账下界（约 −3.5%）：还要再瘦必须先改这一格并留下读数，不许把删内容当瘦身。
+ *  T1：163,000 → 135,000（帧 175,337 → 141,889 后按例下调，仍留 ~3.5% 记账余量）。
+ *  T2：135,000 不动——新实拍 139,898 的 −3.5% 恰好是 135,002，这一格本来就在设计位上；
+ *  抬它只会挡住后续合法瘦身，没有额外信息。 */
+const B22_ACCOUNTED_FLOOR = 135_000;
 const BAND = 0.1;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const RUST_MAX_DESCRIPTION_CHARS = 2048;
@@ -172,6 +211,16 @@ describe('B22 tools/list 载荷体积＋信息等价闸（注册表真源现场�
     expect(n).toBeGreaterThanOrEqual(B22_ACCOUNTED_FLOOR);
     // 去重前的读数 B21_FULL_FRAME_BYTES 只留着核对 Δ：218,897 → 168,894（−50,003 B＝−22.8%）。
     expect(B22_FULL_FRAME_BYTES).toBeLessThan(B21_FULL_FRAME_BYTES);
+  });
+
+  it('②b 单一量具（WP-6a）：本文件的 frameBytes 与运行时 `toolsListFrameBytes` 逐字节相等', () => {
+    // 能力面资源 `kojo://server/capability-face` 报给模型的帧字节用的是同一个函数。
+    // 这条钉的是「测试钉的数」与「模型读到的数」不许分叉：谁改量具口径，两边一起变；
+    // 谁在本文件另起一份量法，这里当场红。
+    expect(frameBytes(fullFace)).toBe(toolsListFrameBytes(fullFace, 'b22'));
+    expect(MAX_RESPONSE_BYTES).toBe(TRANSPORT_RESPONSE_LIMIT_BYTES);
+    // 同一个 id 才算同一帧：id 不同字节数必然不同，这条防止有人「顺手」改了调用侧的 id 还声称没差。
+    expect(toolsListFrameBytes(fullFace, 'b22')).not.toBe(toolsListFrameBytes(fullFace, 'b22-longer-id'));
   });
 
   it('③ 上帧键集只有契约那几格，run 必须序列化消失', () => {
@@ -226,10 +275,12 @@ describe('B22 tools/list 载荷体积＋信息等价闸（注册表真源现场�
     expect(Math.max(...schemaDescLens)).toBeLessThanOrEqual(1024);
   });
 
-  it('⑥ 指针落点：页大小/严格度口径每枚面一份，指针指过去的内容真的存在且完整', () => {
-    // 落点＝本面 `properties.limit` 的 description。凡是（a）描述里带了「见本面 inputSchema limit」指针、
-    // （b）声明了 `limit` 之外的页大小别名、或（c）声明了 `limit` 本身 的面，都必须能在**同一条
-    // tools/list 记录**里读到完整口径——跳转次数＝0，不靠 prompts / _meta / 仓内文档。
+  it('⑥ 指针落点：页大小完整口径全局一份（落点 fs.readFile），其余分页面只许指针', () => {
+    // T1 批（第二轮全量指针化）：完整页大小口径从「每枚面一份」收成「全局一份」——
+    // 落点＝`fs.readFile` 的 `properties.limit`（PAGE_SIZE_CANON_NOTE），其余 25 枚分页面
+    // 的 `limit` 只写一句指向落点的指针（同一条 tools/list 记录内，客户端零额外跳转）。
+    // 描述侧页账同理：完整口径（PAGE_ACCOUNT_NOTE）只留 `fs.readFile` 的 description，
+    // 其余 23 面只挂 `PAGE_ACCOUNT_POINTER`。落点缺一个 token 就红。
     const CANON_TOKENS = [
       'ONE knob',
       'never widened',
@@ -237,27 +288,53 @@ describe('B22 tools/list 载荷体积＋信息等价闸（注册表真源现场�
       'additionalProperties:false',
       'full legal list',
     ];
-    let canonicalFaces = 0;
+    const canonFaces: string[] = [];
+    const pointerFaces: string[] = [];
     for (const t of fullFace) {
       const limitDesc = propDesc(t, 'limit');
-      const pointsHere = (t.description ?? '').includes('inputSchema `limit` description');
-      const aliasSiblings = PAGE_SIZE_ARG_ALIASES.filter((a) => a !== 'limit' && propOf(t, a) !== undefined);
-      if (!limitDesc && !pointsHere) continue;
-      expect(limitDesc, `${t.name} 的描述指向 inputSchema.limit，但本面没有该落点`).not.toBe('');
-      for (const token of CANON_TOKENS) {
-        expect(limitDesc, `${t.name} 的 limit 落点缺 token：${token}`).toContain(token);
+      if (!limitDesc) continue;
+      if (CANON_TOKENS.every((token) => limitDesc.includes(token))) {
+        canonFaces.push(t.name);
+      } else {
+        // 不是完整口径 ⇒ 必须是指向唯一落点的指针，且点名落点属性。
+        expect(limitDesc, `${t.name}.limit 既不是完整口径、也不是指向 \`fs.readFile\` 的指针`).toContain('`fs.readFile`');
+        expect(limitDesc, `${t.name}.limit 指针必须点名落点属性 \`limit\``).toContain('`limit`');
+        pointerFaces.push(t.name);
       }
-      canonicalFaces += 1;
+      // 本面声明了 `limit` 之外的页大小别名 ⇒ 别名必须说明「同一旋钮 + 拒收规则同源」。
+      const aliasSiblings = PAGE_SIZE_ARG_ALIASES.filter((a) => a !== 'limit' && propOf(t, a) !== undefined);
       for (const alias of aliasSiblings) {
         const d = propDesc(t, alias);
-        expect(d, `${t.name}.${alias} 没有指向 \`limit\` 的指针`).toContain('`limit`');
-        expect(d, `${t.name}.${alias} 的指针必须说明落点就在本对象里`).toContain('limit` description');
+        expect(d, `${t.name}.${alias} 没有说明与 \`limit\` 同一旋钮`).toContain('`limit`');
+        expect(d, `${t.name}.${alias} 没有说明拒收规则同源`).toContain('reject rule');
       }
     }
-    expect(canonicalFaces).toBeGreaterThanOrEqual(20); // B22 实拍 25 枚分页面，一枚一份
+    // 完整口径全局恰好一份，落点＝fs.readFile；其余 25 枚分页面全部是指针。
+    expect(canonFaces, '完整页大小口径必须全局一份，落点 fs.readFile').toEqual(['fs.readFile']);
+    expect(pointerFaces.length, `除落点外的分页面必须全是指针（现 ${pointerFaces.length}）`).toBe(25);
+    for (const token of CANON_TOKENS) {
+      expect(propDesc(toolByName('fs.readFile'), 'limit'), `页大小落点缺 token：${token}`).toContain(token);
+    }
 
-    // 启动器族的档位尾注：逐字共用，但只许出现在真的 privileged 的 launcher_* 面上，五个要点齐。
-    const tierTokens = ['privileged', 'tools/list', 'EXACT name', '4th table', 'launcher_*'];
+    // 描述侧页账：完整口径（PAGE_ACCOUNT_NOTE）只许在 fs.readFile 一处，其余 23 面只许指针。
+    const noteHosts = fullFace.filter((t) => (t.description ?? '').includes(PAGE_ACCOUNT_NOTE));
+    expect(noteHosts.map((t) => t.name), '页账完整口径必须全局一份，落点 fs.readFile').toEqual(['fs.readFile']);
+    const ACCOUNT_PTR_MARK = 'Page account (field list, nextCursor, changedDuringPaging';
+    const ptrHosts = fullFace.filter((t) => (t.description ?? '').includes(ACCOUNT_PTR_MARK));
+    expect(ptrHosts.length, `其余 23 枚分页面必须挂页账指针（现 ${ptrHosts.length}）`).toBe(23);
+    for (const t of ptrHosts) {
+      expect(t.description ?? '', `${t.name} 的页账指针必须点名落点 \`fs.readFile\``).toContain('`fs.readFile`');
+      expect(t.description ?? '', `${t.name} 的页账指针不得复刻完整口径`).not.toContain(PAGE_ACCOUNT_NOTE);
+    }
+
+    // 启动器族的档位尾注：逐字共用，但只许出现在真的 privileged 的 launcher_* 面上。
+    // T2 收口：可见性规则（「未批准不出现在 tools/list」/「只认精确名」/「通配不算批准」）
+    // 搬进 `initialize.instructions` 全局一份——那句话只对「看不见这枚工具」的模型有意义，
+    // 而那种会话读不到这枚工具的描述，它在唯一适用的场景里不可读。面上只留模型此刻
+    // 用得上的三件：这是特权档、宿主闸门管每次调用、规则去哪读。
+    // 搬走的那三条不许凭空消失：由 mcp-initialize-instructions.test.ts 的 S4 从 protocol.rs
+    // 的同源字面量里逐条钉住（tools/list / EXACT name / wildcard … approves nothing）。
+    const tierTokens = ['Tier: privileged', 'host approval still gates every call', '`initialize`', 'instructions'];
     for (const t of fullFace.filter((x) => x.name.startsWith('launcher_'))) {
       for (const token of tierTokens) {
         expect(t.description ?? '', `${t.name} 的档位说明缺 ${token}`).toContain(token);
@@ -296,7 +373,9 @@ describe('B22 tools/list 载荷体积＋信息等价闸（注册表真源现场�
         'project-root-relative',
       ],
       launcher_log_tail: ['40960', 'base64', 'truncatedByBytes', 'maxBytes', 'CHUNK', 'stream'],
-      'fs.readFile': ['24000', '65000', '65536', 'textLength', 'changedDuringPaging', 'Never writes to disk', 'approvedRoots'],
+      // T1：页账完整口径（PAGE_ACCOUNT_NOTE）的落点已收口到本面 description，故把账上
+      // 只有完整口径才有的 token（total / fingerprint）一并钉在本面——删了落点这里当场红。
+      'fs.readFile': ['24000', '65000', '65536', 'textLength', 'changedDuringPaging', 'Never writes to disk', 'approvedRoots', 'total', 'fingerprint'],
       'document.active': ['8000', '65000', '65536', 'textLength', 'cursor'],
       'io.workspaceRoots': ['rootIds', 'approvedRootIds', 'ws:', 'never mutates state'],
     };
@@ -364,11 +443,30 @@ describe('B22 tools/list 载荷体积＋信息等价闸（注册表真源现场�
     // launcher 75,000、2048 描述闸、BAND 0.1、记账下界 163,000 一字不动；帧带底数见 ② 上方注释。
     // B27（workbuddy 2026-11-06）先瘦后钉：四族共用形状 + rootId 样板句指针化后现取实测
     // desc 69,993 / schema 107,026 / frame 188,375（static 量具；判据口径 −5 B）。
-    // 按现取收紧：desc 70,500 → 70,300、schema 112,900 → 108,000；launcher 75,000 与
-    // 2048 描述闸、BAND 0.1、记账下界 163,000 一字不动。
-    expect(descBytes).toBeLessThanOrEqual(70_300); // …B25 70,155；B27 指针化后 69,993
-    expect(schemaBytes).toBeLessThanOrEqual(108_000); // …B25 112,378；B27 指针化后 107,026（−5,352）
-    expect(launcherBytes).toBeLessThanOrEqual(75_000); // B21 实拍全族 100,323；S4 实拍 73,706
+    // WP-4（workbuddy 2026-11-28）先瘦后钉：三处共享文案压缩（PAGE_SIZE_ALIAS_POINTER 180→101、
+    // PAGE_ACCOUNT_NOTE 480→423、LAUNCHER_TIER_NOTE 222→190，语义 token 一个没丢）后现取实测
+    // desc 67,926 / schema 96,055 / frame 175,337（static 量具；判据口径 −5 B）。
+    // 按现取收紧：desc 70,300 → 68,800、schema 108,000 → 97,200、帧带底数 172,200 → 168,000；
+    // launcher 75,000 与 2048 描述闸、BAND 0.1、记账下界 163,000 一字不动。
+    // T1（2026-11-28）第二轮全量指针化：limit 全文 / 别名指针 / PAGE_ACCOUNT_NOTE / cursor /
+    // instanceId 五组结构性收口后现取实测 desc **60,944** / schema **69,589** / launcher 48,600 /
+    // frame **141,889**（static 量具；判据口径 −5 B）。上一轮读数 → 本轮读数：
+    // desc 67,926 → 60,944、schema 96,055 → 69,589、frame 175,337 → 141,889。
+    // 按现取收紧：desc 68,800 → 61,500、schema 97,200 → 70,200；launcher 75,000 与 2048
+    // 描述闸、BAND 0.1、记账下界 135,000 一字不动。
+    // T2（2026-11-28）`initialize.instructions` 落地 + 特权档位尾注 187 → 102 字符收口后现取实测
+    // desc **58,958** / schema **69,589** / launcher **46,305** / frame **139,898**（判据口径；
+    // static 量具 139,903，两通道包装差 5 B）。上一轮读数 → 本轮读数：
+    // desc 60,944 → 58,958（−1,986）、schema 69,589 → 69,589（0，本批不碰 schema）、
+    // frame 141,889 → 139,898（−1,991）。
+    // 按现取收紧（余量都 ≥2,000 B）：desc 61,500 → 61,000（余量 2,042）、launcher 75,000 →
+    // 48,500（余量 2,195）；schema 70,200 **不动**（本批零变化，不放宽也不收紧）。
+    // T5（2026-11-28）双面收敛：desc 61,000 → 60,500（实拍 58,122，余量 2,378）、
+    // schema 70,200 → 70,000（实拍 68,294，余量 1,706）。两档都只向下钉 200–500 B，
+    // 省出来的字节作为 T6 增面余量，不拿去抬上界。
+    expect(descBytes).toBeLessThanOrEqual(60_500); // …T2 58,958；T5 收敛后 58,122
+    expect(schemaBytes).toBeLessThanOrEqual(70_000); // T2 69,589；T5 收敛后 68,294
+    expect(launcherBytes).toBeLessThanOrEqual(48_500); // B21 实拍全族 100,323；T2 实拍 46,305
     expect(schemaBytes).toBeGreaterThan(descBytes); // 口径没被颠倒：瘦掉的是重复，不是内容
   });
 

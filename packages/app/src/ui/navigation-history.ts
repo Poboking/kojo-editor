@@ -133,6 +133,23 @@ export function navForward(state: NavState): NavMove {
   return { state: { ...state, cursor }, entry: state.stack[cursor]! };
 }
 
+/** 另存为后导航 / 恢复栈精确随迁，避免后退或恢复关闭时重新打开旧虚拟路径。 */
+export function migrateNavPathsAfterSaveAs(state: NavState, from: string, to: string): NavState {
+  if (from === to) return state;
+  let touched = false;
+  const stack = state.stack.map((entry) => {
+    if (entry.path !== from) return entry;
+    touched = true;
+    return { ...entry, path: to };
+  });
+  const closed = state.closed.map((path) => {
+    if (path !== from) return path;
+    touched = true;
+    return to;
+  });
+  return touched ? { ...state, stack, closed } : state;
+}
+
 /** 整份导航态作废（两块栈 + 光标；rootDir 不动——「从哪里开始记」的锚不变） */
 export function clearNav(state: NavState): NavState {
   if (state.stack.length === 0 && state.closed.length === 0) return state;

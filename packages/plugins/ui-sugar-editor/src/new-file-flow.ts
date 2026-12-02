@@ -98,15 +98,19 @@ function isSingleSegment(name: string): boolean {
   return name.length > 0 && name !== '.' && name !== '..' && !/[\\/]/.test(name);
 }
 
+/** 口上文件只落进非原生 ERB 包；`blank` 是新建原生项目写入的显式标记。 */
+export function kojoArtifacts(project: WorkspaceProject | null | undefined): readonly WorkspaceArtifact[] {
+  return project?.artifacts.filter((artifact) => artifact.meta.kind !== 'blank') ?? [];
+}
+
 /**
- * 默认落点包：项目里**最近创建**的那个（无包 → null）。
+ * 默认落点包：项目里**最近创建**的那个口上包（无包 → null）。
  *
  * 选最新而不是第一个，是因为作者的下一步几乎总在刚建好的那个包里继续写；
- * 老包排在前面的话，每次都要多点一下才能回到手头的活。
+ * 原生 ERB 项目不参与口上文件落点，避免把显式新建的口上文件写进普通正文包。
  */
 export function latestArtifact(project: WorkspaceProject | null | undefined): WorkspaceArtifact | null {
-  if (!project || project.artifacts.length === 0) return null;
-  return [...project.artifacts].sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+  return [...kojoArtifacts(project)].sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
 }
 
 /** 落盘编排工厂（闭包状态：项目列表读取态 + 挂起意图 + 一次性提示） */

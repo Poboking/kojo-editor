@@ -73,6 +73,7 @@ import {
   sanitizeUiFontFamily,
 } from './font-presets';
 import { editorProfileTierForLineCount, type EditorOptionPatch } from './editor-options';
+import { subscribeWorkspaceOverrides, workspaceOverrideFor } from './workspace-overrides';
 
 /** Monaco `renderWhitespace` 的登记值（0.57 d.ts 逐字照抄，不另造词汇） */
 export type RenderWhitespacePref = 'none' | 'boundary' | 'selection' | 'trailing' | 'all';
@@ -474,6 +475,58 @@ export function useEditorDisplayPrefs(): EditorDisplayPrefs {
   return useSyncExternalStore(subscribeEditorDisplayPrefs, loadEditorDisplayPrefs, loadEditorDisplayPrefs);
 }
 
+/* ---------------------------- 项目覆盖（工作区覆盖层，EDW-P7） ---------------------------- */
+
+/**
+ * 生效显示偏好 = 全局偏好 ⊕ 当前项目覆盖的三项（行高 / 空白符 / 缩略图）。
+ *
+ * **设置页读的是全局那份（`loadEditorDisplayPrefs`）**，这里只给"落到编辑器上"的路径用：
+ * 设置页要能显示「全局 = 舒适，本项目 = 宽松」两件事，混成一份就说不清了。
+ *
+ * 覆盖值本已在写入时校验过一次；这里再走一遍 `sanitizePrefs` 是有意的第二道：
+ * 存储可能被手改、可能来自将来的迁移表，脏值必须在**合并点**被挡住，不能流进 Monaco。
+ */
+export function loadEffectiveDisplayPrefs(): EditorDisplayPrefs {
+  const base = loadEditorDisplayPrefs();
+  const lineHeight = numberOverride('editor.lineHeight');
+  const renderWhitespace = stringOverride('editor.renderWhitespace');
+  const minimap = stringOverride('editor.minimap');
+  if (lineHeight === undefined && renderWhitespace === undefined && minimap === undefined) return base;
+  const next = sanitizePrefs({
+    ...base,
+    ...(lineHeight === undefined ? {} : { lineHeight }),
+    ...(renderWhitespace === undefined
+      ? {}
+      : { renderWhitespace: renderWhitespace as EditorDisplayPrefs['renderWhitespace'] }),
+    ...(minimap === undefined ? {} : { minimap: minimap as EditorDisplayPrefs['minimap'] }),
+  });
+  return samePrefs(base, next) ? base : next;
+}
+
+/** 覆盖表的原始值只收窄类型，**校验交给 `sanitizePrefs`**（脏值回落全局，不在两处各写一套规则） */
+function numberOverride(key: Parameters<typeof workspaceOverrideFor>[0]): number | undefined {
+  const raw = workspaceOverrideFor(key);
+  return typeof raw === 'number' ? raw : undefined;
+}
+
+function stringOverride(key: Parameters<typeof workspaceOverrideFor>[0]): string | undefined {
+  const raw = workspaceOverrideFor(key);
+  return typeof raw === 'string' ? raw : undefined;
+}
+
+/**
+ * 生效偏好的订阅：全局偏好**或**活动项目/覆盖表任一变化都通知。
+ * `EditorPane` 的显示补发订这一条（原来只订全局），于是换项目当场按新项目的覆盖重排。
+ */
+export function subscribeEffectiveDisplayPrefs(listener: () => void): () => void {
+  const offGlobal = subscribeEditorDisplayPrefs(listener);
+  const offOverrides = subscribeWorkspaceOverrides(listener);
+  return () => {
+    offGlobal();
+    offOverrides();
+  };
+}
+
 /* ---------------------------- 写入口 ---------------------------- */
 
 function samePrefs(a: EditorDisplayPrefs, b: EditorDisplayPrefs): boolean {
@@ -586,7 +639,7 @@ export function modifiedEditorDisplayKeys(
  */
 export function minimapEnabledFor(
   lineCount: number,
-  pref: MinimapPref = loadEditorDisplayPrefs().minimap,
+  pref: MinimapPref = loadEffectiveDisplayPrefs().minimap,
   ctx: MinimapViewContext = {},
 ): boolean {
   const mode = normalizeMinimapPref(pref) ?? EDITOR_DISPLAY_PREF_DEFAULT.minimap;
@@ -609,7 +662,8 @@ export function minimapEnabledFor(
  */
 export function editorDisplayOptionPatch(
   lineCount: number,
-  prefs: EditorDisplayPrefs = loadEditorDisplayPrefs(),
+  // 生效值 = 全局偏好 ⊕ 当前项目覆盖（见 `loadEffectiveDisplayPrefs`）；显式注入的调用方照旧
+  prefs: EditorDisplayPrefs = loadEffectiveDisplayPrefs(),
   minimapCtx: MinimapViewContext = {},
 ): EditorOptionPatch {
   return {

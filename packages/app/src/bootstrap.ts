@@ -415,6 +415,7 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     uiSugarLift,
     uiSugarPreview,
     uiSugarEditor,
+    newKojoFile,
     market,
     uiMarket,
     uiKojoXml,
@@ -439,6 +440,7 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     legacyImport(() => import('@kojo/plugin-ui-sugar-lift')),
     legacyImport(() => import('@kojo/plugin-ui-sugar-preview')),
     legacyImport(() => import('@kojo/plugin-ui-sugar-editor')),
+    import('@kojo/plugin-ui-sugar-editor/new-file'),
     import('@kojo/plugin-kojo-market'),
     import('@kojo/plugin-ui-market'),
     import('@kojo/plugin-ui-kojo-xml'),
@@ -499,6 +501,8 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     // Monaco markers）+ 糖判定面板。语义全在 kojo-sugar 的 sugar.transpile（纯函数）
     // ——排在 kojo-sugar 之后（它 require sugar.transpile）
     ...(uiSugarEditor === null ? [] : [uiSugarEditor.createUiSugarEditorPlugin()]),
+    // 新建口上文件是 kojo2 兼容面，不能随 kojo1 旧语法插件封存；子路径只带新建贡献。
+    newKojoFile.createNewKojoFilePlugin(),
     // 口上市场 v1：服务 `market`（本地目录源装卸 + 逐文件 sha256 锚）。
     // appVersion 单一真源 = app 包清单（`packages/app/package.json`），插件源码不写版本号
     market.createKojoMarketPlugin({ appVersion: APP_VERSION }),

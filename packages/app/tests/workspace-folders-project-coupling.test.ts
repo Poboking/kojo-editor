@@ -143,7 +143,8 @@ describe('① 会话两态：有没有游戏现场，根表都按同一条判据
     // KW-4E 段②（2026-11-03）翻新：这条调用**多交一枚会话作品**（第 4 参 `workspaceSession`），
     // 根表才答得出"作品会话的根 = 这一枚作品的目录"。改前三参的旧形状不得以另一种写法回来
     // （那条三参调用正是段② 之前屏上 `workspaces 可写 0` 的成因：表里只有常驻落点根）。
-    expect(session).toContain('useWorkspaceFolders(kernel, project, extraRoots, workspaceSession);');
+    // 段② 起第 4 参是作品会话；普通文件夹 Lane A 再交第 5 参，根表才知道当前是普通目录。
+    expect(session).toContain('useWorkspaceFolders(kernel, project, extraRoots, workspaceSession, sessionFolder);');
     expect(session).not.toContain('useWorkspaceFolders(kernel, project, extraRoots);');
     expect(session).toContain('if (!kernel || sessionRoot === null) return;');
     expect(session).toContain('void kernel.fileWatch.start(watchRootsOf(workspaceFolders));');
@@ -260,27 +261,63 @@ describe('④ 面板归属与欢迎页回路（同一道闸的屏上形态）', 
     expect(read('ui/ShellLayout.tsx')).toContain('[...builtinViews, ...kernel.slots.query(\'ui.panel\')]');
   });
 
-  it('游戏域面板闸在无项目（activeAdapterId=null）时不过闸 ⇒ 面板闸不是这道卡住的', () => {
+  it('无游戏现场默认隐藏游戏项目入口；显式工作流也不替代游戏上下文', () => {
     const twins = [{ id: 'kojo-projects', pluginId: 'eratw-adapter' }, { id: 'eraakumamaid-kojo-projects', pluginId: 'eraakumamaid-adapter' }];
     const games = gameScopeByPlugin([
       { pluginId: 'eratw-adapter', adapter: { gameId: 'eratw' } },
       { pluginId: 'eraakumamaid-adapter', adapter: { gameId: 'eraakumamaid' } },
     ]);
-    expect(filterGameScopedPanels(twins, games, null).map((p) => p.id)).toEqual([
-      'kojo-projects',
-      'eraakumamaid-kojo-projects',
-    ]);
+    expect(filterGameScopedPanels(twins, games, null).map((p) => p.id)).toEqual([]);
+    expect(filterGameScopedPanels(twins, games, null, true).map((p) => p.id)).toEqual([]);
   });
 
-  it('编辑器区两态会话都渲染（游戏 / 作品），欢迎页只在**不在会话**时出现（KW4C 段③ 翻新正面照）', () => {
-    // 改前照片钉的是 `phase === 'project' && kernel && project`——那道闸让作品会话
-    // 设了 `workspaceSession` 仍落回欢迎页（点一枚作品等于没反应）。段③ 拆闸，
-    // 按本文件头纪律翻成正面照：闸认**会话根**，且旧形状不得以另一种写法回来。
+  it('独立文件走父目录普通会话；Untitled 与已另存为快照无根时都自动装回工作台', () => {
     const app = read('ui/App.tsx');
-    expect(app).toContain('kernel && editorSurfaceOpen(phase, sessionRoot)');
+    const pane = read('ui/EditorPane.tsx');
+    const recovery = read('ui/recovery-store.ts');
+    const welcome = read('ui/WelcomeView.tsx');
+    expect(app).toContain('{ pendingOpenFile: path, folderOnly: true }');
+    expect(app).toContain('openFolderSession({ dir, name: basename(dir) }, { ...opts, keepView: true })');
+    expect(app).toContain('preserveActive: true');
+    expect(app).toContain('if (found.manifest.root) {');
+    expect(app).toContain('setEditorGroups(restoreRootlessRecoveryGroups());');
+    expect(recovery).toContain('for (const path of recoveredPaths()) groups = openInActiveGroup(groups, path);');
+    expect(pane).not.toContain('entry.model.isDisposed() || isUntitledPath(path)');
+    expect(pane).toContain('const recovered = peekRecoveredContent(filePath);');
+    expect(pane).not.toContain('isUntitledPath(filePath) ? null : peekRecoveredContent(filePath)');
+    expect(pane).toContain('setDirty(dirty);\n      onDirtyChangeRef.current?.(filePath, dirty);');
+    expect(welcome).toContain("r.rootDir === '' ? '独立文件' : pathBaseName(r.rootDir)");
+    expect(welcome).toContain('（独立文件，将按所在文件夹打开）');
+    const tree = read('ui/FileTree.tsx');
+    expect(tree).toContain("view === 'kojo' && (project !== null || groups.length > 0)");
+  });
+
+  it('通用文件命令与欢迎期兜底都读取有效键位，不硬编码 Ctrl+N/O', () => {
+    const app = read('ui/App.tsx');
+    expect(app).toContain('effectiveStartupKeybindingOf,');
+    expect(app).not.toContain("from './keybindings'");
+    expect(app).toContain('keybinding: effectiveStartupKeybindingOf(NEW_FILE_COMMAND)');
+    expect(app).toContain('keybinding: effectiveStartupKeybindingOf(OPEN_FILE_COMMAND)');
+    expect(app).toContain('const newChord = newBinding === undefined ? null : parseKeybinding(newBinding);');
+    expect(app).toContain('const openChord = openBinding === undefined ? null : parseKeybinding(openBinding);');
+    expect(app).not.toContain("keybinding: 'ctrl+n'");
+    expect(app).not.toContain("keybinding: 'ctrl+o'");
+  });
+
+  it('启动后一律渲染编辑器工作台；无会话且无标签时正文区才呈现 Start Page', () => {
+    const app = read('ui/App.tsx');
+    expect(app).toContain("const workbenchMode = phase !== 'boot';");
+    expect(app).toContain('kernel && workbenchMode ? (');
+    expect(app).toContain('const showStartPage = sessionRoot === null && !hasOpenDocuments;');
+    expect(app).toContain('startPage={showStartPage ? welcomeView : undefined}');
     expect(app).not.toContain("phase === 'project' && kernel && project");
-    // 闸本体（phase 查表一族，与 `visibleProjectError` 同住）：判据 = 会话根
-    expect(read('ui/project-error-notice.tsx')).toContain("phase === 'project' && sessionRoot !== null");
+  });
+
+  it('首启纸条以通用文件/文件夹为入口，不再要求先绑定游戏根', () => {
+    const note = read('ui/DevNoteDialog.tsx');
+    expect(note).toContain('打开文件或任意文件夹即可开始，不必先绑定游戏目录。');
+    expect(note).toContain('打开文件夹\n');
+    expect(note).not.toContain('需要绑定游戏根目录');
   });
 
   it('欢迎页一键重开**直接进作品会话**，不再依赖记录里的 gameRoot（KW4C 段③）', () => {

@@ -10,6 +10,8 @@ import type {
 } from '@kojo/plugin-api';
 import { createErbParserPlugin } from '../src/plugin';
 import { erbParserTasks } from '../src/offload';
+import { collectFormPlaceholderDiagnostics, ERB_FORM_PLACEHOLDER_EXTRA } from '../src/form-placeholders';
+import { collectDataflowDiagnostics, ERB_UNUSED_LOCAL_DIM } from '../src/dataflow';
 import { makeComputeStub } from './support';
 
 /** 伪 FileIO：只用得到 readText / readTexts / walkDir / stat */
@@ -824,6 +826,73 @@ describe('erb-parser 插件 · ui.editor.codeAction（结构修复动作）', ()
   });
 });
 
+describe('erb-parser 插件 · ui.editor.codeAction（语义快修 U13）', () => {
+  const erb = 'C:/ws/包/事件.ERB';
+  const extraText = 'PRINTFORM "%1%", NAME, OTHER';
+  const dimText = ['@FOO', '#DIM UNUSED', 'RETURN 0'].join('\n');
+
+  function semanticActions(
+    writable: boolean,
+    text: string,
+    line: number | undefined,
+    diagnostics: LineDecoration[],
+    path = erb,
+    scope?: 'range' | 'document',
+  ): unknown[] {
+    const { slots } = activatePlugin(fakeIO({}, () => writable));
+    const found = slots.find((s) => s.kind === 'ui.editor.codeAction' && s.contribution.id === 'erb-semantic-fix');
+    if (!found?.contribution.provideActions) return [];
+    return found.contribution.provideActions({
+      path,
+      text,
+      project: null,
+      lineCount: text.split('\n').length,
+      ...(line === undefined ? {} : { line }),
+      diagnostics,
+      ...(scope === undefined ? {} : { scope }),
+    });
+  }
+
+  it('注册进 ui.editor.codeAction，id erb-semantic-fix，order 33', () => {
+    const { slots } = activatePlugin(fakeIO({}));
+    const found = slots.find((s) => s.kind === 'ui.editor.codeAction' && s.contribution.id === 'erb-semantic-fix');
+    expect(found?.contribution.provideActions).toBeTypeOf('function');
+    expect(found!.contribution.order).toBe(33);
+  });
+
+  it('EXTRA：可写 + 点名该波浪线 ⇒ 一条 quickfix，挂回同一条诊断、一枚编辑', () => {
+    const decos = collectFormPlaceholderDiagnostics({ path: erb, text: extraText });
+    expect(decos[0]!.code).toBe(ERB_FORM_PLACEHOLDER_EXTRA);
+    const out = semanticActions(true, extraText, 1, decos) as Array<{
+      kind?: string;
+      diagnostics?: LineDecoration[];
+      edits?: unknown[];
+    }>;
+    expect(out).toHaveLength(1);
+    expect(out[0]!.kind).toBe('quickfix');
+    expect(out[0]!.diagnostics).toEqual(decos);
+    expect(out[0]!.edits).toHaveLength(1);
+  });
+
+  it('UNUSED_LOCAL_DIM：可写 + 点名该波浪线 ⇒ 一条 quickfix', () => {
+    const decos = collectDataflowDiagnostics({ path: erb, text: dimText });
+    expect(decos[0]!.code).toBe(ERB_UNUSED_LOCAL_DIM);
+    expect(semanticActions(true, dimText, 2, decos)).toHaveLength(1);
+  });
+
+  it('不可写 / 非 ERB 方言 / 区间请求无行号 ⇒ 零动作（与结构修复同一道闸）', () => {
+    const decos = collectFormPlaceholderDiagnostics({ path: erb, text: extraText });
+    expect(semanticActions(false, extraText, 1, decos)).toEqual([]);
+    expect(semanticActions(true, extraText, 1, decos, 'C:/ws/包/事件.kojo')).toEqual([]);
+    expect(semanticActions(true, extraText, undefined, decos)).toEqual([]);
+  });
+
+  it('批量 scope:document 也供（与结构修复同一例外口径）', () => {
+    const decos = collectDataflowDiagnostics({ path: erb, text: dimText });
+    expect(semanticActions(true, dimText, undefined, decos, erb, 'document')).toHaveLength(1);
+  });
+});
+
 /**
  * LAU-D2（2026-10-27）：引擎保留名外提后的**装配接线**。
  *
@@ -841,5 +910,87 @@ describe('erb-parser 插件 · 引擎保留名接线（LAU-D2）', () => {
     const found = ((deco?.({ path: erb, text, project: null }) as LineDecoration[] | undefined) ?? [])
       .filter((d) => d.code === 'ERB_UNDEFINED_NAME');
     expect(found).toEqual([]);
+  });
+});
+
+/* ============ 治理改态 ⇒ 装饰失效广播（ERBDIAG-GOV 面板接线批） ============ */
+
+/**
+ * 开关 / 基线 / 影子档翻转改的是插件内存态，缓冲区文本版本没变 ⇒ 既有
+ * `file.changed` 刷新链不会自然触发。这里钉：五类改态之后必须逐文件发
+ * `editor.decorationsInvalidated`（既有事件，宿主收到后按路径重算波浪线），
+ * 让关掉的码消失、其余码一字不变。索引未构建时不发、不猜路径。
+ */
+describe('治理改态：翻转后逐文件发 editor.decorationsInvalidated', () => {
+  const FILE_A = '/root/a.ERB';
+  const FILE_B = '/root/sub/b.ERB';
+
+  async function setupGovernance() {
+    const activated = activatePlugin(
+      fakeIO({
+        [FILE_A]: '@ALPHA\nPRINTL 1\n',
+        [FILE_B]: '@BETA\nPRINTL 2\n',
+      }),
+    );
+    const parser = activated.services.get('erb.parser') as ErbParserService;
+    await parser.buildIndex(['/root']);
+    const invalidated: string[] = [];
+    activated.bus.on('editor.decorationsInvalidated', (ev) => {
+      invalidated.push((ev as { filePath: string }).filePath);
+    });
+    return { ...activated, parser, invalidated };
+  }
+
+  it('按码关闭 ⇒ 已索引两份文件各失效一次；恢复时再广播一轮', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.setDiagnosticCodeDisabled!('ERB_ARITY_MISMATCH', true);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    expect(parser.governanceSnapshot!().disabledCodes).toContain('ERB_ARITY_MISMATCH');
+    invalidated.length = 0;
+    await parser.setDiagnosticCodeDisabled!('ERB_ARITY_MISMATCH', false);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+  });
+
+  it('按规则关闭 ⇒ 两份文件各失效一次；快照跟随名单', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.setDiagnosticRuleDisabled!('arity', true);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    expect(parser.governanceSnapshot!().disabledRules).toContain('arity');
+  });
+
+  it('影子档放行 / 收回 ⇒ 两份文件各失效一次，快照跟随', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.setMissingRequiredEnabled!(true);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    expect(parser.governanceSnapshot!().missingRequiredEnabled).toBe(true);
+    invalidated.length = 0;
+    await parser.setMissingRequiredEnabled!(false);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+  });
+
+  it('冻结 / 清空基线 ⇒ 两份文件各失效一次', async () => {
+    const { parser, invalidated } = await setupGovernance();
+    await parser.freezeDiagnosticBaseline!([
+      { path: FILE_A, code: 'ERB_UNDEFINED_NAME', line: 2, message: '用了没定义的名字' },
+    ]);
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+    invalidated.length = 0;
+    await parser.clearDiagnosticBaseline!();
+    expect([...invalidated].sort()).toEqual([FILE_A, FILE_B]);
+  });
+
+  it('索引未构建 ⇒ 改态不发失效事件（不炸、不猜路径）', async () => {
+    const activated = activatePlugin(fakeIO({}));
+    const parser = activated.services.get('erb.parser') as ErbParserService;
+    const invalidated: string[] = [];
+    activated.bus.on('editor.decorationsInvalidated', (ev) => {
+      invalidated.push((ev as { filePath: string }).filePath);
+    });
+    await parser.setDiagnosticCodeDisabled!('ERB_ARITY_MISMATCH', true);
+    await parser.setDiagnosticRuleDisabled!('arity', true);
+    await parser.setMissingRequiredEnabled!(true);
+    await parser.freezeDiagnosticBaseline!([]);
+    await parser.clearDiagnosticBaseline!();
+    expect(invalidated).toEqual([]);
   });
 });

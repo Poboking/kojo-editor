@@ -19,6 +19,14 @@ import {
   SIZE_LIMITS,
   type LayoutState,
 } from '../src/ui/layout';
+import {
+  filterProjectWorkflowCommands,
+  isGameProjectPanel,
+  isProjectWorkflowPanel,
+  projectWorkflowEnabledFor,
+  readProjectWorkflow,
+  setProjectWorkflow,
+} from '../src/ui/project-workflow';
 
 /**
  * 壳层布局模型单测（2026-10-12 审阅补测批）。
@@ -56,6 +64,7 @@ function installStorage(s: Storage): void {
 }
 
 afterEach(() => {
+  setProjectWorkflow(null, false);
   installStorage(fakeStorage());
 });
 
@@ -169,12 +178,72 @@ describe('游戏域面板闸（活动栏两枚「工作区」图标修复）', (
     expect(scoped.some((p) => p.id === 'kojo.files')).toBe(true);
   });
 
-  it('activeGameId 为 null（无项目 / 旧消费方）⇒ 不过闸，行为与改动前逐字一致', () => {
-    expect(filterGameScopedPanels(twins(), games, null).map((p) => p.id)).toEqual([
-      'kojo-projects',
-      'eraakumamaid-kojo-projects',
+  it('activeGameId 为 null ⇒ 默认隐藏口上高级面与游戏项目入口，保留普通内建视图', () => {
+    expect(filterGameScopedPanels(twins(), games, null).map((p) => p.id)).toEqual(['kojo.files']);
+  });
+
+  it('普通文件夹显式开启后恢复游戏无关高级面；无游戏现场仍不展示两个适配器的项目入口', () => {
+    expect(filterGameScopedPanels(twins(), games, null, true).map((p) => p.id)).toEqual([
       'state-replay',
       'kojo.files',
+    ]);
+  });
+
+  it('游戏项目始终保留既有能力，不依赖显式工作流开关', () => {
+    setProjectWorkflow('C:/Game', false);
+    expect(filterGameScopedPanels(twins(), games, 'eratw').map((p) => p.id)).toEqual([
+      'kojo-projects',
+      'state-replay',
+      'kojo.files',
+    ]);
+  });
+
+  it('显式开启只对当前根生效，不串到另一个普通文件夹', () => {
+    setProjectWorkflow('C:/Author/A', true);
+    expect(projectWorkflowEnabledFor('C:/Author/A', false)).toBe(true);
+    expect(projectWorkflowEnabledFor('C:/Author/B', false)).toBe(false);
+    setProjectWorkflow('C:/Author/B', false);
+    expect(filterGameScopedPanels(twins(), games, null).map((p) => p.id)).toEqual(['kojo.files']);
+  });
+
+  it('口上高级插件按 id / pluginId 分类，普通文件、搜索、大纲、问题与插件状态不受影响', () => {
+    const all = [
+      panel('kojo.files'),
+      panel('kojo.search'),
+      panel('kojo.outline'),
+      panel('kojo.problems'),
+      panel('plugin-status'),
+      panel('kojo-navigator', { pluginId: 'ui-kojo-navigator' }),
+      panel('market', { pluginId: 'ui-market' }),
+      panel('state-replay', { pluginId: 'ui-state-replay' }),
+      panel('archive-browser', { pluginId: 'ui-archive-browser' }),
+      panel('snapshot-injector', { pluginId: 'ui-snapshot-injector' }),
+      panel('condition-matrix', { pluginId: 'ui-condition-matrix' }),
+      panel('value-looker', { pluginId: 'ui-value-looker' }),
+      panel('kojo-xml', { pluginId: 'ui-kojo-xml' }),
+      panel('sugar-preview', { pluginId: 'ui-sugar-preview' }),
+      panel('sugar-verdict', { pluginId: 'ui-sugar-editor' }),
+      panel('kojo.kojo2preview'),
+    ];
+    expect(filterGameScopedPanels(all, games, null).map((p) => p.id)).toEqual([
+      'kojo.files',
+      'kojo.search',
+      'kojo.outline',
+      'kojo.problems',
+      'plugin-status',
+    ]);
+    expect(all.filter((p) => isProjectWorkflowPanel(p, games)).map((p) => p.id)).toEqual([
+      'kojo-navigator',
+      'market',
+      'state-replay',
+      'archive-browser',
+      'snapshot-injector',
+      'condition-matrix',
+      'value-looker',
+      'kojo-xml',
+      'sugar-preview',
+      'sugar-verdict',
+      'kojo.kojo2preview',
     ]);
   });
 
@@ -188,6 +257,12 @@ describe('游戏域面板闸（活动栏两枚「工作区」图标修复）', (
     ]);
   });
 
+  it('游戏项目入口按面板 id 约定识别，不依赖宿主登记具体游戏名', () => {
+    expect(isGameProjectPanel(panel('kojo-projects'), new Map())).toBe(true);
+    expect(isGameProjectPanel(panel('another-kojo-projects'), new Map())).toBe(true);
+    expect(isGameProjectPanel(panel('kojo.files'), new Map())).toBe(false);
+  });
+
   it('映射来自 `game.adapter` 槽：贡献方插件 id → 它认的游戏 id（无 pluginId 的贡献不入表）', () => {
     const m = gameScopeByPlugin([
       { pluginId: 'eratw-adapter', adapter: { gameId: 'eratw' } },
@@ -198,6 +273,32 @@ describe('游戏域面板闸（活动栏两枚「工作区」图标修复）', (
       ['eratw-adapter', 'eratw'],
       ['eraakumamaid-adapter', 'eraakumamaid'],
     ]);
+  });
+  it('口上高级命令与面板同闸：未开启只休眠高级命令，显式开启后原样恢复', () => {
+    const commands = [
+      { id: 'workbench.newFile' },
+      { id: 'workbench.openFile' },
+      { id: 'workbench.enableKojoWorkflow' },
+      { id: 'workbench.stateReplay' },
+      { id: 'workbench.toggleSugarView' },
+      { id: 'workbench.kojo2Migrate' },
+      { id: 'kojo.newKojoFile' },
+      { id: 'kojo2.project.compile' },
+    ];
+    expect(filterProjectWorkflowCommands(commands, false).map((c) => c.id)).toEqual([
+      'workbench.newFile',
+      'workbench.openFile',
+      'workbench.enableKojoWorkflow',
+    ]);
+    expect(filterProjectWorkflowCommands(commands, true)).toEqual(commands);
+  });
+
+  it('工作流根只认真实会话根，Start Page 的常驻作品目录不构成口上上下文', () => {
+    const projectView = readFileSync(new URL('../src/ui/ProjectView.tsx', import.meta.url), 'utf8');
+    expect(projectView).toContain(
+      'const workflowRootKey = project?.rootDir ?? sessionWorkspace?.dir ?? sessionFolder?.dir ?? null;',
+    );
+    expect(projectView).not.toContain('const workflowRootKey = project?.rootDir ?? displayRoot;');
   });
 });
 
@@ -345,6 +446,129 @@ describe('持久化状态与当前贡献的清洗', () => {
     expect(reconcileLayout({ zen: 'yes' as never }, org).zen).toBe(false);
   });
 });
+describe('口上工作流休眠布局记忆', () => {
+  const ordinary = [
+    panel('kojo.files', { group: 'explorer', order: 30 }),
+    panel('kojo.search', { group: 'explorer', order: 40 }),
+    panel('kojo.outline', { group: 'explorer', order: 45 }),
+    panel('kojo.problems', { location: 'bottom', defaultActive: false }),
+  ];
+  const advanced = [
+    ...ordinary,
+    panel('market', { order: 85, pluginId: 'ui-market' }),
+    panel('state-replay', { location: 'aux', defaultActive: false, pluginId: 'ui-state-replay' }),
+    panel('kojo.kojo2preview', { location: 'bottom', defaultActive: false }),
+  ];
+
+  it('默认隐藏高级面时仍保留其位置、浮动、dock、高度与激活记忆；未知幽灵照旧清洗', () => {
+    const persisted: Partial<LayoutState> = {
+      sidebar: { visible: true, size: 310, active: 'panel:market' },
+      aux: { visible: true, size: 430, active: 'state-replay' },
+      bottom: { visible: true, size: 260, active: 'kojo.kojo2preview' },
+      panelLocations: {
+        market: 'sidebar',
+        'state-replay': 'aux',
+        'kojo.kojo2preview': 'bottom',
+        ghost: 'aux',
+      },
+      floating: {
+        market: { x: 80, y: 90, w: 700, h: 500 },
+        ghost: { x: 1, y: 2, w: 300, h: 200 },
+      },
+      bottomDock: ['kojo.problems', 'kojo.kojo2preview', 'ghost'],
+      bottomHeights: { 'kojo.problems': 120, 'kojo.kojo2preview': 240, ghost: 99 },
+    };
+    const st = reconcileLayout(persisted, organizePanels(filterGameScopedPanels(advanced, new Map(), null), {}));
+    expect(st.sidebar.active).toBe('panel:market');
+    expect(st.aux.active).toBe('state-replay');
+    expect(st.bottom.active).toBe('kojo.kojo2preview');
+    expect(st.panelLocations).toEqual({
+      market: 'sidebar',
+      'state-replay': 'aux',
+      'kojo.kojo2preview': 'bottom',
+    });
+    expect(st.floating).toEqual({ market: { x: 80, y: 90, w: 700, h: 500 } });
+    expect(st.bottomDock).toEqual(['kojo.problems', 'kojo.kojo2preview']);
+    expect(st.bottomHeights).toEqual({ 'kojo.problems': 120, 'kojo.kojo2preview': 240 });
+  });
+
+  it('游戏项目入口休眠时也保留命名空间面板的位置与激活记忆', () => {
+    const id = 'another-kojo-projects';
+    const st = reconcileLayout(
+      {
+        sidebar: { visible: true, size: 300, active: `panel:${id}` },
+        aux: { visible: true, size: 390, active: id },
+        panelLocations: { [id]: 'aux' },
+        floating: { [id]: { x: 40, y: 50, w: 640, h: 420 } },
+      },
+      organizePanels(ordinary, {}),
+    );
+    expect(st.sidebar.active).toBe(`panel:${id}`);
+    expect(st.aux.active).toBe(id);
+    expect(st.panelLocations).toEqual({ [id]: 'aux' });
+    expect(st.floating).toEqual({ [id]: { x: 40, y: 50, w: 640, h: 420 } });
+  });
+
+  it('隐藏 → 持久化 → 显式重开可逐项恢复同一份布局', () => {
+    installStorage(fakeStorage());
+    const full = organizePanels(filterGameScopedPanels(advanced, new Map(), null, true), {
+      market: 'aux',
+      'state-replay': 'sidebar',
+      'kojo.kojo2preview': 'bottom',
+    });
+    const remembered = reconcileLayout(
+      {
+        sidebar: { visible: true, size: 300, active: 'panel:state-replay' },
+        aux: { visible: true, size: 400, active: 'market' },
+        bottom: { visible: true, size: 220, active: 'kojo.kojo2preview' },
+        panelLocations: { market: 'aux', 'state-replay': 'sidebar', 'kojo.kojo2preview': 'bottom' },
+        floating: { market: { x: 20, y: 30, w: 640, h: 480 } },
+        bottomDock: ['kojo.kojo2preview'],
+        bottomHeights: { 'kojo.kojo2preview': 210 },
+      },
+      full,
+    );
+    saveLayout(remembered);
+    const hidden = reconcileLayout(loadLayout(), organizePanels(filterGameScopedPanels(advanced, new Map(), null), {}));
+    expect(hidden.sidebar.active).toBe('panel:state-replay');
+    expect(hidden.panelLocations).toEqual(remembered.panelLocations);
+    expect(hidden.floating).toEqual(remembered.floating);
+    expect(hidden.bottomDock).toEqual(remembered.bottomDock);
+    expect(hidden.bottomHeights).toEqual(remembered.bottomHeights);
+    saveLayout(hidden);
+    const reopened = reconcileLayout(loadLayout(), full);
+    expect(reopened).toEqual(hidden);
+  });
+});
+
+describe('ProjectView 的 ERB-first 工作流入口', () => {
+  const source = readFileSync(fileURLToPath(new URL('../src/ui/ProjectView.tsx', import.meta.url)), 'utf8');
+
+  it('文件树标题去口上化且仍以 order 30 保持默认焦点', () => {
+    expect(source).toMatch(/id: 'kojo\.files',\s+title: '文件',\s+icon: 'files',\s+order: 30/);
+  });
+
+  it('命令面板提供当前文件夹显式开启 / 关闭入口，不设默认快捷键', () => {
+    expect(source).toContain("id: 'workbench.enableKojoWorkflow'");
+    expect(source).toContain("id: 'workbench.disableKojoWorkflow'");
+    expect(source).toContain("ensureProjectPlugins(kernel)");
+    expect(source).toContain("setProjectWorkflow(rootKey, true)");
+    expect(source).toContain("setProjectWorkflow(rootKey, false)");
+    expect(source).not.toMatch(/id: 'workbench\.(?:enable|disable)KojoWorkflow',\s*title: [^\n]+,\s*category: [^\n]+,\s*keybinding:/);
+  });
+
+  it('空态保留普通 ERB 编辑 / 保存口径，开启前不展示口上教学或新建口上入口', () => {
+    expect(source).toContain('普通 ERB 文件按当前写权限编辑、保存');
+    expect(source).not.toContain('（口上域全量）');
+    expect(source).toMatch(/kojoWorkflowEnabled && workbench\?\.hasCommand\(WellKnownCommands\.NewKojoFile\)/);
+  });
+
+  it('工作流状态参与内建视图重算，但不伪造游戏 adapter 上下文', () => {
+    expect(source).toContain('[fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView, kojoWorkflowEnabled, workflow, sessionRoot]');
+    expect(source).toContain('activeAdapterId={project?.adapterId ?? null}');
+  });
+});
+
 /**
  * 设置页三个开关背后的 reducer（2026-10-13 设置页归一批搬来并可测）。
  *
@@ -516,6 +740,22 @@ describe('持久化清洗的漏网分支', () => {
     );
     expect(st.sidebar.size).toBe(DEFAULT_SIDEBAR_SIZE);
     expect(st.bottom.size).toBe(DEFAULT_BOTTOM_SIZE);
+  });
+
+  it('bottomDock 混入非字符串不会污染休眠判定或阻塞启动', () => {
+    const st = reconcileLayout(
+      { bottomDock: ['conv', 42, null, 'kojo.kojo2preview'] as never },
+      organizePanels(zenPanels, {}),
+    );
+    expect(st.bottomDock).toEqual(['conv', 'kojo.kojo2preview']);
+  });
+
+  it('底栏自定义顺序按持久化顺序保留，重复项与幽灵项清洗掉', () => {
+    const st = reconcileLayout(
+      { bottomDock: ['kojo.kojo2preview', 'conv', 'kojo.kojo2preview', 'ghost'] },
+      organizePanels(zenPanels, {}),
+    );
+    expect(st.bottomDock).toEqual(['kojo.kojo2preview', 'conv']);
   });
 
   it('override 指向已注销面板时整条丢弃，同批有效条目仍保留（排骨架只认当前贡献）', () => {

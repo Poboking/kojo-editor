@@ -60,6 +60,7 @@ export const ICONS = {
       {stroke('M9 1.8v3.5h2.5')}
     </>
   ),
+  folder: stroke('M2.2 4.2h4.1l1.4-1.7h5.2l1.1 1.7h-.2v9.3H2.2z'),
   home: (
     <>
       {stroke('M2.4 7.6 8 2.6l5.6 5')}
@@ -293,6 +294,14 @@ export const ICONS = {
       {stroke('M2.8 13.2 11.2 4.8')}
       {stroke('M13 1.8v2M12 2.8h2')}
       <circle key="s" cx="13.2" cy="5.9" r="1.05" />
+    </>
+  ),
+  // 忽略 / 抑制类动作（`problem-menu` 的「忽略此条诊断」）：眼睛加一道斜杠
+  'eye-off': (
+    <>
+      {stroke('M1.8 8s2.4-4.2 6.2-4.2S14.2 8 14.2 8 11.8 12.2 8 12.2 1.8 8 1.8 8z')}
+      <circle key="p" cx="8" cy="8" r="1.9" />
+      {stroke('M2.6 13.4 13.4 2.6')}
     </>
   ),
 

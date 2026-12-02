@@ -12,8 +12,9 @@
  * 原样找；`.*`、`(` 这类字符不被当成模式（问题面板是检索框，不是正则控制台）。
  */
 
-import { shortPath } from '@kojo/plugin-api';
-import type { EditorProblem } from './problem-store';
+import { diagnosticDisplay, shortPath } from '@kojo/plugin-api';
+import { parseSuppressDirectives } from '@kojo/plugin-erb-parser';
+import type { EditorProblem, GovernanceHost } from './problem-store';
 
 /* ══════════════════════════ ① 过滤（严重级 + 来源 + 文本子串） ══════════════════════════ */
 
@@ -312,5 +313,103 @@ export function filterOfPrefs(prefs: ProblemFilterPrefs): ProblemFilter {
     severities: new Set(prefs.severities),
     sources: prefs.source === null ? null : new Set([prefs.source]),
     text: prefs.text,
+  };
+}
+
+/* ══════════════════════════ ④ 治理读数（ERBDIAG-GOV 面板接线批） ══════════════════════════ */
+
+/** 一枚被按码关闭的码（呈现名走 `diagnosticDisplay` 唯一真源；未登记码回落原码） */
+export interface GovernanceCodeRow {
+  readonly code: string;
+  readonly name: string;
+  readonly title: string;
+}
+
+/** 一条被按规则关闭的规则（规则键原样上屏；不编造中文标签） */
+export interface GovernanceRuleRow {
+  readonly rule: string;
+}
+
+/** 一条文件内抑制指令（行尾 `; kojo:ignore …`；解析判据单源在 erb-parser offload） */
+export interface SuppressionRow {
+  readonly path: string;
+  readonly line: number;
+  /** true = 整行全部可抑制码（wildcard） */
+  readonly wildcard: boolean;
+  /** 点名的码（大写归一、排序后出；wildcard 时空数组） */
+  readonly codes: readonly string[];
+}
+
+/** 面板治理区的整体投影 */
+export interface GovernanceReadout {
+  /** 座已装配且服务快照可取；false ⇒ 面板不画治理区 */
+  readonly available: boolean;
+  readonly codeRows: readonly GovernanceCodeRow[];
+  readonly ruleRows: readonly GovernanceRuleRow[];
+  readonly suppressRows: readonly SuppressionRow[];
+  readonly baselineCount: number;
+  readonly missingRequiredEnabled: boolean;
+}
+
+const EMPTY_GOVERNANCE_READOUT: GovernanceReadout = {
+  available: false,
+  codeRows: [],
+  ruleRows: [],
+  suppressRows: [],
+  baselineCount: 0,
+  missingRequiredEnabled: false,
+};
+
+/**
+ * 从宿主座折出治理读数（纯函数；不碰 React / Monaco）。
+ *
+ * 真源口径：
+ * - 关闭码 / 关闭规则 / 基线数 / 影子档状态 ⇒ 服务 `governanceSnapshot()` 同一份内存态，
+ *   面板不从问题条目反推名单（两份真值迟早分叉）；
+ * - 文件内抑制清单 ⇒ 复用 erb-parser 的 `parseSuppressDirectives` 纯解析器，按已打开
+ *   文档文本逐行解析；文档未打开 ⇒ 跳过，不读盘猜。
+ *
+ * 边界：只枚举入参 `paths`（= problem-store 注册表当前覆盖的路径）；未打开且无可见
+ * 问题的文件不在此列——其抑制指令仍留在源文件行尾，编辑器内 💡 / 注释可见。
+ */
+export function buildGovernanceReadout(
+  host: GovernanceHost | null,
+  paths: readonly string[],
+): GovernanceReadout {
+  if (host === null) return EMPTY_GOVERNANCE_READOUT;
+  const snap = host.snapshot();
+  if (snap === null) return EMPTY_GOVERNANCE_READOUT;
+
+  const codeRows: GovernanceCodeRow[] = snap.disabledCodes.map((code) => {
+    const d = diagnosticDisplay(code);
+    return { code: d.code, name: d.name, title: d.title };
+  });
+  const ruleRows: GovernanceRuleRow[] = snap.disabledRules.map((rule) => ({ rule }));
+
+  const suppressRows: SuppressionRow[] = [];
+  const seen = new Set<string>();
+  for (const path of paths) {
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const doc = host.documentOf(path);
+    if (doc === null) continue;
+    const { directives } = parseSuppressDirectives(doc.text.split(/\r?\n/));
+    for (const directive of directives.values()) {
+      suppressRows.push({
+        path,
+        line: directive.line,
+        wildcard: directive.wildcard,
+        codes: [...directive.codes].sort(),
+      });
+    }
+  }
+
+  return {
+    available: true,
+    codeRows,
+    ruleRows,
+    suppressRows,
+    baselineCount: snap.baselineCount,
+    missingRequiredEnabled: snap.missingRequiredEnabled,
   };
 }

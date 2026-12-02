@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import type { Kernel } from '@kojo/kernel';
 import type { ErbIndex, GameProject, OpJournal, RecentProject, UIPanelContribution } from '@kojo/plugin-api';
 import { KernelServices, NAV_SCOPE_EVENT, WellKnownCommands, WellKnownServices, activeGameAdapter } from '@kojo/plugin-api';
@@ -10,6 +10,9 @@ import { OutlinePanel } from './OutlinePanel';
 import { kojo2PreviewBottomView } from './kojo2-preview-host';
 import { affectsKojoTree, createEventCoalescer } from './external-change';
 import { FileTree } from './FileTree';
+import { GitPanel } from './GitPanel';
+import { joinPath } from './file-tree-ops';
+import { trustBannerText } from './workspace-trust';
 import { compareSelectedRequest } from './file-tree-compare';
 import { revealInExplorer } from './reveal-explorer';
 import { ShellLayout, setShellEditorStatus, type EditorStatusInfo, type WorkbenchApi } from './ShellLayout';
@@ -23,7 +26,7 @@ import {
   setActiveScope,
   type SearchScopeCatalog,
 } from './search-scope';
-import { createSourceFileCache, mergeCandidatePaths } from './commands';
+import { createSourceFileCache, formatKeybinding, mergeCandidatePaths } from './commands';
 import { createFileReplaceRunner } from './search-replace-exec';
 import { editorModelPool } from './editor-model-pool-instance';
 import { createProjectNameLedger } from './name-ledger';
@@ -38,6 +41,7 @@ import {
   scanRootsOf,
   searchRootsOf,
   sessionDisplayRootOf,
+  type SessionFolderRoot,
   type SessionWorkspaceRoot,
   type WorkspaceFolder,
 } from './workspace-folders';
@@ -51,6 +55,7 @@ import { requestTabCycle } from './tab-cycle';
 // `editor-editability.ts`（与 `EditorPane` 同一把尺子），这里只做接线：订阅变更 + 现算档位表。
 import { tabRailsOf, useEditabilityRevision } from './editor-editability';
 import { useDirectMode } from './direct-mode';
+import { NEW_FILE_COMMAND, OPEN_FILE_COMMAND } from './untitled-document';
 import { setKojoXmlSchemaSource } from '../monaco/kojo-xml-providers';
 import { setKojoXmlDialectSource } from '../monaco/kojo-xml-diagnostics';
 import { resolveDocumentDialect } from './dialect-binding';
@@ -59,6 +64,12 @@ import type { ActiveFileSymbolSource } from './palette-search';
 import type { BatchCloseMode, OpenFileOptions } from './tabs-ops';
 import { TAB_DRAG_MIME, decodeTabDragPayload, type TabMenuGroupRef } from './tabs-ops';
 import { alignSplitSizes, splitFlexOf, splitSizesFromWidths, type EditorGroupState, type GroupsOrientation } from './editor-groups';
+import {
+  projectWorkflowEnabledFor,
+  readProjectWorkflow,
+  setProjectWorkflow,
+  subscribeProjectWorkflow,
+} from './project-workflow';
 
 /**
  * `Ctrl+P` 里 `@` 模式的数据源：**模块级常量函数**（引用恒定 ⇒ 面板的 memo 不被每帧新闭包打穿）。
@@ -90,6 +101,8 @@ interface Props {
    * 作品的常驻落点根（那一格画出来就是段③ 屏上的 `workspaces 可写 0`）。
    */
   sessionWorkspace: SessionWorkspaceRoot | null;
+  /** 普通文件夹会话（与作品会话互斥）；可写性由宿主按 io 事实交给根模型。 */
+  sessionFolder: SessionFolderRoot | null;
   index: ErbIndex | null;
   indexing: boolean;
   /** 索引构建失败原因（P0 实机反馈：两个树同时空必须能自解释，不能静默） */
@@ -170,6 +183,8 @@ interface Props {
   onSaveAll: () => Promise<boolean>;
   /** 真另存为（1028 批；命令面板 `workbench.saveAs` 的同一条落地处，宿主 App.saveAs） */
   onSaveAs: () => Promise<void>;
+  /** Untitled 首次保存（宿主系统另存为 / exportFile 编排） */
+  onSaveUntitled?: (path: string) => Promise<boolean>;
   /** 编辑器脏状态上抛（按路径；宿主维护 dirtyPaths） */
   onDirtyChange?: (path: string, dirty: boolean) => void;
   /** 编辑器动作句柄注册（按组；宿主"保存并关闭 / 全部保存"流程跨组归集） */
@@ -181,6 +196,11 @@ interface Props {
   writable: boolean;
   /** 重授权入口（徽章点击 / 通知 action 共用） */
   onReauth: () => void;
+  /**
+   * 打开「开发者的碎碎念」纸条（EDW-P0-ONBOARD）：首启不再自弹，入口在设置页「关于」。
+   * 缺省 = 关于节不画那颗按钮（不留点了没反应的入口）。
+   */
+  onOpenDevNote?: () => void;
   /**
    * 文件树编辑的脏标签守门（B1）：删除/重命名前由树侧询问宿主——标签状态单源在 App，
    * 这里只做透传接线（与 onOpenFile 同形）。
@@ -206,6 +226,17 @@ interface Props {
    * 缺省 ⇒ 组头不画那颗按钮（没有落地面就不摆一个点了没反应的按钮）。
    */
   onRemoveExtraRoot?: (dir: string) => void;
+  /** 附加根逐根授权（EDW-WS-MODEL 第三格）：根头「只读 / 可写」标签变按钮的两条落地通道 */
+  onGrantRootWrite?: (dir: string) => void;
+  onRevokeRootWrite?: (dir: string) => void;
+  /**
+   * 工作区信任（EDW-WS-MODEL 第四格）：`true` = 这个目录是读回来的且没有信任记录
+   * ——项目插件没载入、自动保存被闸住。真源在宿主（`use-project-session` 的
+   * `resolveTrust`），这里只摆横幅与那颗按钮。
+   */
+  trustRestricted?: boolean;
+  /** 横幅按钮：信任并重新加载（宿主按第一手档重开一次） */
+  onTrustWorkspace?: (dir: string) => void;
   /**
    * 分屏比例（WS-06）：长度 = 组数 - 1 的归一份额（末组吃剩余）。缺省 / 长度不符
    * ⇒ 均分（与旧行为逐字一致）。宿主是真源，这里只渲染；拖动过程**不**回写。
@@ -222,6 +253,8 @@ interface Props {
   onOpenProject?: (dir: string) => void;
   /** 「打开项目文件夹…」入口（系统目录对话框；与欢迎页同一个 chooseAndOpen） */
   onOpenProjectFolder?: () => void;
+  /** 无会话、无标签时在工作台正文区呈现的 Start Page。 */
+  startPage?: ReactElement;
   /**
    * 宿主追加的壳层命令（K2-MIGRATE-MOUNT）：命令表在这里合并，**注册源仍在宿主**
    * （`App.tsx` 按开关注入 `kojo2-migrate-entry.ts` 的 `commands()`；开关关 ⇒ 空数组
@@ -294,6 +327,10 @@ interface GroupCallbacks {
   readonly onMoveTabToGroup: (p: string, targetGroupId: string, toIndex?: number) => void;
 }
 
+function EmptyFilesPanel() {
+  return null;
+}
+
 /**
  * 项目视图（UI 重设计批 P1；P3 多标签）：壳层 = 五区布局（ShellLayout），
  * 编辑器区内容 = 标签栏 + 只读横幅 + 编辑器/空态。
@@ -305,6 +342,7 @@ export function ProjectView({
   kernel,
   project,
   sessionWorkspace,
+  sessionFolder,
   index,
   indexing,
   indexError,
@@ -338,23 +376,30 @@ export function ProjectView({
   onRequestCloseTab,
   onSaveAll,
   onSaveAs,
+  onSaveUntitled,
   onDirtyChange,
   registerActions,
   onClose,
   onReload,
   writable,
   onReauth,
+  onOpenDevNote,
   guardFileOp,
   onFilesGone,
   registerTreeRefresh,
   extraRoots,
   onAddExtraRoot,
   onRemoveExtraRoot,
+  onGrantRootWrite,
+  onRevokeRootWrite,
+  trustRestricted = false,
+  onTrustWorkspace,
   splitSizes,
   onSplitSizesChange,
   recentProjects,
   onOpenProject,
   onOpenProjectFolder,
+  startPage,
   extraShellCommands,
 }: Props): ReactElement {
   /**
@@ -474,13 +519,28 @@ export function ProjectView({
    * 变化信号与监视那条同源（`use-workspace-folders.ts`），所以"作品建好了但
    * 树里看不见"这类裂缝不会再出现。
    */
-  const workspaceFolders = useWorkspaceFolders(kernel, project, extraRoots, sessionWorkspace);
+  const workspaceFolders = useWorkspaceFolders(kernel, project, extraRoots, sessionWorkspace, sessionFolder);
   /**
    * 这一会话的**显示根**（KW4C 段③）：相对路径标签、diff 标题、跨标签右键这些
    * "以谁为原点看路径"的地方一律问这张表（游戏会话 = 游戏根，逐字不变；作品会话 =
    * 作品目录）。判据单源在 `workspace-folders.ts`，这里不比对路径、不自拼回落。
    */
   const displayRoot = useMemo(() => sessionDisplayRootOf(workspaceFolders), [workspaceFolders]);
+  /**
+   * 普通文件夹的「口上工作流」只控制高级 UI 是否出现：不转换项目、不写盘、不替代保存。
+   * 游戏项目由真实 adapter 上下文直接开启；按根隔离，切文件夹不会把上一处的偏好带过来。
+   */
+  const workflowRootKey = project?.rootDir ?? sessionWorkspace?.dir ?? sessionFolder?.dir ?? null;
+  const sessionRoot = workflowRootKey;
+  const gameDetected = project !== null;
+  const workflow = useSyncExternalStore(subscribeProjectWorkflow, readProjectWorkflow, readProjectWorkflow);
+  const kojoWorkflowEnabled = projectWorkflowEnabledFor(workflowRootKey, gameDetected, workflow);
+  useLayoutEffect(() => {
+    setProjectWorkflow(workflowRootKey, gameDetected);
+  }, [workflowRootKey, gameDetected]);
+  const workflowRootKeyRef = useRef(workflowRootKey);
+  workflowRootKeyRef.current = workflowRootKey;
+  const workflowLoadingRef = useRef(false);
   /** 壳层工作台 API（空态动作按钮：快速打开 / 命令面板 / 新建口上文件） */
   const [workbench, setWorkbench] = useState<WorkbenchApi | null>(null);
   /** Ctrl+W 命令读最新活动标签（壳层命令注册一次，闭包外取值） */
@@ -619,8 +679,67 @@ export function ProjectView({
   // 编辑器区壳层命令（P3：关闭标签 / 全部保存——容器语义，零业务知识）。
   // 键位从键位注册表现取（R8）：缺省 + 用户改键覆盖，kbVersion 变化即重建。
   const kbVersion = useKeybindingsVersion();
+  const fileShortcutLabels = useMemo(() => {
+    const label = (id: string): string | null => {
+      const binding = effectiveKeybindingOf(id);
+      return binding === undefined ? null : formatKeybinding(binding);
+    };
+    return { newFile: label(NEW_FILE_COMMAND), openFile: label(OPEN_FILE_COMMAND) };
+  }, [kbVersion]);
+  const enableKojoWorkflow = useCallback(() => {
+    const rootKey = workflowRootKeyRef.current;
+    if (rootKey === null) return;
+    if (workflowLoadingRef.current) {
+      notify({ kind: 'info', message: '正在为当前文件夹装载口上工具，请稍候。' });
+      return;
+    }
+    workflowLoadingRef.current = true;
+    notify({ kind: 'info', message: '正在为当前文件夹装载口上工具…' });
+    void import('../bootstrap')
+      .then(({ ensureProjectPlugins }) => ensureProjectPlugins(kernel))
+      .then(() => {
+        if (workflowRootKeyRef.current !== rootKey) {
+          notify({ kind: 'info', message: '文件夹已切换，本轮没有开启旧文件夹的口上工作流。' });
+          return;
+        }
+        setProjectWorkflow(rootKey, true);
+        notify({
+          kind: 'info',
+          message: '已开启口上工作流；未移动或改写文件，普通 ERB 的编辑和保存方式不变。',
+        });
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        notify({ kind: 'error', message: `口上工作流开启失败，仍保持普通文件夹模式：${message}` });
+      })
+      .finally(() => {
+        workflowLoadingRef.current = false;
+      });
+  }, [kernel, notify]);
+  const disableKojoWorkflow = useCallback(() => {
+    const rootKey = workflowRootKeyRef.current;
+    if (rootKey === null) return;
+    setProjectWorkflow(rootKey, false);
+    notify({ kind: 'info', message: '已关闭当前文件夹的口上高级工具；普通 ERB 编辑与保存不受影响。' });
+  }, [notify]);
   const extraCommands = useMemo<readonly ShellCommandSpec[]>(
     () => [
+      // 普通文件夹显式升级入口：只在命令面板出现，不抢默认焦点，也不设默认快捷键。
+      ...(project === null && workflowRootKey !== null
+        ? kojoWorkflowEnabled
+          ? [{
+              id: 'workbench.disableKojoWorkflow',
+              title: '关闭口上工作流',
+              category: '工作台',
+              run: disableKojoWorkflow,
+            }]
+          : [{
+              id: 'workbench.enableKojoWorkflow',
+              title: '开启口上工作流',
+              category: '工作台',
+              run: enableKojoWorkflow,
+            }]
+        : []),
       {
         id: 'workbench.closeActiveTab',
         title: '关闭当前标签',
@@ -899,7 +1018,7 @@ export function ProjectView({
     // kbVersion 是真实依赖：改键覆盖 → 版本号自增 → 命令表带新键位重建。
     // groups 也是：三条 MM-9 命令（splitEditorDown / setGroupsColumn / setGroupsRow）
     // 的 run 闭包读它判组数，依赖漏了就是过期读数。
-    [onRequestCloseTab, onSaveAll, onSaveAs, onSplitEditor, onSplitEditorDown, onSetGroupsOrientation, onFocusGroupOrdinal, onCycleActiveGroup, onResizeActiveGroup, onCloseGroup, onNavBack, onNavForward, onReopenClosedTab, groups, kernel, notify, kbVersion, extraShellCommands],
+    [onRequestCloseTab, onSaveAll, onSaveAs, onSplitEditor, onSplitEditorDown, onSetGroupsOrientation, onFocusGroupOrdinal, onCycleActiveGroup, onResizeActiveGroup, onCloseGroup, onNavBack, onNavForward, onReopenClosedTab, groups, kernel, notify, kbVersion, extraShellCommands, project, workflowRootKey, kojoWorkflowEnabled, enableKojoWorkflow, disableKojoWorkflow],
   );
 
   // 内建文件树的**稳定组件身份**（用户反馈修复：打开文件会重建内联箭头组件 →
@@ -1021,8 +1140,8 @@ export function ProjectView({
     },
     [kernel, notify],
   );
-  const fileTreeArgsRef = useRef({ project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: [] as readonly string[], workspaceFolders: [] as readonly WorkspaceFolder[], onDiskEntriesChanged: undefined as ((delta: DiskDelta) => void) | undefined, onAddExtraRoot: undefined as (() => void) | undefined, onRemoveExtraRoot: undefined as ((dir: string) => void) | undefined, onCompareFiles: compareSelectedFiles });
-  fileTreeArgsRef.current = { project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: extraRoots ?? [], workspaceFolders, onDiskEntriesChanged, onAddExtraRoot, onRemoveExtraRoot, onCompareFiles: compareSelectedFiles };
+  const fileTreeArgsRef = useRef({ project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: [] as readonly string[], workspaceFolders: [] as readonly WorkspaceFolder[], onDiskEntriesChanged: undefined as ((delta: DiskDelta) => void) | undefined, onAddExtraRoot: undefined as (() => void) | undefined, onRemoveExtraRoot: undefined as ((dir: string) => void) | undefined, onGrantRootWrite: undefined as ((dir: string) => void) | undefined, onRevokeRootWrite: undefined as ((dir: string) => void) | undefined, onCompareFiles: compareSelectedFiles });
+  fileTreeArgsRef.current = { project, index, activeFile, onOpenFile, listDir, walkDir, importPackage, treeNonce, gloss: nameGloss, io: kernel.io, guardFileOp, dirtyOf, onFilesGone, onRevealInExplorer: revealInExplorer, extraRoots: extraRoots ?? [], workspaceFolders, onDiskEntriesChanged, onAddExtraRoot, onRemoveExtraRoot, onGrantRootWrite, onRevokeRootWrite, onCompareFiles: compareSelectedFiles };
   /**
    * 桥换了内容就得有人告诉 memo（PS-6 正确性修复）。
    *
@@ -1048,6 +1167,8 @@ export function ProjectView({
     extraRoots,
     onAddExtraRoot,
     onRemoveExtraRoot,
+  onGrantRootWrite,
+  onRevokeRootWrite,
     compareSelectedFiles,
     workspaceFolders,
   ]);
@@ -1075,6 +1196,8 @@ export function ProjectView({
           onDiskEntriesChanged={a.onDiskEntriesChanged}
           onAddFolder={a.onAddExtraRoot}
           onRemoveExtraRoot={a.onRemoveExtraRoot}
+          onGrantRootWrite={a.onGrantRootWrite}
+          onRevokeRootWrite={a.onRevokeRootWrite}
           onCompareFiles={a.onCompareFiles}
           /**
            * 「在此文件夹中搜索」的宿主腿（WS-13 收尾批）：直接给 `search-store` 的模块函数。
@@ -1253,19 +1376,36 @@ export function ProjectView({
    */
   const kojo2PreviewView = useMemo(() => kojo2PreviewBottomView(), []);
 
+  /**
+   * 底部「Git」视图（EDW-OS-GIT 收尾）：只读 status / diff，自己取数、自己刷新。
+   * 会话根换人 ⇒ 组件身份跟着换（面板重挂 = 重新查一次），这一层的判据全在
+   * `git-panel-model.ts`；根为空（欢迎页）时**不摆这只视图**。
+   */
+  const gitComponent = useMemo(() => {
+    const root = sessionRoot;
+    const StableGit = (): ReactElement | null => {
+      if (root === null) return null;
+      return (
+        <GitPanel root={root} onOpenFile={(relPath) => onOpenFile(joinPath(root, relPath))} />
+      );
+    };
+    return StableGit;
+  }, [onOpenFile, sessionRoot]);
+
   const builtinViews = useMemo<UIPanelContribution[]>(
     () => [
       {
         id: 'kojo.files',
-        title: '口上文件',
+        title: '文件',
         icon: 'files',
         order: 30,
         group: 'explorer',
         location: 'sidebar',
-        component: fileTreeComponent,
-      },
+        // 欢迎期保留默认视图席位，但不挂载旧工作区树；开目录后原位接回真实文件树。
+        component: sessionRoot === null ? EmptyFilesPanel : fileTreeComponent,
+      } satisfies UIPanelContribution,
       {
-        // order 40 > 口上文件(30)：活动栏里排在文件树下一位（VSCode 同序），
+        // order 40 > 文件(30)：活动栏里排在文件树下一位（VSCode 同序），
         // 且**不改默认激活落点**——默认激活取 order 最小的、未声明 defaultActive:false 的视图，
         // 文件树仍旧是先落点。这里刻意**不写** defaultActive:false：那个字段还会把视图
         // 判成"低频"并挪到活动栏下半区（与设置齿轮同排），搜索是有快捷键的主力面，不该在那儿。
@@ -1298,8 +1438,23 @@ export function ProjectView({
         component: problemComponent,
       },
       ...(kojo2PreviewView === null ? [] : [kojo2PreviewView]),
+      ...(sessionRoot === null
+        ? []
+        : [
+            {
+              // 只读 Git（order 42：排在问题 40 之后，不抢 Ctrl+J 的默认激活落点）
+              id: 'kojo.git',
+              title: 'Git',
+              icon: 'history',
+              order: 42,
+              location: 'bottom',
+              defaultActive: false,
+              component: gitComponent,
+            } satisfies UIPanelContribution,
+          ]),
     ],
-    [fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView],
+    // 切根时布尔值可能仍是 false；整份快照变化也要让壳层按新根重跑面板闸。
+    [fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView, gitComponent, kojoWorkflowEnabled, workflow, sessionRoot],
   );
 
   /**
@@ -1571,6 +1726,7 @@ export function ProjectView({
             revealFocus={focused ? reveal?.focus : undefined}
             onDirtyChange={stableDirtyChange}
             registerActions={registerActions ? cb.register : undefined}
+            onSaveUntitled={onSaveUntitled}
             onReauth={stableReauth}
             onStatusInfo={cb.onStatusInfo}
             onFocused={focused ? undefined : cb.onFocused}
@@ -1581,15 +1737,20 @@ export function ProjectView({
         <div className="empty-state">
           <p>没有打开的文件</p>
           <div className="empty-actions">
-            <button className="primary small" onClick={() => workbench?.openQuickOpen()}>
-              打开文件… <span className="hint">Ctrl+P</span>
+            <button className="primary small" onClick={() => workbench?.runCommand(NEW_FILE_COMMAND)}>
+              新建文件 {fileShortcutLabels.newFile ? <span className="hint">{fileShortcutLabels.newFile}</span> : null}
             </button>
-            {workbench?.hasCommand(WellKnownCommands.NewKojoFile) ? (
+            {workbench?.hasCommand(OPEN_FILE_COMMAND) ? (
+              <button className="ghost small" onClick={() => workbench.runCommand(OPEN_FILE_COMMAND)}>
+                打开文件… {fileShortcutLabels.openFile ? <span className="hint">{fileShortcutLabels.openFile}</span> : null}
+              </button>
+            ) : null}
+            {kojoWorkflowEnabled && workbench?.hasCommand(WellKnownCommands.NewKojoFile) ? (
               <button
                 className="ghost small"
                 onClick={() => workbench.runCommand(WellKnownCommands.NewKojoFile)}
               >
-                新建口上文件 <span className="hint">Ctrl+N</span>
+                新建口上文件
               </button>
             ) : null}
             <button className="ghost small" onClick={() => workbench?.openPalette()}>
@@ -1597,12 +1758,13 @@ export function ProjectView({
             </button>
           </div>
           <p className="dim">
-            项目已索引 {fileCount} 个 ERB 文件、{fnCount} 个函数定义（口上域全量）
+            普通 ERB 文件按当前写权限编辑、保存。{index ? ` 已索引 ${fileCount} 个 ERB 文件、${fnCount} 个函数定义。` : ''}
+            {project === null ? ' 如需口上高级工具，可在命令面板搜索“口上工作流”。' : ''}
           </p>
         </div>
       );
     },
-    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, callbacksFor, workbench, fileCount, fnCount],
+    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, onSaveUntitled, callbacksFor, workbench, fileCount, fnCount, project, kojoWorkflowEnabled, fileShortcutLabels],
   );
 
   return (
@@ -1612,11 +1774,13 @@ export function ProjectView({
       writable={writable}
       activeFile={activeFile}
       onReauth={onReauth}
+      onOpenDevNote={onOpenDevNote}
       dirty={activeFile !== null && dirtyPaths.has(activeFile)}
       dirtyCount={dirtyPaths.size}
       onSwitchEol={switchEolInActiveGroup}
       stats={{ fileCount, fnCount, indexing, indexError }}
       commandCtx={{ project, ...(activeFile ? { activeFile } : {}) }}
+      sessionRoot={sessionRoot}
       onCloseProject={onClose}
       onReloadProject={onReload}
       recentProjects={recentProjects}
@@ -1636,7 +1800,26 @@ export function ProjectView({
           带「去授权」按钮说明原因（EditorPane 的 WriteNotAllowedError 分支）。 */}
       {/* 编辑器组（SPLIT-1 / MM-9）：每组 = 标签条 + 编辑器/空态；组间分隔条可拖
           （row 调宽、column 调高——由组态 orientation 决定） */}
-      <div className="editor-groups" data-orientation={orientation}>
+      {/* 工作区信任（EDW-WS-MODEL 第四格）：读回且无信任记录的目录不载项目插件、不自动保存，
+          横幅是**唯一**的出口——不强塞模态框（首开不该被拦），也不把"受限"藏成看不见。 */}
+      {trustRestricted && sessionRoot !== null ? (
+        <div className="trust-banner" role="status">
+          <span className="trust-banner-text">{trustBannerText(sessionRoot)}</span>
+          {onTrustWorkspace !== undefined ? (
+            <button
+              type="button"
+              className="trust-banner-action"
+              onClick={() => onTrustWorkspace(sessionRoot)}
+            >
+              信任并重新加载
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {startPage !== undefined ? (
+        <div className="start-page-host">{startPage}</div>
+      ) : (
+        <div className="editor-groups" data-orientation={orientation}>
         {groups.map((g, i) => {
           const focused = g.id === activeGroupId;
           // PS-16：五条回调走 callbacksFor 恒定身份（TabBar memo 的父侧前提）
@@ -1720,7 +1903,8 @@ export function ProjectView({
             </Fragment>
           );
         })}
-      </div>
+        </div>
+      )}
     </ShellLayout>
   );
 }

@@ -269,7 +269,7 @@ git push origin main --tags
 | [adr/](adr/) | 架构决策记录（工具链、宿主、授权模型、插件源工程 …） |
 | [DEBUG-MODE.md](DEBUG-MODE.md) | 调试模式手册 + 扩展规范 |
 | [DIALECT-AUTHORING.md](DIALECT-AUTHORING.md) | 新方言 / 新游戏接入 |
-| [LAUNCHER-ARCHITECTURE.md](LAUNCHER-ARCHITECTURE.md) | 启动器设计提案（现行待评审稿） |
+| [LAUNCHER-ARCHITECTURE.md](LAUNCHER-ARCHITECTURE.md) | 启动器架构与实现边界（已实现，2026-11-28 改判） |
 | [KOJO-2.0-LANGUAGE-SPEC.md](KOJO-2.0-LANGUAGE-SPEC.md) | Kojo 2.0 语言规格 |
 | [SYNTAX-SUGAR-SURFACE-SPEC.md](SYNTAX-SUGAR-SURFACE-SPEC.md) | `.kojo1` 表层语法完整规格 |
 | [USER-GUIDE.md](USER-GUIDE.md) | 给作者的使用手册（不讲实现） |

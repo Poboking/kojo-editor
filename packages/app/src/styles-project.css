@@ -2150,7 +2150,7 @@ button.erb-mode-hint.unlocked:hover {
   color: var(--fg);
   padding: var(--space-0) var(--space-1);
   font-size: var(--fs-1);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   cursor: pointer;
   text-align: left;
   border-radius: var(--radius-sm);
@@ -2244,7 +2244,7 @@ button.erb-mode-hint.unlocked:hover {
   background: var(--bg-3, rgba(127, 127, 127, 0.12));
 }
 .nav-hit-name {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2376,14 +2376,14 @@ button.erb-mode-hint.unlocked:hover {
 .rp-fn-input {
   flex: 2 1 200px;
   min-width: 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-1);
   padding: var(--space-1) var(--space-1);
 }
 .rp-context-input {
   flex: 1 1 130px;
   min-width: 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-1);
   padding: var(--space-1) var(--space-1);
 }
@@ -2418,7 +2418,7 @@ button.erb-mode-hint.unlocked:hover {
   background: none;
   border: none;
   color: var(--fg);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
   padding: var(--space-0) var(--space-6);
   cursor: pointer;
@@ -2536,7 +2536,7 @@ button.erb-mode-hint.unlocked:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
 }
 .rp-line {
@@ -2591,7 +2591,7 @@ button.erb-mode-hint.unlocked:hover {
   border: none;
   color: var(--fg);
   font-size: var(--fs-0);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   cursor: pointer;
   text-align: left;
   padding: 1px var(--space-1);
@@ -2948,12 +2948,12 @@ button.danger.armed:active:not(:disabled) {
   align-items: center;
 }
 .rp-slot-idx {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
 }
 .rp-slot-input {
   width: 64px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
   padding: var(--space-0) var(--space-1);
 }
@@ -3035,7 +3035,7 @@ button.danger.armed:active:not(:disabled) {
   color: var(--fg-dim);
 }
 .ab-file {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-1);
   font-weight: 600;
 }
@@ -3143,7 +3143,7 @@ button.danger.armed:active:not(:disabled) {
   flex: none;
   min-width: 48px;
   text-align: right;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3219,7 +3219,7 @@ button.danger.armed:active:not(:disabled) {
   cursor: not-allowed;
 }
 .inj-var-key {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-weight: 600;
 }
 .inj-var-label {
@@ -3273,7 +3273,7 @@ button.danger.armed:active:not(:disabled) {
   font-size: var(--fs-0);
 }
 .inj-cell-index {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   min-width: 64px;
   opacity: 0.9;
 }
@@ -3318,7 +3318,7 @@ button.danger.armed:active:not(:disabled) {
   padding: 1px 0;
 }
 .inj-diff-where {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   flex: 0 0 42%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3474,7 +3474,7 @@ button.danger.armed:active:not(:disabled) {
 }
 .pv-diag-loc {
   flex: 0 0 auto;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
 }
 .pv-diag-msg {
@@ -3510,13 +3510,13 @@ button.danger.armed:active:not(:disabled) {
   flex: 0 0 auto;
   min-width: 28px;
   text-align: right;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
 }
 .pv-src {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3532,7 +3532,7 @@ button.danger.armed:active:not(:disabled) {
 }
 .pv-gen {
   flex: 0 0 auto;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
 }
 .pv-reach {
@@ -3677,12 +3677,12 @@ button.danger.armed:active:not(:disabled) {
 .sv-loc {
   flex: 0 0 auto;
   min-width: 48px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
 }
 .sv-code {
   flex: 0 0 auto;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-0);
 }
 .sv-msg {
@@ -4678,6 +4678,43 @@ button.danger.armed:active:not(:disabled) {
   font-size: var(--fs-1);
   line-height: 1.6;
   text-wrap: pretty;
+}
+/* 项目覆盖小控件（EDW-P7）：挂在受支持的行里，一行一个「跟随全局 / 仅本项目」。
+   行内横排、不吃换行（它跟在标题文字后面，标题本身可能折行）；配色只用既有 token，
+   覆盖态用 accent 描边、继承态用发丝线——让"这一项是谁在管"一眼可辨，不靠念文案。 */
+.settings-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  vertical-align: baseline;
+}
+.settings-scope-state {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.settings-scope-state.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.settings-scope-btn {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.settings-scope-btn:hover {
+  color: var(--fg);
 }
 /* 抬头带：flex:none 永不滚走；左轴与行文字同轴；accent 短竖标复用教程浮层 h3 的身份语言；
    底边用 border-image 渐隐发丝线（不支持的引擎落回实色 --border，不留白）。
@@ -11395,4 +11432,285 @@ button.resume-session {
   font-size: var(--fs-0);
   color: var(--fg-dim);
   padding: var(--space-1) 0 0;
+}
+
+/* 工作区信任横幅（EDW-WS-MODEL 第四格）：一条细带，不抢编辑器高度；按钮在右端。
+   受限是"这个目录读回来的"这一事实的可视化，不是错误态——用 warn 系而不是 danger 系。 */
+.trust-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  font-size: var(--fs-2);
+  color: var(--fg);
+  background: var(--alert-warn-fill);
+  border-bottom: 1px solid var(--border);
+}
+.trust-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trust-banner-action {
+  flex: 0 0 auto;
+  padding: var(--space-1) 10px;
+}
+
+/* 只读 Git 面板（EDW-OS-GIT 收尾）：左列表右 diff 的两栏；行按状态码上色。
+   只读面不摆提交/推送按钮——写 git 的能力还没设计（见 GitPanel 头注）。 */
+.git-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.git-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-2);
+}
+.git-panel-title {
+  font-weight: 600;
+}
+.git-panel-headline {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-dim);
+  opacity: 0.85;
+}
+.git-panel-headline.is-error {
+  color: var(--danger, #e06c75);
+  opacity: 1;
+}
+.git-panel-refresh {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+}
+.git-panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.git-panel-list {
+  flex: 0 0 42%;
+  min-width: 0;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+.git-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: var(--space-1) 8px;
+  font-size: var(--fs-2);
+  border-left: 2px solid transparent;
+}
+.git-panel-row.is-active {
+  background: var(--surface-overlay);
+  border-left-color: var(--accent);
+}
+.git-panel-code {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  opacity: 0.8;
+}
+.git-panel-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  cursor: pointer;
+}
+.git-panel-label {
+  flex: 0 0 auto;
+  opacity: 0.75;
+}
+.git-panel-open {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  font-size: var(--fs-1, 11px);
+}
+.git-panel-row.tone-add .git-panel-label { color: var(--success, #98c379); }
+.git-panel-row.tone-del .git-panel-label { color: var(--danger, #e06c75); }
+.git-panel-row.tone-conflict .git-panel-label { color: var(--warn, #e5c07b); }
+.git-panel-row.tone-untracked .git-panel-label { color: var(--fg-dim); }
+.git-panel-diff {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+.git-panel-pre {
+  margin: 0;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1, 11px);
+  line-height: 1.45;
+  white-space: pre;
+}
+.git-diff-line.is-add { color: var(--success, #98c379); }
+.git-diff-line.is-del { color: var(--danger, #e06c75); }
+.git-diff-line.is-meta { opacity: 0.7; }
+.git-panel-empty {
+  padding: 12px;
+  font-size: var(--fs-2);
+  opacity: 0.75;
+}
+.git-panel-empty.is-error {
+  color: var(--danger, #e06c75);
+  opacity: 1;
+}
+
+/* ── 片段设置页（EDW-POLISH） ───────────────────────────────────────────────
+   三条约束：行可选但删除键常驻；表单两列（短字段并排、正文与备注通栏）；
+   错误一律 warn 色原样上屏。 */
+.snippet-settings .snippet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 16px;
+}
+.snippet-group-title {
+  font-size: var(--fs-0);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  margin-bottom: 4px;
+}
+.snippet-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 2px 2px 0;
+}
+.snippet-row.is-active {
+  border-color: var(--accent);
+}
+.snippet-row-main {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 6px 10px;
+  color: inherit;
+  cursor: pointer;
+}
+.snippet-prefix {
+  font-family: var(--font-mono);
+  color: var(--accent);
+}
+.snippet-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snippet-desc {
+  color: var(--fg-dim);
+  font-size: var(--fs-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snippet-row-del {
+  flex: 0 0 auto;
+  font-size: var(--fs-1);
+  padding: 2px 8px;
+}
+.snippet-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.snippet-form-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.snippet-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-1);
+  color: var(--fg-dim);
+}
+.snippet-field-wide {
+  grid-column: 1 / -1;
+}
+.snippet-field textarea {
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+.snippet-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+.snippet-settings .settings-warn {
+  color: var(--alert-warn-rail);
+}
+.snippet-settings .settings-note {
+  color: var(--fg-dim);
+}
+/* ── 合并冲突逐块接受面板（EDW-POLISH） ─────────────────────────────────── */
+.merge-block {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.merge-block-head {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.merge-block-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.merge-side-title {
+  font-size: var(--fs-0);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  margin-bottom: 2px;
+}
+.merge-side pre {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  white-space: pre-wrap;
+}
+.merge-block-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 8px;
 }

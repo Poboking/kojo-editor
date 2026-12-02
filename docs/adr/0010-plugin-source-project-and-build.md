@@ -1,7 +1,7 @@
 # ADR-0010: 插件项目 = 工作区项目 —— 源不带哈希、构建可复现、三条写边界
 
 - **日期**：2026-10-26
-- **状态**：**已接受（设计口径定稿；实现未开工）**
+- **状态**：**已接受并已实现（2026-11-29 核账）**——插件项目=工作区项目（`launcher-core/src/plugin-project.ts` + `plugin-project-template.ts`）、构建确定性与 drift 报告已落地（ADR-0010 决策 3：宿主不写第二套打包器，见 `launcher-core/src/index.ts` 头注）；判据 = `launcher-core/tests/project-create/build/drift/extract.test.ts`。条款级逐条对账未做，本文正文语义不变
 - **相关**：[`LAUNCHER-ARCHITECTURE.md`](../LAUNCHER-ARCHITECTURE.md) v0.4 §9.2、§10.5、§16 风险 18/19/21、§17；
   ADR-0009（部署门禁）；`plugin-api/src/workspace.ts`（工作区模型）、`plugin-api/src/zip.ts::buildZip`、
   `plugin-api/src/game.ts` 顶部「两个曾经存在、现已删除的成员（别再往回加）」

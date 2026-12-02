@@ -18,6 +18,8 @@
  */
 import { overrideCount } from './keybindings';
 import { loadLayoutPref, LAYOUT_PREF_DEFAULT } from './layout-pref';
+// EDW-P7：缩进那一行的「改没改」按项目覆盖表判（它没有全局项）
+import { workspaceOverrideFor } from './workspace-overrides';
 import {
   modifiedEditorDisplayKeys,
   type EditorDisplayPrefs,
@@ -50,6 +52,7 @@ import { CODE_LENS_DEFAULT, loadCodeLensPref } from './code-lens-pref';
 import { TREE_SITTER_DEFAULT, loadTreeSitterPref } from './tree-sitter-pref';
 import { FIND_SEED_DEFAULT, loadFindSeedPref } from './find-pref';
 import { AUTOSAVE_MODE_DEFAULT, loadAutosavePref } from './autosave-pref';
+import { RESTORE_LAST_SESSION_DEFAULT, loadRestoreLastSession } from './restore-session-pref';
 import { DOUBLE_SHIFT_DEFAULT, loadDoubleShiftPref } from './search-everywhere-pref';
 import { NAME_COLOR_DEFAULT, loadNameColorPref } from './semantic-color-pref';
 import { DIRECT_MODE_DEFAULT, loadDirectMode } from './direct-mode';
@@ -139,8 +142,13 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // 着色与解析 / 落盘
   { id: 'editor.nameColor', section: 'editor', sectionLabel: '编辑器', label: '定义与调用的名字分色', keywords: ['语义着色 color 名字'], key: 'editor.nameColor', isModified: () => loadNameColorPref() !== NAME_COLOR_DEFAULT },
   { id: 'editor.treeSitter', section: 'editor', sectionLabel: '编辑器', label: '结构解析器辅助（实验）', keywords: ['tree sitter 结构 折叠'], key: 'editor.treeSitter', isModified: () => loadTreeSitterPref() !== TREE_SITTER_DEFAULT },
-  { id: 'editor.autosave', section: 'editor', sectionLabel: '编辑器', label: '自动保存', keywords: ['autosave 落盘'], key: 'editor.autosave', isModified: () => loadAutosavePref() !== AUTOSAVE_MODE_DEFAULT },
+  { id: 'editor.autosave', section: 'editor', sectionLabel: '编辑器', label: '自动保存（停手时）', keywords: ['autosave 落盘'], key: 'editor.autosave', isModified: () => loadAutosavePref() !== AUTOSAVE_MODE_DEFAULT },
+  { id: 'editor.autosave.blur', section: 'editor', sectionLabel: '编辑器', label: '自动保存（切窗口时）', keywords: ['autosave blur 失焦 切换窗口'], key: 'editor.autosave.blur', isModified: () => loadAutosavePref() !== AUTOSAVE_MODE_DEFAULT },
+  { id: 'editor.restoreLastSession', section: 'editor', sectionLabel: '编辑器', label: '启动时恢复上次会话', keywords: ['restore session 恢复 上次 现场'], key: 'editor.restoreLastSession', isModified: () => loadRestoreLastSession() !== RESTORE_LAST_SESSION_DEFAULT },
+  { id: 'general.settingsTransfer', section: 'general', sectionLabel: '通用', label: '设置导入导出', keywords: ['settings import export 备份 迁移'], key: 'general.settingsTransfer', isModified: () => false },
   // 排版四行（LayoutPrefRows 三行 + FindPrefRow 一行）
+  // 项目覆盖首批六项之一（EDW-P7）：缩进这项没有全局项，它只写项目层，改没改按项目覆盖表判。
+  { id: 'editor.indentation', section: 'editor', sectionLabel: '编辑器', label: '项目缩进', keywords: ['indentation 缩进 tab 空格 2 4 8 项目 工作区'], key: 'editor.indentation', isModified: () => workspaceOverrideFor('editor.indentation') !== undefined },
   { id: 'editor.wordWrap', section: 'editor', sectionLabel: '编辑器', label: '折行', keywords: ['word wrap 换行 滚动'], key: 'editor.wordWrap', isModified: wordWrapChanged },
   { id: 'editor.multiCursor', section: 'editor', sectionLabel: '编辑器', label: '多光标修饰键', keywords: ['multi cursor alt ctrl 多个光标'], key: 'editor.multiCursor', isModified: multiCursorChanged },
   { id: 'editor.columnSelection', section: 'editor', sectionLabel: '编辑器', label: '列选择', keywords: ['column selection 方块'], key: 'editor.columnSelection', isModified: columnSelectionChanged },
@@ -203,6 +211,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'about.developer', section: 'about', sectionLabel: '关于', label: 'GitHub 主页', keywords: ['开发者 poboking 作者'], key: 'about.developer' },
   { id: 'about.contact', section: 'about', sectionLabel: '关于', label: '联系邮箱', keywords: ['邮箱 mail 反馈'], key: 'about.contact' },
   { id: 'about.feedback', section: 'about', sectionLabel: '关于', label: '意见反馈', keywords: ['issue github 反馈'], key: 'about.feedback' },
+  // EDW-P0-ONBOARD：首启纸条改常驻入口（开机不再弹模态）
+  { id: 'about.devnote', section: 'about', sectionLabel: '关于', label: '开发者的碎碎念', keywords: ['纸条 初次见面 碎碎念 dev note 首启'], key: 'about.devnote' },
 
   // ---- AI 接入（2026-11-07 UI-36；页面行序：开关 → 凭据 → 会话 → 审批 → 审计）----
   // 这一节走动态边：组件住在 `src/mcp/settings-ai.tsx`，不进设置页静态链，所以锚点也住在那里。
@@ -214,6 +224,12 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'ai.clients', section: 'ai', sectionLabel: 'AI 接入', label: '已授权会话', keywords: ['clientId 客户端 授权 会话 撤销 握手 档位'], key: 'ai.clients' },
   { id: 'ai.approval', section: 'ai', sectionLabel: 'AI 接入', label: '一次批量审批', keywords: ['批准 工具 特权 写前 diff 可写根 全选 授权记录'], key: 'ai.approval' },
   { id: 'ai.audit', section: 'ai', sectionLabel: 'AI 接入', label: '调用审计', keywords: ['审计 日志 调用 结果 拒绝 耗时 落点 过滤'], key: 'ai.audit' },
+
+  // ---- 片段（EDW-POLISH 2026-12-01）：页级入口 + 表单入口 ----
+  // 这一页走懒边（`SettingsPanel` 里 `lazy(() => import('./SnippetSettingsSection'))`），
+  // 锚点住在该组件里；两枚都在册，双向闭合不缺腿。
+  { id: 'snippets.page', section: 'snippets', sectionLabel: '片段', label: '片段列表（增删改）', keywords: ['snippet 片段 模板 补全'], key: 'snippets.page' },
+  { id: 'snippets.form', section: 'snippets', sectionLabel: '片段', label: '新建 / 编辑片段', keywords: ['snippet 新建 编辑 前缀 正文'], key: 'snippets.form' },
 ];
 
 /** 归一（大小写与空白不参与比对；作者敲 `ctrl + k` 也命中 `Ctrl+K`） */

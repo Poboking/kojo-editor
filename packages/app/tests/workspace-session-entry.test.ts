@@ -44,6 +44,10 @@ describe('editorSurfaceOpen：会话两态过同一道闸（KW4C 段③ 拆掉�
     expect(editorSurfaceOpen('project', 'C:/Users/me/AppData/roaming/kojo/workspaces/w-1')).toBe(true);
   });
 
+  it('普通文件夹会话：不经过游戏适配器，也过同一道渲染闸', () => {
+    expect(editorSurfaceOpen('project', 'C:/Users/me/notes')).toBe(true);
+  });
+
   it('欢迎页（不在任何会话）⇒ 关：没有现场根就没有编辑器面，不许画半截壳', () => {
     expect(editorSurfaceOpen('project', null)).toBe(false);
   });
@@ -106,6 +110,18 @@ describe('lastKind 回路：退出作品会话后「继续上次会话」回到�
     expect(sessionLastKindOf(rec)).toBe('workspace');
     // 回路两半同源：目标根与类型出自**同一份记录**（App 的 resumeSession 据此分流）
     expect(rec.lastRoot).toBe('C:/userData/workspaces/w-1');
+  });
+
+  it('普通文件夹会话落盘（kind=folder）⇒ sanitize 与读回都保留 folder，不误回游戏入口', () => {
+    const rec = upsertSessionProject(emptySessionRecord(), 'C:/notes', {
+      tabs: ['C:/notes/a.md'],
+      active: 'C:/notes/a.md',
+      pinned: [],
+      kind: 'folder',
+    });
+    expect(sessionLastKindOf(rec)).toBe('folder');
+    expect(sessionLastKindOf(sanitizeSessionRecord(JSON.parse(JSON.stringify(rec))))).toBe('folder');
+    expect(rec.lastRoot).toBe('C:/notes');
   });
 
   it('游戏会话落盘 ⇒ workspace 那格被显式覆盖回 game（上一枚是作品也不串门）', () => {

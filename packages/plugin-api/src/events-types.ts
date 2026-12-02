@@ -122,6 +122,29 @@ export interface ProjectEvictedEvent {
    *   被新加载取代——不是超限，是档案换代，同样出声。
    */
   readonly reason: 'lru' | 'superseded';
+  /**
+   * additive（MCP-RELOAD-HOOK，2026-11-28）：根的稳定枚举标识（`ws:` + 8 位小写十六进制），
+   * 由契约层 `rootIdOf(rootDir)` 算出——与 WebView 侧写域多根枚举**同一枚纯函数**。
+   * 旧消费方不读这一格，行为逐字不变；新消费方用它证明「逐出的就是这一根」。
+   */
+  readonly rootId?: string;
+}
+
+/**
+ * 驻留档案换代时的 reload 请求事件（`project.reload` 载荷；MCP-RELOAD-HOOK，2026-11-28）。
+ *
+ * 这是**请求**，不是「已重载」的事实：消费方拿到它之后可选用 S1 索引快照做增量重载，
+ * 并把同源 stamp 写回回执；没有回执 / stamp 对不上时，账上只能记 `unverified`。
+ */
+export interface ProjectReloadEvent {
+  /** 与同拍 `project.evicted` / 读真源枚举出的 `rootId` 同源（契约层 `rootIdOf`）。 */
+  readonly rootId: string;
+  /** 被逐出或快切回来的项目根绝对路径（仅用于同源反查，绝不作为写落点）。 */
+  readonly rootDir: string;
+  /** `evicted`＝档案被逐；`returned`＝快切回来撞上旧档案，需要换代重载。 */
+  readonly trigger: 'evicted' | 'returned';
+  /** 触发原因；与 `project.evicted.reason` 同口径，快切回来固定 `fast-switch`。 */
+  readonly reason: 'lru' | 'superseded' | 'fast-switch';
 }
 
 /** 文件监视的判级结果（`file.watchState` 载荷；由内核监视器产生） */
@@ -181,6 +204,11 @@ export interface KernelEventMap {
    * 驻留档案只收退役项目，当前项目在结构上进不了档案。
    */
   'project.evicted': ProjectEvictedEvent;
+  /**
+   * 驻留档案换代的可选 reload 请求（MCP-RELOAD-HOOK）：**内核专属**（谁换代 = 内核
+   * 驻留账本事实，插件伪造 = 谎报重载来源）；插件可 `on`，不可 `emit`。
+   */
+  'project.reload': ProjectReloadEvent;
   /** 口上函数集合发生变化（解析器完成一次索引重建后） */
   'kojo.functionChanged': { projectRoot: string; files: string[] };
   /** 插件状态迁移（内核保证：任何插件状态变化都会发此事件） */
@@ -266,6 +294,17 @@ export interface KernelEventMap {
    * **不发**——派生文本不是文件真相（行号对不上）；切回原码后立即补发一条。
    */
   'editor.documentChanged': { filePath: string; text: string; dirty: boolean };
+  /**
+   * 插件侧装饰产物换代请求（KW-14，2026-11-29）：插件内存里的装饰真源变了、
+   * 但编辑器文本版本没变（例如回放判定刚 publish 出台词可见性标注）——宿主收到
+   * 本事件后必须**显式失效**该路径的装饰缓存并重跑一轮，否则 PERF-4 的同版本
+   * 缓存会把旧结果一直贴在新真相上。
+   *
+   * 语义边界：这是**失效请求**，不是文件内容真相，也不是装饰内容本身。插件
+   * 只说「哪份文件的装饰该重算了」，宿主仍从 `ui.editor.decorator` 现取全部装饰；
+   * 因此可 emit（与 `editor.revealLocation` 同款「插件发意图、宿主落地」）。
+   */
+  'editor.decorationsInvalidated': { filePath: string };
   /**
    * 编辑器光标位点变更（2026-10-16 反向下行批）：宿主在光标移动 / 切文件完成 /
    * 糖视图翻转后广播**最新位点**，让面板（条件矩阵 / 糖预览 / 糖判定）跟着光标走。
@@ -454,8 +493,14 @@ export interface KernelEventMap {
    * 审计 A 项当场会红）。
    *
    * `requestToken` 是**关联号**不是凭据：兑现见 `workspace.projectCreated`。
+   * `projectKind` 是发起方要建的种类；缺省仍由消费方保持原生 ERB 默认。
    */
-  'workspace.newProjectRequested': { requestToken?: string; source?: string };
+  'workspace.newProjectRequested': {
+    requestToken?: string;
+    projectKind?: 'blank' | 'kojo';
+    adapterId?: string;
+    source?: string;
+  };
   /**
    * 工作区项目已创建（2026-10-13 反馈 3 批）：谁建的、为什么建，本事件都不解释——
    * 只广播「多了一个项目」这一事实。

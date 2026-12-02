@@ -299,3 +299,105 @@ export function sameRecentWorkspaceProjects(
   }
   return true;
 }
+
+/* -------------------- 最近打开的普通文件夹（EDW-WS-MODEL 第一格） -------------------- */
+
+/**
+ * 「最近文件夹」持久层：与 `recent-workspace-projects-v1` **分表**（同一 KV 通道、不同键）。
+ *
+ * 为什么不并进作品表：那一张的主键是内核工作区 `projectId`、行内还挂着 `workspace.json`
+ * 探测（`workspaceRowState`）；普通文件夹**没有**作品清单，硬塞进去会让每一次行渲染都要
+ * 先判断"这条到底有没有清单"。分表后两张表各自的口径单一：作品表答"我的作品在哪"，
+ * 本表答"我昨天随手翻的那个目录在哪"。
+ *
+ * 口径（与作品表逐条对齐，便于读者对照）：
+ * - 主键 = `pathKey(dir)`（折大小写 / 两种分隔符）；同一目录重开只刷新时间戳，绝不重复行；
+ * - 队首 = 最近打开；上限 8 条、展示上限 4 条；
+ * - 损坏容忍：任何不合法形态回空列表（绝不炸启动）；
+ * - `dir` 是**只读事实**（呈现与"还在不在"探测），不是写路径参数——写权限永远走
+ *   `confirm_write_domain` 那条法定通道，本表不参与授权。
+ */
+export const RECENT_FOLDERS_KEY = 'recent-folders-v1';
+export const RECENT_FOLDERS_LIMIT = 8;
+export const RECENT_FOLDERS_DISPLAY_LIMIT = 4;
+
+export interface RecentFolder {
+  /** 目录绝对路径（只读事实） */
+  dir: string;
+  /** 行的显示名（默认取末段目录名，用户改过就存改后的） */
+  name: string;
+  openedAt: number;
+}
+
+/** 末段目录名（`C:\a\b\` 与 `/a/b/` 两种写法同样取 `b`；盘根取 `C:`、POSIX 根取 `/`，绝不返回空串） */
+export function folderNameOf(dir: string): string {
+  const trimmed = dir.replace(/[\\/]+$/, '');
+  const at = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+  const name = at >= 0 ? trimmed.slice(at + 1) : trimmed;
+  return name === '' ? dir : name;
+}
+
+/** 损坏容忍：过滤缺字段 → 按 openedAt 降序 → 按 pathKey 去重 → 截断 */
+export function sanitizeRecentFolders(raw: unknown): RecentFolder[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: RecentFolder[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.dir !== 'string' || r.dir === '') continue;
+    if (typeof r.name !== 'string' || r.name === '') continue;
+    if (typeof r.openedAt !== 'number' || !Number.isFinite(r.openedAt)) continue;
+    valid.push({ dir: r.dir, name: r.name, openedAt: r.openedAt });
+  }
+  valid.sort((a, b) => b.openedAt - a.openedAt);
+  const seen = new Set<string>();
+  const out: RecentFolder[] = [];
+  for (const r of valid) {
+    const key = pathKey(r.dir);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+    if (out.length >= RECENT_FOLDERS_LIMIT) break;
+  }
+  return out;
+}
+
+/** upsert 一条（不改入参）：同目录提前到队首并刷新名字与时间戳 */
+export function upsertRecentFolder(
+  list: readonly RecentFolder[],
+  rec: { dir: string; name: string; now: number },
+): RecentFolder[] {
+  const key = pathKey(rec.dir);
+  const next: RecentFolder[] = [{ dir: rec.dir, name: rec.name, openedAt: rec.now }];
+  for (const r of list) {
+    if (pathKey(r.dir) === key) continue;
+    next.push(r);
+    if (next.length >= RECENT_FOLDERS_LIMIT) break;
+  }
+  return next;
+}
+
+/** 按目录摘除（未命中 = 原样新数组） */
+export function removeRecentFolder(list: readonly RecentFolder[], dir: string): RecentFolder[] {
+  const key = pathKey(dir);
+  return list.filter((r) => pathKey(r.dir) !== key);
+}
+
+/** 两份列表是否逐条等值（有变化才落盘） */
+export function sameRecentFolders(a: readonly RecentFolder[], b: readonly RecentFolder[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.dir !== y.dir || x.name !== y.name || x.openedAt !== y.openedAt) return false;
+  }
+  return true;
+}
+
+export async function loadRecentFolders(kv: SessionKv): Promise<RecentFolder[]> {
+  return sanitizeRecentFolders(await kv.get<unknown>(RECENT_FOLDERS_KEY));
+}
+
+export async function saveRecentFolders(kv: SessionKv, list: readonly RecentFolder[]): Promise<void> {
+  await kv.set(RECENT_FOLDERS_KEY, [...list]);
+}

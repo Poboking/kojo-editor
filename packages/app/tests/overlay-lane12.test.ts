@@ -29,6 +29,7 @@ import { createCallHierarchyOverlay } from '../src/ui/CallHierarchyOverlay';
 const css = readFileSync(fileURLToPath(new URL('../src/styles-project.css', import.meta.url)), 'utf8');
 const shellSrc = readFileSync(fileURLToPath(new URL('../src/ui/shell-overlays.ts', import.meta.url)), 'utf8');
 const chromeSrc = readFileSync(fileURLToPath(new URL('../src/ui/overlay-chrome.tsx', import.meta.url)), 'utf8');
+const layoutSrc = readFileSync(fileURLToPath(new URL('../src/ui/ShellLayout.tsx', import.meta.url)), 'utf8');
 
 /**
  * 取某选择器**最后一条**声明块（后写覆盖先写，判终态就看最后一条）。
@@ -176,5 +177,17 @@ describe('L12-6 换壳不掉批次十的菜单面', () => {
     expect(markup).toContain('data-context-surface="call-hierarchy"');
     expect(markup).toContain('ov-head');
     expect(markup).toContain('ov-close');
+  });
+});
+
+describe('L12-7 浮层交接同拍不被旧窗关闭', () => {
+  it('open 意图先同步 overlayRef 再排 state，旧窗的 close 意图才能按 id 让位', () => {
+    const start = layoutSrc.indexOf("const unOpen = kernel.bus.on('ui.overlay.open'");
+    const handler = layoutSrc.slice(start, layoutSrc.indexOf('const unClose', start));
+    const syncAt = handler.indexOf('overlayRef.current = next;');
+    const stateAt = handler.indexOf('setActiveOverlay(next);');
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(syncAt).toBeGreaterThanOrEqual(0);
+    expect(stateAt).toBeGreaterThan(syncAt);
   });
 });

@@ -61,6 +61,10 @@ import { pkey } from './file-tree-ops';
  * 本组件只做展示与跳转：行点击 → 注入的 `reveal`（宿主落成既有的
  * `editor.revealLocation`，与转到定义同一条导航通道），**零写操作**。
  *
+ * **不可证边不静默**（REFAC 调用层级批）：供方把归属不到调用者 / 目标不在项目名录的可枚举
+ * 点位逐条交进契约 `unprovable`，面板单列一节；动态拼接 / 变量或表达式作函数名等反向索引
+ * 根本不收的形态，由常驻边界说明交代——不猜归属、不静默漏掉。
+ *
  * 语言判据只有一条：`modelFor(请求文件).getLanguageId()`——没有 model（文件已关 / 旧
  * 宿主）⇒ 逐字退回 ERB 分支的旧行为（additive，不改变任何既有调用方）。
  *
@@ -579,6 +583,12 @@ function renderRequest(
   const referencesAvailable = panel.referencesAvailable;
   const incoming = referencesAvailable ? panel.incoming : [];
   const outgoing = referencesAvailable ? panel.outgoing : [];
+  /**
+   * 不可证 / 未计入点位（REFAC 调用层级批）：供方逐条上交的说明（位置 + 原因），与清单
+   * 分开列——这些边不猜归属、不凑进清单；空 ⇒ 不画这一节。扫描边界（索引根本不收的动态
+   * 形态）由下面那条常驻说明交代。
+   */
+  const unprovable = referencesAvailable ? panel.unprovable ?? [] : [];
   const incomingRows = flatten(
     incoming.map((g) => ({
       name: g.symbol.name,
@@ -644,6 +654,25 @@ function renderRequest(
       outgoingRows,
       'out',
     ),
+    ...(unprovable.length > 0
+      ? [
+          h(
+            'h4',
+            { key: 'unprovable:h' },
+            `未计入的调用点（不可证 · ${unprovable.length} 处）`,
+          ),
+          ...unprovable.map((note, i) =>
+            h('p', { key: `unprovable:${i}`, className: 'dim' }, note),
+          ),
+        ]
+      : []),
+    referencesAvailable
+      ? h(
+          'p',
+          { className: 'dim', key: 'scope' },
+          '清单只统计常量函数名的直系 CALL 族调用；CALLFORM / FORM 动态拼接、成员访问（VAR:MEMBER）、子名（名[…]）、变量或表达式作函数名等形态无法静态证明目标，双向均未计入。',
+        )
+      : null,
     // 差值那句话交回 `explainReferenceCounts` 的原文（文案真源只有一份，面板不另写一份）；
     // 还没读数就明说"没读过"，不拿清单行数冒充台账读数（宁缺毋错）
     referencesAvailable

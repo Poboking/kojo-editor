@@ -28,7 +28,7 @@
  * - 输入：`INPUT` / `INPUTS` / `PRINTBUTTON` / `PRINTBUTTONC`。
  *
  * 与 ZH-C 的分工：**本层只管"非块、非预处理"的行**；两条 pass 不许互相 import。
- * TRY 家族按**档位**分家（不是按前缀）：开块九枚归 ZH-C 的 `试探 原形 …`，
+ * TRY 家族按**档位**分家（不是按前缀）：开块十一枚归 ZH-C 的 `试探 原形 …`，
  * 单行档（`sugar-ident` 的 `TRY_SINGLE_LINE`）归本表的动词语——名单只有一份，互斥由测试钉。
  *
  * ## 口径备忘（写死在这里，免得读代码的人猜）
@@ -405,6 +405,12 @@ const CALL_VERBS: Readonly<Record<string, { readonly verb: string; readonly tail
   // 同一条拼法口径——保留区别字母、不替读者判定 `F` 改了哪档语义，只把词头换成 `尝试调用形F`。
   TRYCALLFORMF: { verb: '尝试调用形F', tail: '' },
   TRYJUMP: { verb: '尝试跳转', tail: '' },
+  // `TRYJUMPFORM`：JUMP 族里带 FORM 的那一枚（引擎单行档），此前表里没有 ⇒ 落兜底。
+  TRYJUMPFORM: { verb: '尝试跳转形', tail: '' },
+  // `TRYCALLSTR` / `TRYJUMPSTR`：目标是一个**字符串表达式**（引擎 `isTryCatch = false` 单行档）。
+  // 词形按语义叫「…串」，与「…形」（FORM）一样是"同一个动作、换一种目标"的读法。
+  TRYCALLSTR: { verb: '尝试调用串', tail: '' },
+  TRYJUMPSTR: { verb: '尝试跳转串', tail: '' },
   TRYGOTO: { verb: '尝试跳到', tail: '' },
   TRYGOTOFORM: { verb: '尝试跳到形', tail: '' },
 };

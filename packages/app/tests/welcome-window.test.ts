@@ -222,46 +222,12 @@ describe('启动弹窗初始帧', () => {
 });
 
 /**
- * 弹窗态没有系统标题栏 ⇒ 右上角必须有「只退应用」的 ×（启动层自带一枚）。
- * 欢迎页原来的「关闭欢迎页」× 与 ClosedState 已删除：窗内只留这一枚关闭动作。
+ * 启动相位保留一枚「只退应用」的 ×；进入编辑器后由 WindowChrome 接管外框，
+ * 工作台内 Start Page 不再渲染第二枚弹窗关闭钮。
  */
-describe('弹窗退出钮', () => {
+describe('启动退出钮与工作台外框', () => {
   const read = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
   const app = read('../src/ui/App.tsx');
-  const chromeCss = read('../src/window-chrome.css');
-  const welcomeCss = read('../src/ui/welcome.css');
-
-  it('只在「无项目且非启动相位」渲染，点击走 closeWindow', () => {
-    expect(app).toContain("project === null && phase !== 'boot'");
-    const at = app.indexOf('className="app-popup-close"');
-    expect(at).toBeGreaterThan(-1);
-    const block = app.slice(at - 200, at + 500);
-    expect(block).toContain('aria-label="退出应用"');
-    expect(block).toContain('title="退出应用"');
-    expect(block).toContain('closeWindow()');
-  });
-
-  it('与启动层共用一套钮样式，且压住欢迎卡、低于模态遮罩', () => {
-    expect(chromeCss).toMatch(/\.boot-splash-close,\s*\n\.app-popup-close\s*\{/);
-    expect(chromeCss).toMatch(/\.app-popup-close\s*\{\s*\n\s*z-index: 3;/);
-  });
-
-  it('退出钮静止与背景同色，悬停/按下才红底（不再出现压 UI 的灰框）', () => {
-    expect(chromeCss).toMatch(
-      /\.boot-splash-close,\s*\n\.app-popup-close\s*\{[\s\S]*?border: 1px solid transparent;[\s\S]*?background: transparent;[\s\S]*?color: var\(--fg-dim\);/,
-    );
-    // 全局 button:hover 会改写 border-color（(0,1,1) 压过裸类规则）⇒ 悬停/按下必须显式重声明
-    expect(chromeCss).toMatch(
-      /\.boot-splash-close:hover,\s*\n\.app-popup-close:hover\s*\{[\s\S]*?border-color: var\(--red\);[\s\S]*?background: var\(--red\);/,
-    );
-    // 按下态要压过全局 `button:active:not(:disabled)`（(0,2,1)）⇒ 选择器带一层 .app-frame
-    expect(chromeCss).toMatch(
-      /\.app-frame \.boot-splash-close:active,\s*\n\.app-frame \.app-popup-close:active\s*\{[\s\S]*?background: var\(--red\);[\s\S]*?border-color: color-mix\(in srgb, var\(--red\) 70%, var\(--on-accent\)\)/,
-    );
-    expect(chromeCss).toMatch(
-      /\.boot-splash-close:focus-visible,\s*\n\.app-popup-close:focus-visible\s*\{[\s\S]*?outline: none;[\s\S]*?inset 0 0 0 2px var\(--focus-ring\)/,
-    );
-  });
 
   it('内联启动层的退出钮与 React 同形：14px 描边叉；静止透明、悬停才红', () => {
     const html = read('../index.html');
@@ -273,11 +239,12 @@ describe('弹窗退出钮', () => {
     expect(html).toMatch(/#boot-splash-close:focus-visible\s*\{[\s\S]*?outline: none;/);
   });
 
-  it('欢迎页不再渲染第二枚 ×，ClosedState 的样式与组件一并删除', () => {
+  it('Start Page 与编辑器共用 WindowChrome，不再渲染第二枚弹窗关闭钮', () => {
+    expect(app).toContain("const workbenchMode = phase !== 'boot';");
+    expect(app).toContain('{workbenchMode ? <WindowChrome title={windowTitle} /> : null}');
+    expect(app).not.toContain('className="app-popup-close"');
     const view = read('../src/ui/WelcomeView.tsx');
     expect(view).not.toContain('welcome-close');
     expect(view).not.toContain('ClosedState');
-    expect(welcomeCss).not.toContain('welcome-close');
-    expect(welcomeCss).not.toContain('welcome-closed');
   });
 });

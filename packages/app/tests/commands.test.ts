@@ -14,6 +14,7 @@ import {
   type KeyChord,
 } from '../src/ui/commands';
 import { rankFiles } from '../src/ui/palette-search';
+import { NEW_FILE_COMMAND, OPEN_FILE_COMMAND } from '../src/ui/untitled-document';
 
 /** 判据住在 palette-search（`Ctrl+P` 文件模式的真身）；测试要的是「只含路径」那条投影 */
 const filterFileCandidates = (
@@ -159,6 +160,50 @@ describe('命令注册表合并', () => {
     );
     expect(override).toHaveLength(1);
     expect(override[0]!.title).toBe('插件版');
+  });
+});
+
+it('两项新建命令按集中式产品优先级排序，普通文件恒在口上文件前', () => {
+  const create: CommandEntry[] = [
+    { id: 'kojo.newKojoFile', title: '新建口上文件', category: '文件', run: () => undefined },
+    { id: 'workbench.newFile', title: '新建文件', category: '文件', run: () => undefined },
+    { id: 'file.other', title: '新建其他', category: '文件', run: () => undefined },
+  ];
+  expect(filterCommands(create, '新建').map((c) => c.id)).toEqual([
+    'workbench.newFile',
+    'kojo.newKojoFile',
+    'file.other',
+  ]);
+  expect(filterCommands([...create].reverse(), '').map((c) => c.id)).toEqual([
+    'workbench.newFile',
+    'kojo.newKojoFile',
+    'file.other',
+  ]);
+  expect(filterCommands(create, '新建文件').map((c) => c.id)).toEqual(['workbench.newFile']);
+  expect(filterCommands(create, '新建口上文件').map((c) => c.id)).toEqual(['kojo.newKojoFile']);
+});
+
+it('未登记产品优先级的命令仍按 category + title 码点稳定排序', () => {
+  const rest: CommandEntry[] = [
+    { id: 'z', title: '甲', category: '布局', run: () => undefined },
+    { id: 'y', title: '乙', category: '布局', run: () => undefined },
+    { id: 'x', title: '丙', run: () => undefined },
+  ];
+  expect(filterCommands(rest, '').map((c) => c.id)).toEqual(['x', 'y', 'z']);
+});
+
+describe('通用文件命令：Ctrl+N / Ctrl+O 唯一归属', () => {
+  it('无项目时均 enabled；键位索引分别命中新建与打开', () => {
+    const registry = buildCommandRegistry([
+      { id: NEW_FILE_COMMAND, title: '新建文件', keybinding: 'ctrl+n', run: () => undefined },
+      { id: OPEN_FILE_COMMAND, title: '打开文件…', keybinding: 'ctrl+o', run: () => undefined },
+    ], [{ id: 'kojo.newKojoFile', title: '新建口上文件', run: () => undefined }]);
+    expect(commandEnabled(registry.find((c) => c.id === NEW_FILE_COMMAND)!, { project: null })).toBe(true);
+    expect(commandEnabled(registry.find((c) => c.id === OPEN_FILE_COMMAND)!, { project: null })).toBe(true);
+    expect(registry.find((c) => c.id === 'kojo.newKojoFile')?.keybinding).toBeUndefined();
+    const index = buildKeybindingIndex(registry);
+    expect(index.get(chordKey(chord({ ctrl: true, key: 'n' })))?.id).toBe(NEW_FILE_COMMAND);
+    expect(index.get(chordKey(chord({ ctrl: true, key: 'o' })))?.id).toBe(OPEN_FILE_COMMAND);
   });
 });
 

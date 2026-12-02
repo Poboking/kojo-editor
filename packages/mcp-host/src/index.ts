@@ -597,6 +597,12 @@ const PAGE_SIZE_CANON_NOTE =
   'Legacy synonyms declared on this surface are the same knob, not a second page size: the shared gate takes the FIRST value present in the order limit > length > maxChars > maxResults > maxEntries > maxRanges > maxEvents > maxLines and ignores the rest, while a name this surface does not declare is refused. ' +
   'Send `limit` when new. This schema runs with additionalProperties:false, so an argument name absent from `properties` is rejected with the full legal list, never silently dropped to the default page size.';
 
+/** T1 批（第二轮全量指针化）：完整页大小口径（`PAGE_SIZE_CANON_NOTE`）全局只保一份，落点＝
+ * `fs.readFile` 的 `properties.limit`；其余 25 枚分页面的 `limit` 只写本指针（同帧内零跳转，
+ * 「一个旋钮 / 别名取值序 / 未声明显式拒收」这层语义逐字仍在落点面）。 */
+const PAGE_SIZE_CANON_POINTER =
+  "Full page-size gate (one knob, order, reject rule) on `fs.readFile`'s `limit`.";
+
 export const PAGE_CURSOR_SCHEMA_PROPS: Record<string, unknown> = {
   limit: {
     type: 'integer',
@@ -614,13 +620,14 @@ export const PAGE_CURSOR_SCHEMA_PROPS: Record<string, unknown> = {
 };
 
 /** S15 式全量指针化批（B27）：游标口径全局只保一份，落点＝`fs.readFile` 的
- * `properties.cursor`；其余 26 枚分页面换指针（type/pattern/长度闸由 spread 保形，
- * 「changedDuringPaging 页不得拼接」这层语义在每面 PAGE_ACCOUNT_NOTE 里逐字仍在）。 */
+ * `properties.cursor`；其余 25 枚分页面换指针（type/pattern/长度闸由 spread 保形，
+ * 「changedDuringPaging 页不得拼接」这层语义在每面 PAGE_ACCOUNT_NOTE / 落点 cursor 里逐字仍在）。
+ * T1 批：指针再压（128→101 字符），`limit` 也从本面完整口径换成指向 `fs.readFile` 的指针。 */
 const PAGE_CURSOR_PTR_NOTE =
-  "Opaque cursor from the previous response's nextCursor; omit on the first page. Full paging contract on `fs.readFile`'s `cursor`.";
+  "Cursor = the previous page's nextCursor; omit on page one. Full contract on `fs.readFile`'s `cursor`.";
 
 const PAGE_CURSOR_PTR_PROPS: Record<string, unknown> = {
-  limit: PAGE_CURSOR_SCHEMA_PROPS.limit,
+  limit: { type: 'integer', minimum: 1, description: PAGE_SIZE_CANON_POINTER },
   cursor: {
     type: 'string',
     minLength: 10,
@@ -636,9 +643,15 @@ const PAGE_CURSOR_PTR_PROPS: Record<string, unknown> = {
  * 同一帧 tools/list 内的同一条记录，跳转零次。完整性账（字段集、nextCursor、
  * changedDuringPaging）逐字仍在本句，一个字都没删。 */
 export const PAGE_ACCOUNT_NOTE =
-  'Every page carries the completeness account {total (spelled `textLength` on text surfaces), offset, limit, truncated, hasMore, nextCursor, fingerprint}; pass nextCursor back verbatim. ' +
-  'changedDuringPaging:true means the snapshot changed mid-paging: that page restarts from the head and must not be spliced with earlier ones. ' +
-  "Page size (ONE knob, `limit` is the real name) and the reject-undeclared-argument-names rule are stated once in this tool's inputSchema `limit` description.";
+  'Every page carries {total (textLength on text surfaces), offset, limit, truncated, hasMore, nextCursor, fingerprint}; pass nextCursor back verbatim. ' +
+  'changedDuringPaging:true = snapshot changed mid-paging; that page restarts from the head, never splice it with earlier pages. ' +
+  "Page size (ONE knob, `limit` is the real name) and the undeclared-argument-name rejection are stated in this tool's inputSchema `limit` description.";
+
+/** T1 批（第二轮全量指针化）：页账完整口径（`PAGE_ACCOUNT_NOTE`）全局只保一份，落点＝
+ * `fs.readFile` 的 description；原本挂完整口径的 23 枚分页面改挂本指针（字段清单 / nextCursor /
+ * changedDuringPaging / 单旋钮 / 拒收规则逐字仍在落点面）。 */
+const PAGE_ACCOUNT_POINTER =
+  'Page account (field list, nextCursor, changedDuringPaging, one knob, reject rule): see `fs.readFile`.';
 
 /** 语义读数服务 → 8 枚只读工具（tier 'read' + readOnlyHint）。
  *
@@ -679,8 +692,7 @@ const STRICT_NO_ARG_SCHEMA: Record<string, unknown> = {
  * 这里刻意**不带 `maximum`**：体积闸在腿侧 clamp（B11 一个闸值都没动），在 schema 再钉一次上限等于
  * 给旧别名新增一类「改前收、改后拒」的取值，那是收紧到行为变化，不是本批要的事。
  */
-const PAGE_SIZE_ALIAS_POINTER =
-  'Legacy synonym of `limit` on this surface - the same single knob. This object\'s `limit` description carries the acceptance order and the additionalProperties:false reject rule.';
+const PAGE_SIZE_ALIAS_POINTER = 'Same knob as `limit`, same reject rule.';
 
 /**
  * `limit` 之外、本面经共用分页腿**真正取用**的页大小别名。
@@ -782,7 +794,7 @@ const LAUNCHER_INSTANCE_ID_SCHEMA: Record<string, unknown> = {
 /** S15 式全量指针化批（B27）：实例 id 口径全局只保一份，落点＝`launcher_instance_get` 的
  * `properties.instanceId`；其余 18 处换指针（spread 保形，pattern 与长度闸零改动）。 */
 const LAUNCHER_INSTANCE_ID_PTR_NOTE =
-  "Instance id from launcher_instance_list / launcher_instance_get, verbatim - never invent one; full shape gate on `launcher_instance_get`'s `instanceId`.";
+  "Verbatim instance id - never invent one; full shape gate on `launcher_instance_get`'s `instanceId`.";
 
 const LAUNCHER_INSTANCE_ID_PTR_SCHEMA: Record<string, unknown> = {
   ...LAUNCHER_INSTANCE_ID_SCHEMA,
@@ -821,11 +833,14 @@ const LAUNCHER_RESOLUTION_SCHEMA: Record<string, unknown> = {
   additionalProperties: false,
 };
 
-/** 启动器族 description 的共用尾注（档位 + 批准口径统一，避免 27 条各写一套）。
- * B22 去重批：只把长句压成短句（形态 (b)），四个要点一个没丢——privileged、缺省不上帧、
- * 只认精确名（通配不算批准）、宿主自身闸照旧生效。 */
-const LAUNCHER_TIER_NOTE =
-  'Tier: privileged - absent from tools/list until this session approves this EXACT name (the 4th table; a wildcard such as launcher_* approves nothing), and every host-enforced approval gate still applies on the call.';
+/** 特权档 description 的共用尾注（档位 + 批准口径统一，避免 30 条各写一套；T2 起不再只服务
+ *  launcher_* 族——fileTree.remove / fileTree.rename / commands.run 也挂同一句，故改名）。
+ * T2 收口：可见性规则（「未批准不出现在 tools/list」）搬到 `initialize.instructions` 一份，
+ * 面上只留两句模型**此刻用得上**的：这是特权档、宿主闸门管每次调用、规则去哪读。
+ * 为什么搬得走：那句可见性规则只对「看不见这枚工具」的模型有意义，而那种会话压根读不到
+ * 这枚工具的描述——它在唯一适用的场景里是不可读的。事实标记 `Tier: privileged` 一字不动。 */
+const PRIVILEGED_TIER_NOTE =
+  'Tier: privileged - host approval still gates every call; visibility rule in `initialize` instructions.';
 
 
 export const SEMANTIC_TOOL_SPECS: readonly ToolSpec[] = [
@@ -834,7 +849,7 @@ export const SEMANTIC_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'semantic.diagnostics',
     method: 'diagnostics',
-    description: `当前文档诊断（只读）。列举面：单页上限 200（与旧硬闸同尺，未放宽），零参调用＝第一页、行为与旧版逐字一致。页大小只有一个旋钮：正名 \`limit\`，本页同时接受它历史上的同义旧名（maxResults…，序列先到先得）——写错的参数名现在一律显式拒收，不再静默按默认页大小原地打转。${PAGE_ACCOUNT_NOTE}`,
+    description: `当前文档诊断（只读）。列举面：单页上限 200（与旧硬闸同尺，未放宽），零参调用＝第一页、行为与旧版逐字一致。页大小只有一个旋钮：正名 \`limit\`，本页同时接受它历史上的同义旧名（maxResults…，序列先到先得）——写错的参数名现在一律显式拒收，不再静默按默认页大小原地打转。${PAGE_ACCOUNT_POINTER}`,
     inputSchema: {
       type: 'object',
       properties: { ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -848,7 +863,7 @@ export const SEMANTIC_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'semantic.documentSymbols',
     method: 'documentSymbols',
-    description: `文档符号（只读）。列举面：单页上限 200（与旧硬闸同尺，未放宽），零参调用＝第一页、行为与旧版逐字一致。页大小只有一个旋钮：正名 \`limit\`，其余同义旧名照旧接受（见 pageSize 说明）；不认识的入参名一律显式拒收。${PAGE_ACCOUNT_NOTE}`,
+    description: `文档符号（只读）。列举面：单页上限 200（与旧硬闸同尺，未放宽），零参调用＝第一页、行为与旧版逐字一致。页大小只有一个旋钮：正名 \`limit\`，其余同义旧名照旧接受（见 pageSize 说明）；不认识的入参名一律显式拒收。${PAGE_ACCOUNT_POINTER}`,
     inputSchema: {
       type: 'object',
       properties: { ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -890,7 +905,7 @@ export const KERNEL_IO_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'fs.tree',
     method: 'fileTree',
-    description: `项目文件树（只读）。列举面：单页上限沿用本面已有的 maxEntries 上限（未放宽），零参调用＝第一页、行为与旧版逐字一致。页大小只有一个旋钮：正名 \`limit\`，本面历史名 \`maxEntries\` 照旧等价；不认识的入参名一律显式拒收（旧行为是静默按默认页大小，翻页的人会以为自己在翻页）。${PAGE_ACCOUNT_NOTE}`,
+    description: `项目文件树（只读）。列举面：单页上限沿用本面已有的 maxEntries 上限（未放宽），零参调用＝第一页、行为与旧版逐字一致。页大小只有一个旋钮：正名 \`limit\`，本面历史名 \`maxEntries\` 照旧等价；不认识的入参名一律显式拒收（旧行为是静默按默认页大小，翻页的人会以为自己在翻页）。${PAGE_ACCOUNT_POINTER}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -907,15 +922,16 @@ export const KERNEL_IO_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'search.all',
     method: 'searchAll',
-    description: `全工程检索（只读）。命中列表按 limit+cursor 分页；引擎自身封顶时显式给 knownTotal:false（不硬编假 total）。页大小只有一个旋钮：正名 \`limit\`，其余同义旧名照旧接受；本面收 \`query\` / \`offset\` / 页大小别名 / \`cursor\` / \`resumeBySlice\` / \`deadlineMs\`（软时限→partial）/ \`preview\`（none＝剥 preview 省 token），**不收 \`scope\`**（要按作品域收窄请用 workspace.searchAll——旧行为是把 scope 静默丢掉、照样全根扫）。给 \`resumeBySlice:true\` 才按互不相交的目录分片把 5,000 条以上的命中集逐片续取（缺省＝旧的一次性窗口应答，一字不变；deadlineMs 与 resumeBySlice 不同收）。${PAGE_ACCOUNT_NOTE}`,
+    description: `全工程检索（只读）。按 limit+cursor 分页；引擎自身封顶时显式给 knownTotal:false + engineTruncated:true（不硬编假 total）。页大小单旋钮（正名 \`limit\`，旧别名照旧接受）；本面收 \`query\` / \`scope\`（\`all\`＝项目根，\`sources\`＝adapter 声明的作品域根）/ \`offset\` / 页大小别名 / \`cursor\` / \`resumeBySlice\` / \`deadlineMs\`（软时限→partial）/ \`preview\`（none＝剥 preview 省 token）。\`workspace.searchAll\` 是本面的兼容别名（同实现、同入参、同结果）。给 \`resumeBySlice:true\` 才按互不相交的目录分片把 5,000 条以上的命中集逐片续取（缺省＝旧的一次性窗口应答，一字不变；deadlineMs 与 resumeBySlice 不同收）。${PAGE_ACCOUNT_POINTER}`,
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string' },
+        scope: { type: 'string', enum: ['all', 'sources'], description: 'Restrict to the project root (default `all`) or the adapter-declared source roots (`sources`).' },
         offset: { type: 'integer', minimum: 0, description: '0-based hit offset of this window start when paging without a cursor (default 0). Ignored (cursor wins) when `cursor` is given.' },
         deadlineMs: { type: 'integer', minimum: 1, maximum: 120000, description: 'Soft deadline in ms (S1): when spent the engine stops claiming NEW files and answers partial:true + partialReason:"deadline" (separate from truncated/cancelled). Default absent = no deadline, request byte-identical to legacy. Not accepted with resumeBySlice:true.' },
         preview: { type: 'string', enum: ['full', 'none'], description: 'Hit payload mode. Default "full" = verbatim legacy. "none" strips the preview field from every hit at the projection layer; accounting (total/cursor/fingerprint/knownTotal) is computed BEFORE stripping = bit-identical to "full" (cursors cross-mode); line text via fs.readRange.' },
-        resumeBySlice: { type: 'boolean', description: 'B16: opt into slice-by-slice resume past the engine wall (default false = legacy single-window answer). When true the surface builds a plan of pairwise-disjoint depth-1 directories (plus capped file-root chunks), enumerates the tree once and pages through that plan; the page account gains planSlices / sliceIndex / sliceTotal / slicesRun / perSliceTruncated / prefixReverified / walkComplete / totalScope, and knownTotal stays false for any multi-slice plan (summing per-slice totals is NOT this surface\'s claim to make). Paging still follows the same cursor rules: a stale snapshot fingerprint restarts at slice 0 instead of splicing onto the old page.' },
+        resumeBySlice: { type: 'boolean', description: 'B16: opt into slice-by-slice resume past the 5000-hit engine wall (default false = legacy single-window). When true the surface pages a plan of pairwise-disjoint depth-1 directories (plus capped file-root chunks) built from one whole-tree enumeration; the page account gains planSlices / sliceIndex / sliceTotal / slicesRun / perSliceTruncated / prefixReverified / walkComplete / totalScope, and knownTotal stays false for any multi-slice plan (summing per-slice totals is NOT this surface\'s claim). A stale snapshot fingerprint restarts at slice 0 instead of splicing onto the old page. Hidden entries never enter the plan and nested roots are excluded per-entry, so pages cannot overlap.' },
         ...PAGE_PROPS_PTR,
         ...pageSizeAliasProps(),
       },
@@ -935,18 +951,18 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'workspace.searchAll',
     description:
-      'Search the whole project for a text query and return file/line hits. Read-only: never mutates files. Use `query` for the case-insensitive substring, optional `scope` to restrict to source files, `maxResults`/`limit` to size a page and `cursor` to resume the next one; optional `deadlineMs` (soft deadline -> partial:true, not with resumeBySlice) and `preview`:"none" (strip previews, compact) are additive. Returns {hits:[{path,line,preview}], total, truncated} plus the page account. Honesty note: the search engine itself has a hard hit wall (5000); when the engine reports it overflowed, this surface answers `knownTotal:false` and `engineTruncated:true` instead of pretending the union of pages equals the true match count — narrow the query or page the files with fs.readFile. Page size is ONE knob: `limit` is its real name, `maxResults` is this surface\'s historical synonym (both work, `limit` wins); anything not listed here is now rejected loudly instead of silently paging at the default size. ' +
-      PAGE_ACCOUNT_NOTE,
+      '`search.all` 的别名：本面与 `search.all` 同实现、同入参、同结果，保留本名只为兼容；完整语义见 `search.all`。' +
+      PAGE_ACCOUNT_POINTER,
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string', minLength: 1, maxLength: 512, description: 'Substring to find (case-insensitive).' },
-        scope: { type: 'string', enum: ['all', 'sources'], description: 'Restrict to source files or search all files (default all).' },
-        deadlineMs: { type: 'integer', minimum: 1, maximum: 120000, description: 'Soft deadline in ms (S1): when spent the engine stops claiming NEW files and answers partial:true + partialReason:"deadline" (separate from truncated/cancelled). Default absent = no deadline, request byte-identical to legacy. Not accepted with resumeBySlice:true.' },
-        preview: { type: 'string', enum: ['full', 'none'], description: 'Hit payload mode. Default "full" = verbatim legacy. "none" strips the preview field from every hit at the projection layer; accounting (total/cursor/fingerprint/knownTotal) is computed BEFORE stripping = bit-identical to "full" (cursors cross-mode); line text via fs.readRange.' },
-        maxResults: { type: 'integer', minimum: 1, maximum: 200, description: `Page size (default 50; the pre-existing cap, never widened).${ALIAS_OF_LIMIT}` },
-        offset: { type: 'integer', minimum: 0, description: '0-based hit offset of this window start when paging without a cursor (default 0); the cursor wins when given.' },
-        resumeBySlice: { type: 'boolean', description: 'B16: set true to resume past the 5000-hit engine wall by paging a plan of pairwise-disjoint depth-1 directories (plus capped file-root chunks) built from one whole-tree enumeration. Default false keeps the legacy single-window behaviour verbatim (knownTotal:false + engineTruncated on wall hit, no slice account). With true, each page carries planSlices / sliceIndex / sliceTotal / slicesRun / perSliceTruncated / prefixReverified / walkComplete / totalScope; multi-slice plans keep knownTotal:false with the accumulator reason, and the true total is the client summing sliceTotal while walkComplete is true. A snapshot change mid-paging restarts at slice 0 rather than splicing onto the old page. Hidden entries never enter the plan and nested roots are excluded per-entry, so pages cannot overlap.' },
+        scope: { type: 'string', enum: ['all', 'sources'], description: 'See `search.all`\'s `scope`.' },
+        deadlineMs: { type: 'integer', minimum: 1, maximum: 120000, description: 'See `search.all`\'s `deadlineMs`.' },
+        preview: { type: 'string', enum: ['full', 'none'], description: 'See `search.all`\'s `preview`.' },
+        maxResults: { type: 'integer', minimum: 1, maximum: 200, description: 'Same knob as `limit`, same reject rule (default 50, cap 200).' },
+        offset: { type: 'integer', minimum: 0, description: 'See `search.all`\'s `offset`.' },
+        resumeBySlice: { type: 'boolean', description: 'See `search.all`\'s `resumeBySlice`.' },
         ...PAGE_PROPS_PTR,
         ...pageSizeAliasProps(['maxResults']),
       },
@@ -977,7 +993,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'problems.diagnostics',
     description:
       'List current problems-panel diagnostics for the active document/project. Read-only. Returns {items:[{message,line,severity,source?}], total, truncated} plus the page account. This surface pages: `maxResults`/`limit` size a page and `cursor` resumes it, so every finding is enumerable — they are ONE knob (`limit` is the real name, `maxResults` this surface\'s synonym), and an unlisted argument name is now rejected instead of silently paging at the default size. Stated rather than hidden: this face clamps `maxResults` BEFORE the shared page-size gate, so the aliases that rank behind `maxResults` (`maxEntries` / `maxRanges` / `maxEvents` / `maxLines`) never took effect here and are deliberately NOT accepted — send `limit` or `maxResults`. Inspect available actions before proposing any problems.quickFix; a `truncated:true` result means more pages exist (or that you must narrow the query) — never assume completeness. ' +
-      PAGE_ACCOUNT_NOTE,
+      PAGE_ACCOUNT_POINTER,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1028,7 +1044,8 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'fileTree.remove',
     description:
-      'Delete a file or directory inside the authorized project root. PRIVILEGED + destructive: requires per-tool approval (approvedTools) in this session. `relPath` is project-root-relative and domain-checked against approvedRoots. Optional `rootId`: approved workspace root; omit for the project root (gate on `fileTree.update`\'s `rootId`). Irreversible from the model perspective; use only after an explicit, itemized approval.',
+      'Delete a file or directory inside the authorized project root. PRIVILEGED + destructive: requires per-tool approval (approvedTools) in this session. `relPath` is project-root-relative and domain-checked against approvedRoots. Optional `rootId`: approved workspace root; omit for the project root (gate on `fileTree.update`\'s `rootId`). Irreversible from the model perspective; use only after an explicit, itemized approval. ' +
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1045,7 +1062,8 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'fileTree.rename',
     description:
-      'Rename/move an entry inside the authorized project root. PRIVILEGED + destructive: requires per-tool approval. Both `from` and `to` are project-root-relative and domain-checked against approvedRoots; any out-of-domain target is refused. Optional `rootId` selects one explicitly approved persistent workspace root for BOTH ends (enumerate via io.workspaceRoots; human approval required). Read the entry first; this changes the path others may reference.',
+      'Rename/move an entry inside the authorized project root. PRIVILEGED + destructive: requires per-tool approval. Both `from` and `to` are project-root-relative and domain-checked against approvedRoots; any out-of-domain target is refused. Optional `rootId` selects one explicitly approved persistent workspace root for BOTH ends (enumerate via io.workspaceRoots; human approval required). Read the entry first; this changes the path others may reference. ' +
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { from: RELATIVE_PATH_PTR_SCHEMA, to: RELATIVE_PATH_PTR_SCHEMA, rootId: ROOT_ID_PTR_SCHEMA },
@@ -1190,7 +1208,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'commands.list',
     description:
       'List the commands registered in the command palette (id / title / description / tier). Read-only. Same data source as the kojo://project/commands resource, but this surface pages: `maxResults` (or `limit` — one and the same knob) sizes a page and `cursor` from the previous response resumes it, so every registered command is enumerable — `total` is the full count and `hasMore`/`nextCursor` say how to get the rest. A page-size name that is not declared here is now rejected instead of silently paging at the default size. ' +
-      PAGE_ACCOUNT_NOTE +
+      PAGE_ACCOUNT_POINTER +
       ' Discover real ids here before calling any command; never invent a command id.',
     inputSchema: {
       type: 'object',
@@ -1217,7 +1235,8 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     // 写盘类命令照旧只能经 `exportFile` 那一条法定通道，这一枚默认连写盘类都不派发。
     name: 'commands.run',
     description:
-      'Dispatch ONE command-palette entry by exact id (real ids from `commands.list`; no fuzzy/prefix/wildcard), then read back observable facts. Two INDEPENDENT gates run BEFORE dispatch: (1) the entry\'s OWN tier, MISSING ⇒ `privileged` (exact id in approvedTools - tier/authorization as in the launcher_* tier notes / §6, not restated here); (2) an effect-class ledger rejecting write/dialog/network/lifecycle/unclassified unless released by exact id, so a rejected command has zero side effects. Dialogs, the single `exportFile` channel and the fourth table are covered by the shared notes in this same frame (`export_file`, §6): no arbitrary target path, no bypass. `commandId` is required; optional `args` is validated vs that entry\'s OWN argsSchema (see inputSchema). Response is facts, not a success flag: `{commandId, matched, enabled, declaredTier, requiredTier, effectClass, ran, fireAndForget, facts:{before,after,documentChanged,eventsObserved}, gate}`. Fire-and-forget (no ack) ⇒ `fireAndForget:true`, never `confirmed:true`; failures are explicit: RESOURCE_UNAVAILABLE / NOT_WIRED / INVALID_ARGS. Every dispatch and rejection carries a host audit line naming the command id.',
+      'Dispatch ONE command-palette entry by exact id (real ids from `commands.list`; no fuzzy/prefix/wildcard), then read back observable facts. Two INDEPENDENT gates run BEFORE dispatch: (1) the entry\'s OWN tier, MISSING ⇒ `privileged` (exact id in approvedTools - tier/authorization as in the launcher_* tier notes / §6, not restated here); (2) an effect-class ledger rejecting write/dialog/network/lifecycle/unclassified unless released by exact id, so a rejected command has zero side effects. Dialogs, the single `exportFile` channel and the fourth table are covered by the shared notes in this same frame (`export_file`, §6): no arbitrary target path, no bypass. `commandId` is required; optional `args` is validated vs that entry\'s OWN argsSchema (see inputSchema). Response is facts, not a success flag: `{commandId, matched, enabled, declaredTier, requiredTier, effectClass, ran, fireAndForget, facts:{before,after,documentChanged,eventsObserved}, gate}`. Fire-and-forget (no ack) ⇒ `fireAndForget:true`, never `confirmed:true`; failures are explicit: RESOURCE_UNAVAILABLE / NOT_WIRED / INVALID_ARGS. Every dispatch and rejection carries a host audit line naming the command id. ' +
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1245,7 +1264,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'document.active',
     description:
       'Read the active document text and cursor position as a read-only projection. Same data source as the kojo://project/active-document resource, but this surface pages: `offset` (0-based character offset) + `length` (alias `maxChars`) address a sub-range, and `cursor` from the previous response resumes exactly where it ended — `textLength` is the FULL length, so concatenating pages reproduces the buffer character-for-character. Page size: default 8000, max 65000 characters (the host sanitizer cuts any untrusted string at 65536, so pages are kept under that gate rather than reported-then-trimmed). `limit` / `length` / `maxChars` are ONE knob (`limit` is the real name; the other two are this surface\'s historical synonyms, still honored) — an undeclared argument name is now rejected loudly rather than silently defaulting. ' +
-      PAGE_ACCOUNT_NOTE +
+      PAGE_ACCOUNT_POINTER +
       ' Read-first: do not infer any text beyond what is returned.',
     inputSchema: {
       type: 'object',
@@ -1266,7 +1285,9 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     description:
       'Read the text content of one file inside the authorized project root (read-only), page by page. `relPath` MUST be a project-root-relative path — the schema rejects absolute paths, drive letters and ".." traversal, and the execution layer re-checks it against approvedRoots. Backed by the Rust read_file_bytes primitive: the whole file is decoded host-side, this tool returns ONE window. Use `offset` (0-based character offset) + `length` (alias `maxChars`, kept for backwards compatibility) to address a sub-range; a plain `cursor` from the previous page is equivalent and self-checking. ' +
       'Completeness: `textLength` is the FULL character length of the file; `hasMore` says whether characters remain after this page; `nextCursor` resumes exactly where this page ended, so concatenating pages reproduces the file character-for-character. If the file changed between pages the response carries `changedDuringPaging:true` and restarts from offset 0 — do not splice that page with earlier ones. ' +
-      'Page size is gated: default 24000 characters, maximum 65000 characters (`length` is clamped). The 65000 ceiling is not a convenience — the host sanitizer cuts any single untrusted string at 65536 characters, so a larger page would have been silently re-truncated after this tool reported its account. One knob, several historical names: `limit` is the real name, `length` / `maxChars` are synonyms this surface keeps accepting; any name NOT declared here is rejected with the legal list instead of silently paging at the default size. Never writes to disk.',
+      'Page size is gated: default 24000 characters, maximum 65000 characters (`length` is clamped). The 65000 ceiling is not a convenience — the host sanitizer cuts any single untrusted string at 65536 characters, so a larger page would have been silently re-truncated after this tool reported its account. One knob, several historical names: `limit` is the real name, `length` / `maxChars` are synonyms this surface keeps accepting; any name NOT declared here is rejected with the legal list instead of silently paging at the default size. Never writes to disk. ' +
+      // T1 批：本面＝页账完整口径（`PAGE_ACCOUNT_NOTE`）的唯一落点，其余分页面只挂 `PAGE_ACCOUNT_POINTER`。
+      PAGE_ACCOUNT_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1349,7 +1370,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'io.listDir',
     description:
       'List the direct children of one directory inside the authorized project root (read-only). `relPath` is optional (defaults to the project root) and must be project-root-relative; `maxEntries` / `limit` size a page and `cursor` resumes the next one, so a large directory is fully enumerable; `maxDepth` bounds recursion and the result carries an explicit `truncated` flag. Backed by the Rust list_dir / walk_dir primitives. Use it to confirm a relative path exists before any write. Page size is ONE knob (`limit` is the real name, `maxEntries` this surface\'s historical synonym); an argument name outside the declared list is now rejected instead of being silently ignored. Never writes to disk. ' +
-      PAGE_ACCOUNT_NOTE,
+      PAGE_ACCOUNT_POINTER,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1368,7 +1389,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'io.workspaceRoots',
     description:
       'List the workspace roots registered for the current session (read-only). Backed by the Rust workspace_roots primitive. `maxResults`/`limit` size a page (one and the same knob) and `cursor` resumes it; the list carries `total` + `hasMore` so it is fully enumerable. Undeclared argument names are rejected, never silently dropped to the default page. The additive `rootIds` array is index-aligned with `roots`: each is a stable `ws:` identifier usable as the optional `rootId` on the four fileTree write tools — but only after a human explicitly approves that identifier in this session (approvedRootIds). Use this to learn the legitimate domain for subsequent relative paths; it never grants write access outside approvedRoots and never mutates state. ' +
-      PAGE_ACCOUNT_NOTE,
+      PAGE_ACCOUNT_POINTER,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1400,7 +1421,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'editor.selfCheck',
     description:
       'Run a read-only self-check of the language/validation layer and return its findings (rule / message / severity). Backed by the semantic `selfCheck` read. `maxResults`/`limit` size a page and `cursor` resumes it, so every finding is enumerable (page size is ONE knob; the historical name `maxResults` keeps working); an undeclared argument name is rejected rather than silently paging at the default. The result carries an explicit `truncated` flag. It is a diagnostic projection, never a fix and never a write; do not treat it as an authorization to edit. ' +
-      PAGE_ACCOUNT_NOTE,
+      PAGE_ACCOUNT_POINTER,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1449,7 +1470,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'lang.markers',
     description:
       'Return the current marker set for the active document (read-only). Backed by the semantic `markers` read. `maxResults`/`limit` size a page (ONE knob; `maxResults` is this surface\'s historical synonym) and `cursor` resumes it, so the full marker set is enumerable; an undeclared argument name is now rejected instead of silently paging at the default size. The result carries an explicit `truncated` flag. This is a read-only problem/decoration projection — it never clears or edits a marker and never fabricates a finding. ' +
-      PAGE_ACCOUNT_NOTE,
+      PAGE_ACCOUNT_POINTER,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1879,7 +1900,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_instance_list',
     description:
       'List the launcher instances registered on this machine (read-only). Returns {instances:[...], total, offset, limit, truncated, hasMore, nextCursor, fingerprint}: each row is the host DTO verbatim (id, adapterId, gameId, createdAt, sourceRoot|null, isolation, instanceRoot, gameRoot, executableTrust, state, name, tags, notes). An empty list is the real reading (zero registered instances), never a wiring failure; if no launcher surface exists at all the call fails visibly with NOT_WIRED instead of returning []. Start paging here and reuse the ids you read. Page size is ONE knob (`limit` plus the legacy synonyms this face keeps accepting); anything not declared is rejected instead of silently paging at the default. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -1892,7 +1913,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_instance_get',
     description:
       'Inspect one launcher instance (read-only): {instance, executable, runtime, paths, diskUsageBytes, warnings} exactly as the host reports it. `executable` carries the resolved relative path plus the recorded sha256 and whether the trust record exists (approvedAt comes from the native confirmation dialog only - trust can never be granted through MCP). A missing instance id fails with the host structured error (code + retryable + detail in the message), never with a null object. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: { type: 'object', properties: { instanceId: LAUNCHER_INSTANCE_ID_SCHEMA }, required: ['instanceId'], additionalProperties: false },
     tier: 'privileged',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -1901,7 +1922,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_content_list',
     description:
       'List the content packs the host has installed into one instance (read-only), reading its own state.json / ownership.json on disk. Returns {contents:[{manifest, installedAt, ownedFiles, enabled, status}], + the page account}; unknown manifest fields are preserved by the host and passed through untouched. `contents[].manifest.id` is the packId other launcher_* tools need. Empty list = nothing installed; an absent P1 surface fails visibly with NOT_WIRED. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA, ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -1915,7 +1936,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_content_diagnose',
     description:
       "Diagnose an instance's installed content against what is actually on disk (read-only). Returns {instanceId, issues:[{packId, code, path?, message}], + the page account}. Honesty note on the code table: the host reports two codes the domain contract does not have - 'orphan-file' and 'load-order' - and this surface passes them through instead of folding them into 'conflict', because an orphaned file is otherwise invisible. Zero issues is a real reading; the diagnosis never repairs anything. " +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA, ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -1929,7 +1950,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_process_list',
     description:
       'List the game processes currently supervised by the launcher host (read-only): {processes:[{instanceId, state, pid, sessionId, startedAt, elapsedMs, exitCode, exitReason, lastError}], + the page account}. This is the host process table, not the OS process list - a game started outside the launcher is not in it. Empty array = no supervised process, which is a reading, not an error. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -1942,7 +1963,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_process_status',
     description:
       'Read the process state of one instance (read-only): {instanceId, state, pid, sessionId, startedAt, elapsedMs, exitCode, exitReason, lastError} straight from the host supervisor. `state` is one of idle|starting|running|stopping|exited|crashed; null pid / sessionId means "not running", never "unknown". Poll this after launcher_start and launcher_stop instead of assuming a transition happened. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: { type: 'object', properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA }, required: ['instanceId'], additionalProperties: false },
     tier: 'privileged',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -1951,7 +1972,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_task_list',
     description:
       "List the launcher task centre's rows (read-only): {tasks:[{id, kind, instanceId, state, progress, createdAt, startedAt, endedAt, error, result, cancellable}], + the page account} plus a faceNote. This table is deliberately its OWN surface: launcher tasks belong to the third table (per-root approvals) and are NOT merged into kojo://tasks, so a launcher job never shows up in the long-task face and vice versa. Rows are how you verify a lifecycle call: take the taskRowId from that reply and read it here. " +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -1964,7 +1985,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_save_list',
     description:
       'List the save files the host can see under an instance (read-only). The host answer is NOT a bare entry array: it is {entries:[{rootId, path, name, bytes, mtimeMs}], roots:[{rootId, approved, exists?}], warnings:[...]} plus the page account over `entries`. `roots[].approved` is the write-back gate for shared/overlay instances (it comes from launcher/approvals.json, written only by the native directory dialog), and `roots[].exists` is the disk reading - read both before proposing launcher_save_restore or launcher_save_apply_import. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA, ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -1978,7 +1999,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_save_backups',
     description:
       'List the backups stored in the instance backup directory (read-only): {backups:[{id, instanceId, createdAt, label, bytes, entryCount, reason}], + the page account}. `reason` is manual|pre-restore|pre-plugin|auto and explains who made the row. backupId is what launcher_save_restore / launcher_save_delete_backup require - never invent one. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA, ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -1992,7 +2013,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_log_sessions',
     description:
       'List recorded log sessions of one instance (read-only): {sessions:[{id, instanceId, startedAt, stdoutBytes, stderrBytes}], + the page account}. The session id is the handle launcher_log_read needs; byte counters are the host reading of the raw stream files, not decoded line counts. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA, ...PAGE_PROPS_PTR, ...pageSizeAliasProps() },
@@ -2006,7 +2027,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_log_tail',
     description:
       'Read the tail of the newest log session of one instance (read-only), exactly as the host returns it: {session, truncatedByBytes, chunks:[{stream, ts, byteLength, truncated, bytesBase64}], + the page account over chunks}. Two honesty points, both load-bearing: (1) the payload is RAW BYTES in base64 - the host does not decode and neither does this face, because the charset decision belongs to the launcher core log service; concatenate bytesBase64 across pages in nextCursor order and decode afterwards. (2) The host default is 1 MiB per stream; this face TIGHTENS the read to at most 40960 bytes per stream so a page stays under the host untrusted-string gate. `truncatedByBytes` is the host byte reading, the account `truncated`/`hasMore` is the chunk-page reading - they are deliberately two different fields. Byte size per stream is `maxBytes` (never more than the gate); the page-size names (`limit` and its legacy synonyms) size the CHUNK list, not the byte budget - `maxLines` therefore pages chunks and does not truncate by lines, because the host truncates by bytes only. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2026,7 +2047,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_log_read',
     description:
       'Read one recorded log session by id (read-only) - same answer shape as launcher_log_tail ({session, chunks:[{stream, ts, byteLength, truncated, bytesBase64}], + the page account}), the difference being the addressing: `sessionId` must come from launcher_log_sessions (the host also verifies session ownership). Bytes stay raw base64 here: charset decoding is the launcher core log service job, so splice pages first, then decode. Per-stream cap is tightened to 40960 bytes, never widened; `maxBytes` is that byte budget while `limit` and its legacy synonyms page the CHUNK list. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2046,7 +2067,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_project_hash',
     description:
       'Stream-hash one plugin source project (read-only): pass {projectDir, artifactDir, entries:[posix-relative paths]} and get {digests:[{path, sha256, size}], requestedEntries, + the page account} back, `path` echoed exactly as requested so pages can be paired. This is the ONLY launcher face that takes an absolute path, and it is an INPUT root, never a write target: the host re-checks that projectDir lies inside the registered writable roots (app data / user-approved workspace roots) and that resolved entries cannot escape artifactDir. This tool does not build, does not pack and does not install anything. ' +
-      PAGE_ACCOUNT_NOTE + ' ' + LAUNCHER_TIER_NOTE,
+      PAGE_ACCOUNT_POINTER + ' ' + PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2072,7 +2093,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_instance_update',
     description:
       'Update the descriptive fields of one instance (mutating, privileged): give instanceId plus at least one of `name` / `notes` / `tags` and the host applies its own field whitelist, returning the updated instance row. This face DELIBERATELY does not accept executableRelativePath, launch arguments or environment variables - what gets run stays a human decision (trust is granted only in the native confirmation dialog). The host re-checks everything; a rejected field arrives as its structured error code. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2091,7 +2112,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_instance_duplicate',
     description:
       'Duplicate one instance into a new instance (mutating, privileged): {instanceId, name?} returns {instance, task} - the copy runs as a task row when isolation requires file copying, so read task.id and follow it with launcher_task_list / launcher_task_cancel. Nothing is deleted; the source instance keeps working. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2108,7 +2129,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_instance_remove',
     description:
       'Remove an instance registration (DESTRUCTIVE, privileged): the host stops the process first, then drops the record and optionally the instance directory. `deleteFiles` must be given explicitly - true deletes the instance root, false only unregisters - and there is no default, because guessing here destroys data. `keepBackups` (explicit true) keeps the backup directory even when files go. Returns the void/terminal answer honestly; the deletion is irreversible from the model side, so only call it after the user itemized the target. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2126,7 +2147,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_content_apply',
     description:
       'Second half of the content-pack install (mutating, privileged): consume a one-shot `planId` produced by the UI-side import wizard and optionally carry per-file conflict `resolutions`, then return the task row {taskRowId, taskState, taskCancellable, task} plus the query/cancel faces. Writing only ever lands in roots the user approved per instance and rootId (third table, approvals.json) - the host re-verifies each target and refuses unapproved roots; a stale or consumed planId fails with the host structured error instead of silently re-planning. This face takes NO archive path: launcher_content_plan is deliberately not registered (its archivePath is a native-dialog-produced input file). ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2143,7 +2164,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_content_set_enabled',
     description:
       'Enable or disable one installed content pack (mutating, privileged; writes the manifest state and returns the task row). `enabled` must be an explicit boolean. Restart semantics are a separate decision: the host does not kill a running game for you, so check launcher_process_status first and stop it when the pack requires a restart. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2161,7 +2182,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_content_set_order',
     description:
       'Set the load order of installed content packs (mutating, privileged): `packIds` must be a permutation of the ids the instance already has (read them from launcher_content_list) - duplicates are refused here, ids the host does not know are refused by it. Returns a void execution answer, honestly labelled; nothing is added or removed, only the order changes. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2178,7 +2199,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_content_uninstall',
     description:
       'Uninstall one content pack (DESTRUCTIVE, privileged). The tool takes only instanceId + packId: the exclusive-file list handed to the host is COMPUTED here from the host own ownership readings (this pack ownedFiles minus every other pack ownedFiles), never from a list the model writes, and the host still re-checks ownership.json - shared files belonging to another pack are left in place. Returns the task row (taskRowId / taskState / taskCancellable) plus ownedFileCount / exclusiveFileCount / sharedFileCount so the blast radius is stated. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA, packId: LAUNCHER_COMPONENT_ID_PTR_SCHEMA },
@@ -2192,7 +2213,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_start',
     description:
       'Start the game of one instance (mutating, privileged, launches a real OS process). The whole validation chain runs inside the host - instance ready, executable legitimate, recorded executable trust, runtime resolved, per-instance lock - and none of it can be skipped from MCP: executable trust can only be granted by a human in the native confirmation dialog, so an untrusted executable arrives as that host error code. Returns the process status reading; poll launcher_process_status for the truth. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: { type: 'object', properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA }, required: ['instanceId'], additionalProperties: false },
     tier: 'privileged',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
@@ -2201,7 +2222,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_stop',
     description:
       'Stop the running game of one instance (mutating, privileged). Default is a graceful stop with the host timeout; `force:true` terminates the process tree and can lose unsaved in-game state, so it must be an explicit decision, and `timeoutMs` is capped at 120000. Returns the post-stop process status (state, exitCode, exitReason) - read that as the fact, do not assume the process is gone. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2219,7 +2240,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_task_cancel',
     description:
       'Request cancellation of one launcher task (mutating, privileged) - the cancel half of the launcher task face, which stays separate from kojo://tasks by design. Cancellation is a request, not an acknowledgement: only cancellable kinds are accepted, rollback is performed by the task itself, and the fact is read back from launcher_task_list. An unknown / already-finished row arrives as the host answer, never as a silent success. `taskId` must come from a task row this host produced. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: { type: 'object', properties: { taskId: LAUNCHER_COMPONENT_ID_PTR_SCHEMA }, required: ['taskId'], additionalProperties: false },
     tier: 'privileged',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
@@ -2228,7 +2249,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_save_backup',
     description:
       'Back up save files of one instance (mutating, privileged): the host only ever writes into the instance backup directory - there is no target path argument on this face at all. Optional `label`, `reason` (manual | pre-restore | pre-plugin; the host-internal auto slot is not offered) and an `entries` subset of {rootId, path} pairs as reported by launcher_save_list (omitted = all save roots). Returns the terminal task row plus backupId read from task.result.backupId, so the restore handle is never guessed. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2260,7 +2281,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_save_restore',
     description:
       'Restore save files from one backup (DESTRUCTIVE, mutating, privileged). The host ALWAYS takes a fresh automatic backup of the current state first (backupCurrent defaults to true; explicit false disables it and is reported back in the answer), then unpacks, verifies and swaps files through temp + rename. Write-back still obeys the third table: a save root without a per-root approval is refused by the host, and a running game is a refusal, not an overwrite. Returns the terminal task row. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2278,7 +2299,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_save_delete_backup',
     description:
       'Delete one backup row from the instance backup directory (DESTRUCTIVE, mutating, privileged). Only that directory and only that backupId are touched - the host re-checks that the id resolves inside the backup root, and there is no target path argument. Irreversible: read launcher_save_backups first, confirm the exact id with the user, and remember this is the only copy for backups that were not also exported. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: { instanceId: LAUNCHER_INSTANCE_ID_PTR_SCHEMA, backupId: LAUNCHER_COMPONENT_ID_PTR_SCHEMA },
@@ -2292,7 +2313,7 @@ export const SUPPLEMENTAL_TOOL_SPECS: readonly ToolSpec[] = [
     name: 'launcher_save_apply_import',
     description:
       'Second half of the save-import flow (DESTRUCTIVE, mutating, privileged): consume the one-shot `planId` produced by the UI-side import wizard (plus optional per-entry conflict `resolutions`) and return the terminal task row. The archive itself is never chosen here - launcher_save_import takes a native-dialog absolute path and is deliberately NOT registered as a model tool, so an unknown / expired planId arrives as the host structured error rather than being re-planned behind your back. Write-back is still gated per root by the third table. ' +
-      LAUNCHER_TIER_NOTE,
+      PRIVILEGED_TIER_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2533,6 +2554,36 @@ export interface McpResourceSpec {
   readonly mimeType?: string;
 }
 
+/* ------------------------------------------------------------------ *
+ * 5b. 能力面自读（WP-6a）：把「还能不能再加一具面」从测试里搬到模型眼前
+ *
+ * 由来：WP-4 把全量帧从 188,375 压到 175,337 B，但那个数字只活在判据的断言里——
+ * 模型看不见自己的预算，宿主也看不见，于是每次「要不要加一具面」都得人去跑测试。
+ * 这一条把它做成 **resource**（不是工具）：tools/list 的 desc 余量只有 874 B，
+ * 按「增面前先瘦」的纪律，**零 tools/list 增量**才是这里唯一说得过去的形态。
+ * ------------------------------------------------------------------ */
+
+/** 能力面资源 URI（服务级，不属于任何项目，故自成一个 `kojo://server/` 命名空间）。 */
+export const CAPABILITY_FACE_URI = 'kojo://server/capability-face';
+
+/**
+ * 传输闸：Rust `mcp::server::Limits::max_response_bytes`（`1024 * 1024`）。
+ * 这是**真正卡住**一帧的那道；`host-bridge` 的 4 MiB 是更松的桥上限。
+ * 两份真值由 `mcp-capability-face.test.ts` ⑥ 从 Rust 源码现取对拍——只改一边会红。
+ */
+export const TRANSPORT_RESPONSE_LIMIT_BYTES = 1024 * 1024;
+
+const UTF8 = new TextEncoder();
+
+/**
+ * 一帧 `tools/list` 的线协议字节数。**这是唯一量具**：判据与运行时共用，
+ * 免得「测试钉的数」与「模型读到的数」变成两份真值。
+ * `run` 是函数，`JSON.stringify` 会自动丢弃（与线协议一致）。
+ */
+export function toolsListFrameBytes(tools: readonly McpTool[], id: string | number = 'measure'): number {
+  return UTF8.encode(JSON.stringify({ jsonrpc: '2.0', id, result: { tools } })).length;
+}
+
 export const MCP_RESOURCE_SPECS: readonly McpResourceSpec[] = [
   { uri: 'kojo://project/snapshot', name: '项目快照', description: '当前项目的一屏聚合快照', mimeType: 'application/json' },
   { uri: 'kojo://project/file-tree', name: '文件树', description: '项目根内文件树', mimeType: 'application/json' },
@@ -2544,6 +2595,10 @@ export const MCP_RESOURCE_SPECS: readonly McpResourceSpec[] = [
   { uri: 'kojo://project/active-document', name: '当前文档与光标', description: 'Active document text and cursor position（投影 + 截断上限 + truncated 标记）', mimeType: 'application/json' },
   // Wave4 余项⑤（LaneL）：长任务表（新条目，与上面 8 条并列，老条目语义零改动）。
   { uri: 'kojo://tasks', name: '长任务表', description: '本会话长任务清单：状态 / 进度账 / 取消位 / 有界终态投影 + notIncluded[] 缺席任务族逐条原因（轮询面，服务端不推送）', mimeType: 'application/json' },
+  // WP-3b（2026-11-28）：驻留换代账本——`project.reload` 的回执可读面（只读、有界、按通道）。
+  { uri: 'kojo://project/reloads', name: '驻留换代账', description: '多项目驻留换代的有界账本：project.evicted / project.reload 原始事件 + reload.result 回执（claim=reloaded 仅在同源证明齐全时；含 dropped 溢出计数）', mimeType: 'application/json' },
+  // WP-6a（2026-11-28）：能力面自读——**派生**资源（不接线），按本会话 scope 现算。
+  { uri: CAPABILITY_FACE_URI, name: '能力面自读', description: '本会话可见能力面与体积账（派生自 registry，按 scope 现算）：visible/hidden 逐档计数 + tools/list 一帧字节与传输闸余量；hidden 只给计数不给名字', mimeType: 'application/json' },
 ];
 
 /* ------------------------------------------------------------------ *
@@ -3482,22 +3537,73 @@ export function createMcpCapabilityRegistry(deps: McpHostDeps): McpCapabilityReg
   const allTools = dedupeByName([...commandTools, ...semanticTools, ...kernelTools, ...supplementalTools]);
   const toolByName = new Map(allTools.map((t) => [t.name, t]));
 
-  const builtinResources: readonly McpResource[] = MCP_RESOURCE_SPECS.map((spec) => ({
-    uri: spec.uri,
-    name: spec.name,
-    description: spec.description,
-    ...(spec.mimeType ? { mimeType: spec.mimeType } : {}),
-    read: async (scope: McpSessionScope) => {
-      if (!deps.readResourceData) {
-        throw new McpFailure('RESOURCE_UNAVAILABLE', `resource ${spec.uri} 未提供数据源（不静默）`);
-      }
-      const data = await deps.readResourceData(spec.uri, scope);
-      // 可读性投影（列表/正文带自己的 truncated 标记）→ 文本化 → 总闸截断（带显式 truncated）。
-      const projected = slimResourceData(spec.uri, data);
-      const { text } = truncateResourceText(toText(projected));
-      return { contents: [{ uri: spec.uri, text }] };
-    },
-  }));
+  /**
+   * 能力面（WP-6a）：**派生**读数，不接任何外部真源——它就是 registry 自己。
+   * 因此 `readResourceData` 缺席也能读；给了也不问（外部真源无权替它编数）。
+   * 注意「全量面」＝ `allTools`，不是 `listTools(privileged)`：未逐项批准时后者照样看不到
+   * privileged 面，拿它当分母会把 hidden 算成负数。
+   */
+  const tierCounts = (tools: readonly McpTool[]) => ({
+    read: tools.filter((t) => t.tier === 'read').length,
+    edit: tools.filter((t) => t.tier === 'edit').length,
+    privileged: tools.filter((t) => t.tier === 'privileged').length,
+  });
+  const capabilityFace = (scope: McpSessionScope): unknown => {
+    const visible = allTools.filter((t) => tierAllowed(t, scope).allowed);
+    const all = tierCounts(allTools);
+    const seen = tierCounts(visible);
+    const frame = toolsListFrameBytes(visible, 'capability-face');
+    const headroom = TRANSPORT_RESPONSE_LIMIT_BYTES - frame;
+    return {
+      session: { tier: scope.tier, approvedTools: scope.approvedTools.length },
+      visible: { total: visible.length, byTier: seen },
+      hidden: {
+        total: allTools.length - visible.length,
+        byTier: {
+          read: all.read - seen.read,
+          edit: all.edit - seen.edit,
+          privileged: all.privileged - seen.privileged,
+        },
+        // 只给计数不给名字：不可见面的名字本身就是未授权信息。
+        // 覆盖面如实交代：本账只算 tier 判定，market 族的 fail-closed 在 Rust 端，不在这里冒充。
+        note: '只给计数不给名字（不可见面的名字本身就是未授权信息）。本账只覆盖 tier 判定（read/edit/privileged）；market 族由 Rust 端点 fail-closed，不计入本账。',
+      },
+      payload: {
+        toolsListFrameBytes: frame,
+        transportLimitBytes: TRANSPORT_RESPONSE_LIMIT_BYTES,
+        headroomBytes: headroom,
+        headroomPercent: Math.round((headroom / TRANSPORT_RESPONSE_LIMIT_BYTES) * 1000) / 10,
+      },
+      resources: resources.length,
+      prompts: prompts.length,
+    };
+  };
+  /** 派生资源的读取器表：命中即绕开 `readResourceData`（它们是 registry 的自画像）。 */
+  const derivedReaders = new Map<string, (scope: McpSessionScope) => unknown>([[CAPABILITY_FACE_URI, capabilityFace]]);
+
+  const builtinResources: readonly McpResource[] = MCP_RESOURCE_SPECS.map((spec) => {
+    const derived = derivedReaders.get(spec.uri);
+    return {
+      uri: spec.uri,
+      name: spec.name,
+      description: spec.description,
+      ...(spec.mimeType ? { mimeType: spec.mimeType } : {}),
+      read: async (scope: McpSessionScope) => {
+        const data = derived
+          ? derived(scope)
+          : deps.readResourceData
+            ? await deps.readResourceData(spec.uri, scope)
+            : // 缺席即报错，不静默回空表（派生面不在此列：它们没有「真源缺席」这回事）。
+              (() => {
+                throw new McpFailure('RESOURCE_UNAVAILABLE', `resource ${spec.uri} 未提供数据源（不静默）`);
+              })();
+        // 可读性投影（列表/正文带自己的 truncated 标记）→ 文本化 → 总闸截断（带显式 truncated）。
+        const projected = slimResourceData(spec.uri, data);
+        const { text } = truncateResourceText(toText(projected));
+        return { contents: [{ uri: spec.uri, text }] };
+      },
+    };
+  });
   const resources: McpResource[] = [...builtinResources];
   for (const extra of deps.resources ?? []) {
     const at = resources.findIndex((r) => r.uri === extra.uri);

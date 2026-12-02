@@ -187,6 +187,7 @@ import {
 import { installDocumentLinks } from '../monaco/document-links';
 import { createUserSnippetProvider } from '../monaco/user-snippet-completion';
 import { USER_SNIPPET_LANGUAGES, loadUserSnippets } from './user-snippets';
+import { registerSnippetRefresh } from './snippets-settings-bridge';
 import { KOJO2_LANGUAGE_ID } from '../monaco/kojo2-language';
 import { isKojo2CutoverEnabled } from './kojo2-flag';
 // 项目扫描（未打开文件）→ 项目索引的喂养通道（扫描侧投放，这里订阅后写索引）
@@ -634,6 +635,39 @@ export function applyQuickFixEdits(actionId: string): boolean {
   return applyTextEdits(ed, entry.edits);
 }
 
+/**
+ * 合并冲突面板的**取数腿**（EDW-POLISH · Merge Editor）：当前焦点编辑器的正文快照。
+ *
+ * 只读：糖视图（只读派生 model）与无焦点态返回 `null`——在派生视图上摊开 `<<<<<<<`
+ * 没有意义，回写更会改错东西。
+ */
+export function mergeConflictSnapshot(): { paneId: string; path: string; text: string } | null {
+  const ctx = focusedCtx();
+  const ed = ctx?.editorRef.current ?? null;
+  const model = ed?.getModel() ?? null;
+  if (!ctx || !ed || !model || ctx.sugarModelRef.current) return null;
+  return { paneId: ctx.paneId, path: ctx.filePathRef.current, text: model.getValue() };
+}
+
+/**
+ * 合并冲突面板的**回写腿**：整份文本替换，**一次撤销步**（`executeEdits` + 两端
+ * undo stop，与 `applyTextEdits` 同一纪律）。
+ *
+ * 返回 false = 这份文件已不可写（标签关了 / 落了只读 / 换成糖视图）：面板据此说出原因。
+ */
+export function applyMergedText(paneId: string, text: string): boolean {
+  const ctx = livePanes.get(paneId) ?? null;
+  const ed = ctx?.editorRef.current ?? null;
+  const model = ed?.getModel() ?? null;
+  if (!ctx || !ed || !model || ctx.sugarModelRef.current) return false;
+  if (model.getValue() === text) return true;
+  ed.pushUndoStop();
+  ed.executeEdits('kojo.merge-conflict', [
+    { range: model.getFullModelRange(), text, forceMoveMarkers: true },
+  ]);
+  ed.pushUndoStop();
+  return true;
+}
 /** 触发预览的编辑器实例（overlay 按 paneId 取待确认条目用；无焦点实例 = null） */
 export function focusedPaneIdOf(): string | null {
   return focusedCtx()?.paneId ?? null;
@@ -1656,6 +1690,9 @@ interface CodeActionRegistration {
 /** 💡 那条腿的缓存键：文档身份四项 + 这一次的行 + 面上这几条波浪线的身份 */
 interface CodeActionsMemoKey extends DocumentMemoKey {
   readonly line: number;
+  /** 选区起止行（0 = 空选区；REFAC 提取函数批进键：换选区必须重算） */
+  readonly selFrom: number;
+  readonly selTo: number;
   readonly markers: string;
 }
 
@@ -1714,8 +1751,14 @@ export function provideCodeActionsFor(
   const path = ctx.filePathRef.current;
   if (!path) return { actions: [], dispose: () => undefined };
   const diagnostics = markersToDecorations(monaco, context.markers ?? []);
+  // 非空选区：重构族动作不依赖波浪线（REFAC 提取函数批），零诊断也照常问槽；
+  // 纯光标位置（空选区）仍走下面那道零诊断短路闸，既有 quickfix 口径逐字不变。
+  const hasSelection =
+    range !== undefined &&
+    (range.startLineNumber !== range.endLineNumber || range.startColumn !== range.endColumn);
   if (
     diagnostics.length === 0 &&
+    !hasSelection &&
     descriptorForLanguageId(model.getLanguageId())?.languageServices === true
   ) {
     return { actions: [], dispose: () => undefined };
@@ -1725,9 +1768,12 @@ export function provideCodeActionsFor(
   if (pending.size > 500) pending.clear();
   const contributions = kernel.slots.query('ui.editor.codeAction');
   const line = range?.startLineNumber;
+  const selection = hasSelection && range ? { startLine: range.startLineNumber, endLine: range.endLineNumber } : undefined;
   const key: CodeActionsMemoKey = {
     ...documentMemoKey(model, path, kernel, contributions.length),
     line: line ?? 0,
+    selFrom: selection?.startLine ?? 0,
+    selTo: selection?.endLine ?? 0,
     markers: markersDigest(diagnostics),
   };
   const hit = codeActionsMemo.get(model);
@@ -1735,6 +1781,8 @@ export function provideCodeActionsFor(
     hit &&
     sameDocumentKey(hit, key) &&
     hit.line === key.line &&
+    hit.selFrom === key.selFrom &&
+    hit.selTo === key.selTo &&
     hit.markers === key.markers
   ) {
     for (const { actionId, action } of hit.registrations) pending.set(actionId, action);
@@ -1749,6 +1797,7 @@ export function provideCodeActionsFor(
       project: kernel.project.current(),
       lineCount: model.getLineCount(),
       ...(line !== undefined ? { line } : {}),
+      ...(selection !== undefined ? { selection } : {}),
       // B9：本次请求对应的**当前波浪线**（Monaco 的 standalone 包装层已按区间求交填好
       // `context.markers`）⇒ 贡献方按 `code` 精确应答，零 marker = 这个区间本来就没红线
       diagnostics,
@@ -2506,6 +2555,8 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
     // 用户片段补全（S18）：语言面常开（不经过 2.0 切流门控），ERB 与 kojo2 各挂**一枚独立
     // provider**——Monaco 同一语言允许多枚 completion provider 并存，内置补全不受影响。
     globalDisposers.push(...userSnippetProvider.install(monaco));
+// 片段设置页保存后的热刷新口（EDW-POLISH）：整表替换，不重装 provider
+registerSnippetRefresh((list) => userSnippetProvider.setSnippets(list));
     // 片段表在 kernel 全局存储域（`_global/user-snippets-v1`）：异步读盘，读到后整表替换；
     // 坏文件只交一句可见的 warn（读失败 ≠ 首启空表，见 `ui/user-snippets.ts`）。
     try {

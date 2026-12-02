@@ -41,7 +41,7 @@ import type {
   ScopedStorage,
   WorkspaceService,
 } from '@kojo/plugin-api';
-import { buildScaffoldDirName, pathKey, sanitizePathSegment } from '@kojo/plugin-api';
+import { pathKey } from '@kojo/plugin-api';
 import { LICENSE_CHOICES, licenseProducesFile, type LicenseKind } from './licenses';
 import { readPackAuthorship, type PackAuthorship } from './attribution';
 import {
@@ -60,7 +60,10 @@ import {
   blankSourceChoices,
   buildBlankProject,
   firstOpenPath,
+  kojoProjectDirName,
   locationLabel,
+  NEW_PROJECT_NAME_FALLBACK,
+  NEW_PROJECT_TEMPLATE_DEFAULTS,
   pickFirstOpenName,
   probeRememberedLocation,
   projectKindChoiceOf,
@@ -68,8 +71,10 @@ import {
   readWizardProfile,
   rememberedLocationView,
   rememberedRootAuthorized,
+  safeProjectDirSegment,
   writeWizardProfile,
   type BlankSourceKind,
+  type NewProjectTemplateOptions,
   type RememberedLocationStatus,
   type WizardProjectKind,
 } from './new-project-flow';
@@ -112,12 +117,16 @@ export interface KojoScaffoldDraft {
   license: LicenseKind;
   extra: Readonly<Record<string, number>>;
   /**
-   * 语言档（糖 / 原生，NEW-ERB 2026-10-20）。
+   * 语言档（糖 / 原生 / Kojo 2.0，NEW-ERB 2026-10-20；P1-3）。
    *
    * **本游戏没声明语言档 ⇒ 这个键不出现**（不是 `undefined` 占位）：脚手架收到的
-   * 草稿与改前逐字相同，老游戏的产物一字节都不动。声明了才带上，缺省档 = 糖。
+   * 草稿与改前逐字相同，老游戏的产物一字节都不动。声明了才带上，缺省档 = 原生。
    */
   langDoc?: KojoLangDoc;
+  /** README 模板开关；缺省 false = 普通项目不生成说明文件。 */
+  includeReadme?: boolean;
+  /** 核心面模板开关；缺省 false = 只生成一枚起手正文。 */
+  includeCoreFaces?: boolean;
 }
 
 export interface NewKojoProjectWizardDeps {
@@ -136,6 +145,8 @@ export interface NewKojoProjectWizardDeps {
    * 下次新建预填。缺席 ⇒ 每次都是空表单，与历史逐字一致。
    */
   storage?: Pick<ScopedStorage, 'get' | 'set'>;
+  /** 本次打开的初始项目类型；缺省 = 原生 ERB。 */
+  initialKind?: () => WizardProjectKind;
   /** 关闭自身（经内核事件，向导不持有宿主引用） */
   close(): void;
   /** 创建成功后回调（面板刷新：目录缓存失效 + 项目列表重拉） */
@@ -159,6 +170,8 @@ export interface NewKojoProjectWizardDeps {
   scaffold(draft: KojoScaffoldDraft): ScaffoldFileSet;
   /** 核心面空壳数量（只用于「将生成 N 个文件」这句预览） */
   coreFaceCount: number;
+  /** 起手文件之外恒附带的文件数（如角色表），缺省 0 */
+  extraFileCount?: number;
   /** 游戏自己的下拉字段；缺省 = 本游戏没有这类字段 */
   extraFields?: readonly WizardSelectField[];
   /** 内置骨架预览的补充说明（游戏特有的一句，如「不含某类文件」）；缺省不显示 */
@@ -195,6 +208,11 @@ export function readRequestToken(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null) return null;
   const raw = (payload as { requestToken?: unknown }).requestToken;
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
+}
+
+export function readProjectKind(payload: unknown): WizardProjectKind {
+  if (typeof payload !== 'object' || payload === null) return 'blank';
+  return (payload as { projectKind?: unknown }).projectKind === 'kojo' ? 'kojo' : 'blank';
 }
 
 /** 选中协议的说明；表里查不到时返回空串（不显示，而不是显示"未知"） */
@@ -261,10 +279,16 @@ export function gameRootsForbiddingLocation(project: GameProject | null): string
 export function buildCreateInput(
   form: { workName: string; authorName: string; version: string },
   chosenRoot: string | null,
+  dirName?: string,
 ): KojoProjectCreateInput {
+  const author = form.authorName.trim();
+  const version = form.version.trim();
   const input: KojoProjectCreateInput = {
-    name: form.workName.trim(),
-    meta: { author: form.authorName.trim(), version: form.version.trim() },
+    name: dirName ?? safeProjectDirSegment(form.workName, NEW_PROJECT_NAME_FALLBACK),
+    meta: {
+      ...(author.length > 0 ? { author } : {}),
+      ...(version.length > 0 ? { version } : {}),
+    },
   };
   if (chosenRoot !== null) input.rootDir = chosenRoot;
   return input;
@@ -330,7 +354,7 @@ export async function listMarketTemplates(market: MarketService | null): Promise
 export function templateSourceChoices(templates: readonly KojoTemplateEntry[]): TemplateSourceChoice[] {
   const builtin: TemplateSourceChoice = {
     value: BUILTIN_TEMPLATE_VALUE,
-    label: '内置骨架（中文命名 + 核心面空壳）',
+    label: '内置骨架（默认一枚起手文件，模板可选）',
   };
   if (templates.length === 0) {
     return [builtin, { value: NO_TEMPLATE_VALUE, label: '（尚未安装模板包）', disabled: true }];
@@ -369,7 +393,7 @@ export function buildTemplateImportInput(
   },
   pack: PackAuthorship | null,
 ): { name: string; dirName: string; sourceDir: string; meta: Record<string, unknown> } {
-  const dirName = buildScaffoldDirName({
+  const dirName = kojoProjectDirName({
     workName: form.workName,
     charaName: form.charaName,
     version: form.version,
@@ -402,11 +426,17 @@ export function scaffoldPreviewLine(args: {
   licenseProduces: boolean;
   previewNote?: string;
   langDoc?: KojoLangDoc;
+  includeReadme?: boolean;
+  includeCoreFaces?: boolean;
 }): string {
+  const parts: string[] = [];
+  if (args.includeReadme === true) parts.push('中文 README');
+  if (args.includeCoreFaces === true) parts.push(`${args.coreFaceCount} 个核心面空壳`);
+  else parts.push('1 个起手文件');
+  parts[parts.length - 1] = `${parts[parts.length - 1]}${kojoLangDocPreviewParenthesis(args.langDoc)}`;
+  if (args.licenseProduces) parts.push('LICENSE');
   return (
-    `将生成 ${args.fileCount} 个文件：中文 README + ${args.coreFaceCount} 个核心面空壳` +
-    `${kojoLangDocPreviewParenthesis(args.langDoc)}` +
-    `${args.licenseProduces ? ' + LICENSE' : ''}` +
+    `将生成 ${args.fileCount} 个文件：${parts.join(' + ')}` +
     `${args.previewNote ? `；${args.previewNote}` : ''}`
   );
 }
@@ -414,8 +444,8 @@ export function scaffoldPreviewLine(args: {
 /**
  * 组装递给 `deps.scaffold` 的草稿（纯函数）。
  *
- * 语言档那一项**由声明决定出不出现这个键**（`draftLangDoc`），缺省档 = Kojo 2.0；
- * 其余字段与历史逐字一致。
+ * 语言档那一项**由声明决定出不出现这个键**（`draftLangDoc`），缺省档 = 原生；
+ * 模板开关只有调用方显式传 options 时才追加，旧消费方草稿形状不变。
  */
 export function composeScaffoldDraft(
   form: {
@@ -429,6 +459,7 @@ export function composeScaffoldDraft(
   },
   langDocs: readonly KojoLangDocChoice[],
   langDoc: KojoLangDoc,
+  options?: NewProjectTemplateOptions,
 ): KojoScaffoldDraft {
   return {
     workName: form.workName,
@@ -439,6 +470,12 @@ export function composeScaffoldDraft(
     license: form.license,
     extra: form.extra,
     ...draftLangDoc(langDocs, langDoc),
+    ...(options === undefined
+      ? {}
+      : {
+          includeReadme: options.includeReadme ?? NEW_PROJECT_TEMPLATE_DEFAULTS.includeReadme,
+          includeCoreFaces: options.includeCoreFaces ?? NEW_PROJECT_TEMPLATE_DEFAULTS.includeCoreFaces,
+        }),
   };
 }
 
@@ -449,7 +486,7 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
 
     const [workName, setWorkName] = useState('');
     const [authorName, setAuthorName] = useState('');
-    const [version, setVersion] = useState('1.0');
+    const [version, setVersion] = useState('');
     const [charaNo, setCharaNo] = useState<number | null>(null);
     /** 游戏自己的下拉字段值（键来自 `deps.extraFields`；没有这些字段时恒为空对象） */
     const extraFields = deps.extraFields ?? [];
@@ -461,10 +498,16 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
     /**
      * 语言档（NEW-ERB，反馈 1 的下半寸）：这一行出不出现，**只由本游戏的脚手架声明**
      * （`lang-doc.ts` 的 `withKojoLangDocs`）；没声明的游戏连这个控件都没有，
-     * 表单与产物与历史逐字一致。初值 = 声明清单的第一项 = 缺省档（糖）。
+     * 表单与产物与历史逐字一致。初值优先取声明中的原生档；未声明原生时才取首项。
      */
     const langDocs = useMemo(() => readScaffoldLangDocs(deps.scaffold), [deps.scaffold]);
-    const [langDoc, setLangDoc] = useState<KojoLangDoc>(langDocs[0]?.value ?? DEFAULT_KOJO_LANG_DOC);
+    const [langDoc, setLangDoc] = useState<KojoLangDoc>(() =>
+      langDocs.some((c) => c.value === DEFAULT_KOJO_LANG_DOC)
+        ? DEFAULT_KOJO_LANG_DOC
+        : (langDocs[0]?.value ?? DEFAULT_KOJO_LANG_DOC),
+    );
+    const [includeReadme, setIncludeReadme] = useState<boolean>(NEW_PROJECT_TEMPLATE_DEFAULTS.includeReadme);
+    const [includeCoreFaces, setIncludeCoreFaces] = useState<boolean>(NEW_PROJECT_TEMPLATE_DEFAULTS.includeCoreFaces);
     // 反馈 4：从"勾不勾占位模板"升级成"选哪一种协议"。缺省 `none` ——
     // 工具不替作者选定许可，也不默认替他"开放"什么。
     const [license, setLicense] = useState<LicenseKind>('none');
@@ -477,11 +520,11 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
     const [error, setError] = useState<string | null>(null);
 
     /**
-     * 「新建什么」（2026-11-02 NPF-1）：没有打开游戏项目时缺省就是空白工作区，
-     * 有项目时缺省仍走历史那条口上作品路径。
+     * 「新建什么」（ERB-FIRST-B2）：始终默认原生 ERB；口上工作区只在作者主动选择时进入。
+     * 作者档案仍记住署名 / 版本 / 起手文件 / 位置，但不替作者决定项目类型。
      */
     const kindChoices = useMemo(() => projectKindChoices(gameProject !== null), [gameProject]);
-    const [kind, setKind] = useState<WizardProjectKind>(gameProject === null ? 'blank' : 'kojo');
+    const [kind, setKind] = useState<WizardProjectKind>(() => deps.initialKind?.() ?? 'blank');
     const [blankSource, setBlankSource] = useState<BlankSourceKind>('erb');
 
     // 目标角色下拉：读游戏项目角色表（按编号升序）
@@ -553,10 +596,6 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
         if (profile.authorName !== undefined) setAuthorName(profile.authorName);
         if (profile.version !== undefined) setVersion(profile.version);
         if (profile.blankSource !== undefined) setBlankSource(profile.blankSource);
-        // 没有游戏项目时"口上作品"不可选，档案里的 kind 不能把界面掰回一个建不了的类型
-        if (profile.kind !== undefined && (profile.kind === 'blank' || gameProject !== null)) {
-          setKind(profile.kind);
-        }
         // 上次自选的位置：先过 `io.stat`（只读：在不在 / 是不是目录 / 读不读得到），
         // 再过 `workspaces.roots()`（创建时认的那份授权清单，2026-10-27 收窄后自选根根身
         // 本身不再可写，`isWritable(root)` 对合法自选根恒 false，不能拿它当判据）。
@@ -600,15 +639,11 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
 
     const chara = charaNo === null ? null : (charas.find((c) => c.no === charaNo) ?? null);
 
-    // 目录名实时预览（逐段消毒；任一段为空 → 预览空 → 禁用创建）
-    const workSegmentsOk = sanitizePathSegment(workName).length > 0;
-    const versionSegmentsOk = sanitizePathSegment(version).length > 0;
-    const kojoSegmentsOk =
-      workSegmentsOk && versionSegmentsOk && (chara ? sanitizePathSegment(chara.name).length > 0 : false);
+    // 目录名实时预览：所有段都走集中安全规则，缺省作品名也有确定落点。
     const dirNamePreview =
       kindValue === 'blank'
-        ? (workSegmentsOk && versionSegmentsOk ? blankProjectDirName(workName, version) : '')
-        : (chara && kojoSegmentsOk ? buildScaffoldDirName({ workName, charaName: chara.name, version }) : '');
+        ? blankProjectDirName(workName, version)
+        : (chara ? kojoProjectDirName({ workName, charaName: chara.name, version }) : '');
     const kojoDirWarning = kindValue === 'kojo' ? noKojoDirWarning(chara) : null;
 
     /**
@@ -622,13 +657,16 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
     const kojo2Warn = tierRowShown ? kojo2TierWarning(langDoc) : null;
     const kojo2Switches = tierRowShown ? kojo2SwitchChoices(langDocs, langDoc) : [];
 
+    const fullTemplateMetaReady =
+      workName.trim().length > 0 &&
+      authorName.trim().length > 0 &&
+      version.trim().length > 0 &&
+      chara !== null;
     const canCreate =
       !busy &&
-      workSegmentsOk &&
-      versionSegmentsOk &&
       dirNamePreview.length > 0 &&
-      // 空白工作区允许不署名；口上作品仍要署名（骨架里那行署名不能凭空生成）
-      (kindValue === 'blank' || (authorName.trim().length > 0 && chara !== null));
+      // 普通文件夹不要求任何元数据；显式完整口上模板不能拿空身份生成半成品。
+      (kindValue === 'blank' || (chara !== null && (!includeCoreFaces || fullTemplateMetaReady)));
 
     /**
      * 记住本次新建的默认值（P0-6b：位置也记）。
@@ -641,22 +679,27 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
       void writeWizardProfile(deps.storage, {
         authorName: authorName.trim(),
         version: version.trim(),
-        kind: kindValue,
         blankSource,
         ...(location !== null ? { location } : {}),
       });
     };
 
     const create = async (): Promise<void> => {
-      if (kindValue === 'kojo' && !chara) return;
+      if (!canCreate || (kindValue === 'kojo' && !chara)) return;
       setBusy(true);
       setError(null);
       try {
-        /* ---- 空白工作区（NPF-1）：不绑定游戏，产物只有 README + 起手文件 ---- */
+        /* ---- 空白工作区（NPF-1）：默认只有起手文件，README 需显式开启 ---- */
         if (kindValue === 'blank') {
-          const result = buildBlankProject({ workName, authorName, version, sourceKind: blankSource });
+          const result = buildBlankProject({
+            workName,
+            authorName,
+            version,
+            sourceKind: blankSource,
+            includeReadme,
+          });
           const wsProject = await deps.workspaces.create(
-            buildCreateInput({ workName, authorName, version }, chosenRoot),
+            buildCreateInput({ workName, authorName, version }, chosenRoot, result.dirName),
           );
           const artifact = await deps.workspaces.createArtifact(wsProject.id, {
             name: result.dirName,
@@ -688,7 +731,7 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
           // 包署名先从 pack.json 读（读不到也不挡创建，importDirectory 会如实报源目录问题）
           const pack = await readPackAuthorship({ io: deps.io, contentDir: selectedTemplate.sourceDir });
           const wsProject = await deps.workspaces.create(
-            buildCreateInput({ workName, authorName, version }, chosenRoot),
+            buildCreateInput({ workName, authorName, version }, chosenRoot, dirNamePreview),
           );
           const artifact = await deps.workspaces.importDirectory(
             wsProject.id,
@@ -716,10 +759,11 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
             { workName, authorName, version, charaNo: chara.no, charaName: chara.name, license, extra },
             langDocs,
             langDoc,
+            { includeReadme, includeCoreFaces },
           ),
         );
         const wsProject = await deps.workspaces.create(
-          buildCreateInput({ workName, authorName, version }, chosenRoot),
+          buildCreateInput({ workName, authorName, version }, chosenRoot, dirNamePreview),
         );
         const artifact = await deps.workspaces.createArtifact(wsProject.id, {
           name: result.dirName,
@@ -779,17 +823,20 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
       rememberProfile(null);
     };
 
-    const fileCount = 1 + (licenseProducesFile(license) ? 1 : 0) + deps.coreFaceCount;
+    const fileCount =
+      (includeCoreFaces ? deps.coreFaceCount : 1) +
+      (deps.extraFileCount ?? 0) +
+      (includeReadme ? 1 : 0) +
+      (licenseProducesFile(license) ? 1 : 0);
     const defaultRoot = defaultWorkspaceRoot(deps.workspaces);
     const kindChoice = projectKindChoiceOf(kindChoices, kindValue);
     const blankChoice =
       blankSourceChoices().find((c) => c.value === blankSource) ?? blankSourceChoices()[0]!;
 
     return h('div', { className: 'wizard' },
-      h('h3', null, kindValue === 'blank' ? '新建空白工作区' : '新建口上项目'),
+      h('h3', null, kindValue === 'blank' ? '新建原生 ERB 项目' : '新建口上工作区（可选）'),
 
-      // 新建什么（NPF-1）：先在"口上作品 / 空白工作区"之间分流。
-      // 没有游戏项目时不是整窗关闭，而是把不可选的一档标出来并说明下一步。
+      // 新建什么（ERB-FIRST-B2）：原生 ERB 在前，口上工作区明确可选。
       h('div', { className: 'wizard-field' },
         h('span', { className: 'wizard-label' }, '新建什么'),
         h('select', {
@@ -801,33 +848,30 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
         h('div', { className: 'wizard-hint dim' }, kindChoice.disabledReason ?? kindChoice.hint),
         gameProject === null
           ? h('div', { className: 'wizard-hint dim' },
-              '当前没有打开游戏项目：可以先建空白工作区，之后打开游戏再建口上作品。')
+              '原生 ERB 项目不需要游戏项目；口上工作区仅在你主动选择且已打开游戏时可用。')
           : null),
 
       // 作品名
       h('label', { className: 'wizard-field' },
-        h('span', { className: 'wizard-label' }, '作品名'),
+        h('span', { className: 'wizard-label' }, '作品名（可留空）'),
         h('input', {
           value: workName,
-          placeholder: '如：东方口上合集',
+          placeholder: '如：我的脚本集',
           onChange: (e: { target: { value: string } }) => setWorkName(e.target.value),
         })),
 
-      // 作者名：空白工作区可以留空；口上作品仍要（骨架里那行署名不能凭空生成）。
-      // 上次填过的署名由作者档案预填，作者第二次起只需要写作品名。
+      // 作者名始终可选；空值不写成伪造署名。
       h('label', { className: 'wizard-field' },
-        h('span', { className: 'wizard-label' }, kindValue === 'blank' ? '作者名（可留空）' : '作者名'),
+        h('span', { className: 'wizard-label' }, '作者名（可留空）'),
         h('input', {
           value: authorName,
-          placeholder: kindValue === 'blank'
-            ? '你的署名（可留空）'
-            : '你的署名（导入他人包时不会被覆盖）',
+          placeholder: '你的署名（可留空）',
           onChange: (e: { target: { value: string } }) => setAuthorName(e.target.value),
         })),
 
-      // 版本
+      // 版本（可留空；目录名会省略空的版本段）
       h('label', { className: 'wizard-field' },
-        h('span', { className: 'wizard-label' }, '版本'),
+        h('span', { className: 'wizard-label' }, '版本（可留空）'),
         h('input', {
           value: version,
           placeholder: '如：1.0',
@@ -892,6 +936,41 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
             h('div', { className: 'wizard-hint dim' }, blankChoice.hint))
         : null,
 
+      // 模板选项（P1-3）：普通项目默认只有起手文件；README / 核心面都要作者显式开启。
+      kindValue === 'blank'
+        ? h('div', { className: 'wizard-field' },
+            h('span', { className: 'wizard-label' }, '生成中文 README'),
+            h('input', {
+              type: 'checkbox',
+              checked: includeReadme,
+              onChange: (e: { target: { checked: boolean } }) => setIncludeReadme(e.target.checked),
+            }),
+            h('div', { className: 'wizard-hint dim' }, '默认关闭；开启后只追加说明，不生成许可证或核心面。'))
+        : selectedTemplate === null
+          ? h('div', { className: 'wizard-field' },
+              h('span', { className: 'wizard-label' }, '生成核心面空壳'),
+              h('input', {
+                type: 'checkbox',
+                checked: includeCoreFaces,
+                onChange: (e: { target: { checked: boolean } }) => setIncludeCoreFaces(e.target.checked),
+              }),
+              h('div', { className: 'wizard-hint dim' }, `默认关闭；开启后生成 ${deps.coreFaceCount} 个核心面空壳。`),
+              h('span', { className: 'wizard-label' }, '生成中文 README'),
+              h('input', {
+                type: 'checkbox',
+                checked: includeReadme,
+                onChange: (e: { target: { checked: boolean } }) => setIncludeReadme(e.target.checked),
+              }),
+              h('button', {
+                className: 'ghost small',
+                disabled: busy,
+                onClick: () => {
+                  setIncludeCoreFaces(true);
+                  setIncludeReadme(true);
+                },
+              }, '使用完整口上模板'))
+          : null,
+
       // 模板来源（KM-14）：接线方给了 listTemplates 才出现这行（没接市场 ⇒ 与历史逐字一致）。
       // 无模板包时不是把功能藏起来，而是给一条灰字说明——作者看得见"这里还能有别的东西"。
       kindValue === 'kojo' && deps.listTemplates !== undefined
@@ -923,7 +1002,7 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
       // 不用一堆单选按钮：7 个选项会把向导撑长，而作者真正需要的是"选完知道别人能干什么"。
       kindValue === 'kojo'
         ? h('div', { className: 'wizard-field' },
-            h('span', { className: 'wizard-label' }, '许可协议'),
+            h('span', { className: 'wizard-label' }, '许可协议（可留空）'),
             h('select', {
               value: license,
               onChange: (e: { target: { value: string } }) => setLicense(e.target.value as LicenseKind),
@@ -965,7 +1044,7 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
         h('div', { className: 'dim' },
           dirNamePreview
             ? kindValue === 'blank'
-              ? `将生成 2 个文件：中文 README + ${blankChoice.label}`
+              ? `将生成 ${includeReadme ? 2 : 1} 个文件：${includeReadme ? `中文 README + ${blankChoice.label}` : blankChoice.label}`
               : selectedTemplate !== null
                 ? templatePreviewLine(selectedTemplate, templateFileCount)
                 : scaffoldPreviewLine({
@@ -974,10 +1053,15 @@ export function createNewKojoProjectWizard(deps: NewKojoProjectWizardDeps): () =
                     licenseProduces: licenseProducesFile(license),
                     previewNote: deps.previewNote,
                     langDoc: langDocs.length >= 2 ? langDoc : undefined,
+                    includeReadme,
+                    includeCoreFaces,
                   })
             : kindValue === 'blank'
-              ? '作品名 / 版本不得为空或仅含非法字符'
-              : '作品名 / 版本 / 角色名不得为空或仅含非法字符'),
+              ? '目录名预览不可用'
+              : '请先选择目标角色'),
+        includeCoreFaces && !fullTemplateMetaReady
+          ? h('div', { className: 'wizard-warn' }, '完整口上模板需要填写作品名、作者、版本并选择目标角色；普通起手文件不需要这些元数据。')
+          : null,
         // 后果提前说到选它的那一刻，而不是等作者点「部署」才吃一个拒绝（看板 HK-9）。
         // class 用既有的 `.wizard-warn`（amber）——部署/导入/新建文件三家向导同一口径，
         // 自己新加一处灰字提示就是风格分裂的开始。

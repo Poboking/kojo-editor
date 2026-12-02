@@ -77,9 +77,16 @@ id 收进悬浮提示），加一条**发现文件路径胶囊**（中间省略�
   （文件树 / 启动器·只读 / 启动器·生命周期与写），每条工具一句**真实功能描述**，
   底部粘性操作条常显「批准所选（N）」。审批的机器契约一字未变：仍是 `mcp_approve`、
   fail-closed、`approvedTools` 逐工具**精确列名**——分组与描述只是呈现方式，授权语义零放宽。
-- **审计面板**：五列（时间 / 工具 / 结果 / 耗时 / 落点）纵向对齐可扫读，结果用色彩 chip，
-  调用参数摘要（`argsDigest`）收进悬浮提示；空态分「还没有审计条目」与「没有匹配当前筛选」
-  两种，过滤能力不变。
+- **审计面板**（T3 改版，2026-11-28）：按 `sessionId` **分组**，组头给 sessionId / clientId /
+  条目数 / 时间范围，组内按 `ts` 升序＝时间线；无 `sessionId` 的旧条目落「未标注会话」组，
+  **绝不静默丢弃**。行内仍是五列，但**耗时让位给「原因」列**：时间 / 工具 / 结果 / 原因 / 落点
+  ——`note`（`tier_filtered` / `privileged_not_approved` / `market_fail_closed`）从悬浮提示
+  提到屏上，渲染人话文案，`hint`（下一步怎么办）进 `title`；未知原因码**原样显示原文**
+  （新码上线不会变成一片空白）。`argsDigest` / `clientId` / `sessionId` / 完整 ISO 时间 /
+  `elapsedMs` 仍全在 `title`。空态分「还没有审计条目」与「没有匹配当前筛选」两种，过滤能力不变。
+  机器码文案真源＝`app/src/mcp/mcp-error-copy.ts`（42 枚 `E_*` + 3 枚原因码），
+  覆盖闸在 `mcp-audit-panel-groups.test.ts` A5——源码里多出一枚没文案的码就红。
+  `formatAuditEntry` 是**文本导出面**，输出逐字不变（文案表只作用于视觉行）。
 
 整节视觉与全站设置页同一语言：平铺分组 + 组间发丝线分隔，无卡片套卡片；按钮分主（实底）/ 次（描边）/ 危险（红描边）三档并配图标；按族分组的工具清单是发丝线表格，不是 29 张卡；明 / 暗 / 薄荷三主题自适应，窄屏按容器宽度塌成单列且主读数仍排第一。
 
@@ -196,15 +203,29 @@ node tools/kojo-mcp.mjs
 **绝不返回空串假实现**。写类只收项目根内**相对路径**：`RELATIVE_PATH_SCHEMA` 拒绝绝对路径、
 盘符、`..` 逃逸，执行层再用 `approvedRoots` 复核。
 
-### 5.2 resources（`kojo://project/*` 与 `kojo://tasks`）
+### 5.2 resources（`kojo://project/*`、`kojo://tasks`、`kojo://server/*`）
 
-`snapshot` / `file-tree` / `diagnostics` / `validation-failures` / `commands` / `plugins` / `events` / `active-document` / `fs-freshness` / `tasks`。
+`snapshot` / `file-tree` / `diagnostics` / `validation-failures` / `commands` / `plugins` / `events` / `active-document` / `fs-freshness` / `tasks` / `reloads` / `capability-face`。
 所有资源文本都有**截断上限**并带显式 `truncated` 标记；插件状态 `inactive` 与 `missing[]` 必须可见，不静默。
+**枚数有两个数，别混说**：`MCP_RESOURCE_SPECS` 规格清单 **11** 条，运行期 **12** 条——生产 `real-sources.ts`
+另注入一枚 `fs-freshness`（走 `deps.resources`，同 URI 可覆盖内置项）。判据 `mcp-capability-face.test.ts` ⑦
+把这两个数分开钉住，免得「文档 11 / 代码 10」互相冤枉。
+
 `fs-freshness`（2026-11-06 余项③＝`b90d79bb`）自述监视覆盖与两张有界账本读数；同一批把判定结果附在**只读应答**
 的 `fsFreshness` 字段上（不可用 / 未覆盖 / 无基线 / 账溢出 ⇒ `stale:null` + `staleReason`，绝不乐观 `false`）。
 **窗内的自写回声那一格已从「乐观 false」改成「读时真 stat 复核」**（B8 发起＝`283c35d8`，B13 把只读腿改用异步入口
 ＝`843f420a`）：判据 `mtimeMs` + `size` 双等、核出的外部写如实进改动账并归因 `unattributed`、判不了仍 `null` + 理由，
 逐格形态与成本见 §5.10。
+
+`reloads`（WP-3b＝`b12d3b2b`）是多项目驻留换代的有界账本：`project.evicted` / `project.reload` 原始事件 +
+`reload.result` 回执，`claim=reloaded` 只在同源证明齐全时给，溢出走 `dropped` 计数。
+
+`capability-face`（WP-6a＝本批）是**派生**资源——不接任何外部真源，读时按本会话 `scope` 现算 registry 自己：
+`visible` / `hidden` 逐档计数、`tools/list` 一帧字节、传输闸余量。三条口径写在面上：
+①`hidden` **只给计数不给名字**（不可见面的名字本身就是未授权信息）；②「全量面」取 `allTools` 而不是
+`listTools(privileged)`（未逐项批准时后者照样看不到 privileged 面，拿它当分母会把账算成负数）；
+③只覆盖 tier 判定，`market_*` 的 fail-closed 在 Rust 端，不在本账里冒充。
+选 resource 而不是新工具：`tools/list` 的 desc 余量只剩 874 B，按「增面前先瘦」的纪律，**零 tools/list 增量**是唯一说得过去的形态。
 
 ### 5.3 prompts（骨架，零游戏名词）
 
@@ -216,7 +237,8 @@ node tools/kojo-mcp.mjs
 
 2026-11-06 第四波收口时 **wired 4 / NOT_WIRED 1**；余项① 收口（`b8ff59d4`）后 **wired 5 / NOT_WIRED 0**；
 余项⑤ 收口（`784cc077`）后 **wired 7 / NOT_WIRED 0**；B3 编辑器写腿批（`f3dad97c`）后 **wired 12 / NOT_WIRED 0**；
-B4 启动器族（`e1e9de71`）后 **wired 39 / NOT_WIRED 0**；B10 打开文档面（`3b13f7ad`）后 **wired 40 / NOT_WIRED 0**。
+B4 启动器族（`e1e9de71`）后 **wired 39 / NOT_WIRED 0**；B10 打开文档面（`3b13f7ad`）后 **wired 40 / NOT_WIRED 0**；
+此后 B24 / B25 与 MCP-PERF S 系继续推进，2026-11-28 复核 **wired 45 / NOT_WIRED 0**（真值以 `mcp-inventory --json` 的 `writeLegs` 为准）。
 下表逐条点名那 12 枚编辑器/文件/任务面写腿（`editor.openDocument` 见 §5.9）；
 启动器 27 枚（13 只读 + 14 生命周期/写）的接线与授权口径见 §5.6——**它们同样一枚都不许挂空串**。
 
@@ -238,7 +260,7 @@ B4 启动器族（`e1e9de71`）后 **wired 39 / NOT_WIRED 0**；B10 打开文档
 三种形态要分清：**四枚盘写腿**（`fileTree.*`）一律叠**双闸**——写闸一第四张表 `approvedRoots` 复核，写闸二内核 `writablePaths` 写原语；成功后广播 `file.changed`（remove 发 `unlink`、rename 发源 `unlink` + 目标 `add`）。
 **六枚模型侧写**（`problems.quickFix` + `editor.*` 五枚）**不落盘**：只改 Monaco 模型（可撤销、留脏，回执恒带 `saved:false` 与真实 `dirty` 读数——脏值取自 `EditorPane.computeDirty` 同一条表达式 `getAlternativeVersionId() !== editorModelPool.baseline(path)`，monaco 0.57 的 `ITextModel` **没有** `isDirty`，拿不到就 `dirty:null` + 理由，不另立第二份脏账），落盘仍只经上面两闸；`editor.*` 五枚按 `paneId` 显式反查实例，**这一面没有「当前聚焦」语义**（禁用 `focusedCtx()`），pane 不在 ⇒ `NOT_WIRED` + `E_EDITOR_PANE_GONE`，绝不 `applied:true` 冒充。
 **两枚运行态写**（`tasks.*`）不占盘、不触双闸。三类一律判 `edit` ⇒ read 会话直调被端点 `E_TIER_DENIED` 拒（`editor.*` 五枚与 `tasks.*` 两枚同批点名进 Rust `EDIT_TOOLS_EXACT`，端点级回归钉「拒在 emit 之前 ⇒ 桥零调用」+ 逐条 Denied 审计）。
-`privileged` 具名工具（现 **29** 枚：`fileTree.remove` / `fileTree.rename` + 启动器族 27 枚，见 §5.6）默认不进 `tools/list`、按工具名精确批准；`exportFile` 对话框仍是唯一域外写法定通道。
+`privileged` 具名工具（现 **30** 枚：`fileTree.remove` / `fileTree.rename` + 启动器族 27 枚 + `commands.run`，见 §5.6 / §5.7）默认不进 `tools/list`、按工具名精确批准；`exportFile` 对话框仍是唯一域外写法定通道。
 `NOT_WIRED` 一律显式抛错可见，**绝不挂空串假实现**。
 
 ### 5.5 分页与游标（B1 批＝`5f8c8df5`）
@@ -580,6 +602,21 @@ B21 量出的靶子在 schema 侧，不在描述侧——本批照它收口，**
   （limit 完整口径 × 25、别名指针 × 152、完整性尾注 × 23、启动器档位注 × 27），再削只能引入跨面跳转或分帧，
   而分帧已被 §5.13 的实测否决；4 枚面的中文前缀仍各自复述一遍页大小严格度（约 60–120 字符/枚，≈400 B）；
   `fs.readMany` 描述 2,005 字符距 2048 只剩 43 字符——**下一批动它必须先瘦身**。真壳一帧实测仍空＝B26 在跑。
+- **WP-4 再瘦（2026-11-28）**：B22 判断「别名指针 / 完整性尾注 / 档位注是必要副本，再削只能跨面跳转」——
+  副本确实必要，但**措辞长度不是**。三处共享文案按「保留全部语义 token、只去冗余词」压缩：
+  `PAGE_SIZE_ALIAS_POINTER` 180→101、`PAGE_ACCOUNT_NOTE` 480→423、`LAUNCHER_TIER_NOTE` 222→190；
+  现取实测 frame **175,337**（−13,038 B / −6.9%）、schema **96,055**（−10,971）、desc **67,926**（−2,067）。
+  信息等价闸（`CANON_TOKENS` / `tierTokens`）逐 token 仍绿，`additionalProperties:false` 92 处一字未动。
+  重钉：desc ≤ 68,800、schema ≤ 97,200、帧带底数 168,000（带顶 184,800）；`launcher` 75,000、2048 闸、
+  BAND 0.1、记账下界 163,000 不动。
+- **T2 再瘦（2026-11-28）**：上面「必要副本」的判断仍成立，但**跨面约定可以搬到握手面**——
+  `initialize.instructions` 落地后，特权档位尾注 187 → 102 字符，帧 141,889 → **139,903**、
+  重复 12.8% → **11.7%**。详见 §5.17。**增面余量警告**：`schema` 上界只剩 611 B、`desc` 只剩
+  2,042 B，下一批加面前必须先瘦（T5 收敛两面正好是瘦身单，故先 T5 后 T6）。
+- **T5 腾出的余量（2026-11-28，§5.18）**：帧 139,903 → **137,770**、desc **58,122**、schema **68,294**。
+  重钉后余量：帧带 **3,036 B**（底数 128,000 / 带顶 140,800）、desc 上界 60,500 ⇒ **2,378 B**、
+  schema 上界 70,000 ⇒ **1,706 B**。**帧带的底数不再按「帧 / 1.1」反解**——那样会把带写成单点上限
+  （见 §5.18 末的教训）。
 
 ### 5.15 三道机械闸：入参漂移、注册表换代、载荷体积（B19 / B20 / B23）
 
@@ -608,10 +645,172 @@ schema ↔ 腿**双向**、B11 手抄 `CONSUMED` ↔ 扫描逐面相等（表旧
 `Object.is`；**未被读取的键不参与换代**（防「无关键抖动 ⇒ 每请求重装配」的变相轮询）；缺席快照与在场快照互不等 ⇒
 注销/缺席照旧显式。另断两条容易被顺手改掉的：只换 `kernelIo` 时未改写的 `semantic` 腿重装配后**仍持旧闭包印记**
 （判据是逐字段，不是整包），以及帧数＝3＝一请求一帧（重取不产生第二帧）。
-**仍在看不到的两格**（不掩盖）：①对已登记的数组/对象**深地**原地改（`sources.commands.push(...)`、换 `semantic`
-对象内部属性而不换引用）；②装配后同一对象上键被删除再补回旧引用。法定收口路径＝**登记侧收口**
-（`registerMcpWiringSources` 拷贝一份冻结副本登记；生产 `installRealMcpSources` 每次新建对象 ⇒ 零成本），
-届时红路只剩 `Object.getOwnPropertyDescriptor` 级反射。
+**WP-2 收口（2026-11-28）**：法定路径已落地——`registerMcpWiringSources` **登记即冻结**（拷贝一份冻结副本：
+顶层 `Object.freeze`、数组浅拷贝后冻结、`semantic` / `kernelIo` 纯对象浅拷贝一层后冻结；类实例与函数保持
+引用不冻，避免冻住生产共享实例）。此后对原对象的原地改写（含 B23 那两格：深地改数组/嵌套对象、删键再补回）
+一律**不生效**，要换代必须重新登记（生产 `buildRealMcpSources` 每次新建 ⇒ 零成本）。红路只剩
+`Object.getOwnPropertyDescriptor` 级反射。判据＝`mcp-host-bridge-memo.test.ts` ⑦（原地改写不生效 + 重新登记
+才换代）/ ⑧（冻结副本 identity、顶层与数组不可写）。
+
+**T4 三道闸进 `pnpm verify`（2026-11-28）**——上面这些闸此前只能靠人记得手动跑，
+跑全量验收的人拿到「全绿」时并不知道 MCP 面是不是红的。`tools/verify.mjs` 注册表新增三步
+（`mcp-health` / `mcp-inventory --check` / `mcp-conformance --self-test`），三者透传 argv、全进 `ALL_NAMES`。
+
+- **`mcp-conformance` 必须带 `--self-test`**：裸跑只打用法并 exit 0，接漏了就是**假绿**。
+- **`mcp-inventory` 本来是生成器，永远 exit 0**（除参数错 exit 2）⇒ 新增 `--check` 才当得了闸。
+  它守的是体检**没守**的那一条：`missingSources`（某条接线指向的真源已不存在）。
+  `mcp-health` 的第 ④ 格只覆盖 `orphanedWires` 与 `writeLegs NOT_WIRED`，全文不读 `missingSources`
+  ——所以这不是重复劳动。**默认路径逐字不变**（不带 `--check` 仍 rc=0，`missingSources` 照报不判红）。
+- **判据证明的是「接线通了」，不是「多了一行注册」**：改坏 README 的夹具根下
+  `verify mcp-health --root <夹具> --no-payload` ⇒ **exit 1** + `FAIL  mcp-health`，
+  同一夹具直跑 `mcp-health` 也是 exit 1（对照，证明红来自子进程而不是 verify 自己）。
+  `tools/tests/verify-mcp-steps.test.ts` 6 例。
+- 已知瑕疵（如实记）：`--check` 的结论行走子进程 stdout/stderr，在 `verify --json` 下会与 JSON 混流
+  ——这是所有步骤 `stdio: 'inherit'` 的既有行为，本批没借机改 verify 的输出纪律。
+- **这道闸第一次跑就抓到了真缺陷**（2026-11-28，T3 期间）：`pnpm --filter @kojo/app typecheck`
+  在 dev 上一直是红的——WP-3a（`823511f9`）的两份重建判据把夹具写成
+  `{ trigger: 'activate' } as ProjectReloadEvent`，而契约里 `trigger` 只有 `evicted` / `returned`
+  两枚、`reason` 还是必填。`as` 断言把这个错遮到 `reason` 进契约那天才炸。
+  **根因是当时只跑了根 `pnpm typecheck`（根 tsconfig 不含 `packages/app/tests/**`）**，
+  没跑 app 过滤那条——而 `verify typecheck` 两条都跑。修法不是换断言写法，是去掉 `as`
+  让 tsc 真正检查夹具（`4b9e5b2f`）。**「双 typecheck」不是形式主义，这两条覆盖的文件集不同。**
+
+### 5.16 驻留换代的 reload 钩子（MCP-RELOAD-HOOK，2026-11-28）
+
+
+多项目驻留档案在**逐出**（`reason:'lru'`）或**快切回来撞上旧档案**（`reason:'superseded'`）时，
+内核发两枚事件：原有 `project.evicted` 与新的 `project.reload`，两枚都带 `rootId`
+（契约层 `rootIdOf(rootDir)`，与 `io.workspaceRoots` 的枚举标识同一枚纯函数）。
+两者都是 KERNEL_ONLY 事实事件；宿主侧单独订阅让 `kojo://project/events` 看得见，
+**不放宽插件 emit 白名单**。
+
+消费方可以**可选**登记 `reload` 钩子（`app/src/mcp/project-reload.ts`）。钩子有两种形态：
+**只盖章**（`createS1SnapshotReloadHook`，只读快照算同源 stamp）与**增量重建**
+（`createS1IncrementalReloadHook`，见本节末）；回执只有在 `rootId`、根路径反查、
+快照 `sourceStamp = rootId:generation` 三者同源时才记 `reloaded`，否则记 `unverified` +
+理由，**绝不报「已重载」**。不登记钩子时旧行为逐字不变；账本按通道分开（调试宿 /
+真壳 / 生产各记各的），不互借 stamp。400 文件重载实测零重解析、p95 30.3 ms（测试护栏 50 ms）。
+取证量具：`node tools/mcp-reload-evidence.mjs debug-host|real-shell`（需先起对应调试会话）。
+
+**只读面（WP-3b，2026-11-28）**：账本不再只写不读——resource `kojo://project/reloads`
+原样回 `{ channel, capacity, dropped, entries }`，`entries` 与 `reloadLedger('default')` 同源，
+`claim=reloaded` 只在三环同源时出现；未注入读函数时显式 `RESOURCE_UNAVAILABLE`，绝不空表冒充
+「从未重载」。取证通道（`debug-host` / `real-shell`）不进生产 resource，读数不互借。
+选 resource 而非新工具：tools/list 的 desc 余量只剩 307 B，按「增面前先瘦」纪律不硬塞新面。
+
+**增量重建（WP-3a，2026-11-28）**：上面那枚钩子**只盖章不干活**——它证明「看的是同一份快照」，
+证明不了「消费方跟上了」。`app/src/mcp/project-reload-rebuild.ts` 补后半句，且**按 trigger 分两种动作**：
+
+| trigger | 场景 | 动作 | 为什么不能省 |
+| --- | --- | --- | --- |
+| `returned` | 快切回旧档 ⇒ 该目录**正在成为当前项目** | 增量重建：列该根文件、只喂变过的、移掉不属于该根的残留 | 上一个项目留在索引里的路径没人清，`refsOf` 会跨项目出结果 |
+| `evicted` | 驻留上限逐出档案 ⇒ 该目录**已不在驻留集** | **只清残留**，一次盘读都不做 | 给它重建等于把已离开的项目灌回索引，比不做更坏 |
+
+回执带 `rebuilt{ mode, added, updated, removed, unchanged, failed }` 与 `generationBefore`，
+判定用**自证等式**：`generation − generationBefore === added + updated + removed`——
+并发改动会让它对不上 ⇒ `unverified` + 理由，绝不乐观报完成；`failed > 0` 同样不算完成。
+账本每行多一格 `rebuild: 'rebuilt' | 'not-attempted' | 'failed'`，读的人不必猜
+「`reloaded` 到底包不包含重建」。内核没给批量读原语（`io.readTexts` 缺席）时退回只盖章的钩子，
+账上如实记 `not-attempted`。
+
+**读数性质要说清**：增量省下的是**解析**，不是 IO——S1 索引只存正文、没有 mtime 指纹，
+所以仍要把该根的文件读齐再逐份比对；`kojo2DocumentOf` 还有全局解析缓存，全量重建多数命中。
+故判据只钉确定性的那一格（喂索引份数 10 vs 200）与一条弱下界（不比重建慢），
+**不编一个好看的倍数**；本批读数是纯内存接缝读数，与真壳读数不互借（PITFALLS 236），
+生产接线（`walkDir` + `readTexts` + 索引三原语）的真壳取证仍待做。
+
+### 5.17 `initialize.instructions`：跨面约定只说一次（T2，2026-11-28）
+
+`InitializeResult.instructions` 是 MCP 规范里的**可选**取向字段，本项目一直没写——后果是「档位模型 /
+分页单旋钮 / 资源 URI 语义 / 只读新鲜度 / 总数未知」这五条**跨面共用**的约定，只能在每枚工具描述里
+各抄一遍。T1 把逐字重复从 33.1% 压到 12.8% 之后，剩下最大的一组正是这类抄写。
+
+**落点**：`protocol.rs` 的 `const INSTRUCTIONS: &str`（**1,044 B**，预算 1,600 B），
+`initialize_result` 只加一个键，`protocolVersion` / `capabilities` / `serverInfo` / `_meta`
+（含 `clientInfo` 回显）**逐字节不变**——由 `initialize_result_instructions_is_additive_only`
+用同一条生产原语重建旧形状后逐键深等证明，不是注释声称。
+
+五段原文（每段一句，机器可断言）：
+
+| # | 取向 | 原文（节选） |
+| --- | --- | --- |
+| ① | 档位与批准 | `Every tool is read, edit, or privileged. Privileged tools are absent from tools/list until this EXACT tool name is approved in the 4th table - a wildcard such as launcher_* approves nothing.` |
+| ② | 分页单旋钮 | `One knob, named \`limit\` … Continue with the \`nextCursor\` … \`changedDuringPaging:true\` … must NOT be spliced onto the old page.` |
+| ③ | 资源是 URI | ``\`kojo://\` identifiers are URIs, not file paths. resources/read accepts only such a URI.`` |
+| ④ | 只读新鲜度 | ``Read-only replies may carry \`fsFreshness\` … A stale mark means re-read.`` |
+| ⑤ | 总数未知 | ``\`knownTotal:false\` … the real total is unknown - it is not 0 and must not be used as an exact count.`` |
+
+**同源判据**：TS 侧 `mcp-initialize-instructions.test.ts` 不另抄一份文本，而是从 `protocol.rs`
+正则抽 `r#"…"#` 那段字面量做断言，并断言 `protocol.rs` 里 `INSTRUCTIONS` **只有一处定义**
+——两份拷贝就是下一轮漂移。Rust 侧 `e2e_initialize_carries_instructions` 走真 TCP 校验
+在场 / 非空 / ≤1600 B / 九个语义标记 / 负向（无 32+ 位十六进制 token、无本地端口、无盘符路径、
+无 `/Users/`、无 `clientId`、无「请批准我」式话术）。
+
+**第一次真实收益：特权档位尾注 187 → 102 字符**（`PRIVILEGED_TIER_NOTE`）。删掉的是
+「absent from tools/list until … (a wildcard … approves nothing)」半句，保留事实标记
+`Tier: privileged`、宿主闸门半句、落点指针 `` `initialize` ``。**为什么搬得走**：那句可见性规则
+只对「看不见这枚工具」的模型有意义，而它看不见时这枚工具的描述**压根不会被读到**——
+它在唯一适用的场景里是不可读的。对已批准会话真正有意义的只有「宿主闸门仍管每次调用」，那半句留在面上。
+
+读数（判据口径 / static 量具）：帧 **141,884 → 139,898**（static **141,889 → 139,903**）、
+描述 60,944 → **58,958**、schema 69,589 → 69,589（本批不碰）、逐字重复
+18,227 B（12.8%）→ **16,323 B（11.7%）**。对账逐字节相等：`27×85 − 3×103 = 1,986 B`。
+
+**取舍与不装好看的地方**：
+
+- 顺带把同一句尾注补给 3 枚原本没挂的 privileged 面（`fileTree.remove` / `fileTree.rename` /
+  `commands.run`），每枚 +103 B，**是净支出**。换来 30/30 特权面口径一致——一枚特权面没有档位
+  标记，比多花 309 B 更坏。
+- instructions **每个会话都发**，所以面上那半句指针是**导航，不是知识**（客户端不渲染 instructions
+  时它指向空处，但也不会误导）。保留它是因为「知道去哪儿读」本身有用，不是因为它承载规则。
+- 本批没有达到「重复降到 10% 以下」：要真到那个量级得把尾注连指针一起删掉，那会让 30 枚面
+  失去档位标记。**没有为了读数好看去删信息。**
+- 载荷闸向下重钉：`B22_FULL_FRAME_BYTES` 140,000 → **130,000**（带顶 143,000，机械余量 3,102 B）、
+  `desc` 上界 61,500 → **61,000**（余量 **2,042 B**）、`launcher` 75,000 → 48,500。
+  `schema` 上界 70,200 与 `B22_ACCOUNTED_FLOOR` 135,000 **不动**——本批 schema 零变化，
+  为「留余量」而抬上界＝反向漂移。
+- **下一批增面前必须先瘦**：`schema` 上界只剩 **611 B**、`desc` 只剩 2,042 B。这是硬事实，
+  不是建议——T5（两面收敛）正好是瘦身单，而 T6（能力包）才是增面单，故顺序必须是先 T5 后 T6。
+
+### 5.18 `search.all` 与 `workspace.searchAll` 双面收敛（T5，2026-11-28）
+
+这两枚面是**同一个能力的两张脸**——缺口表把它们双双映射到 `gap: 'search_text'` / `source: 'rust'`，
+而 `search.all` 自己的描述里就承认了重复（「**不收 `scope`**，要按作品域收窄请用 workspace.searchAll」）。
+
+**两层重复，第二层才是真问题**：
+1. 载荷层：`workspace.searchAll` 是全帧**第二肥的面**（4,450 B，仅次于 `fs.readFile` 的 4,748 B），
+   描述 1,107 字符、schema 里 `deadlineMs` / `preview` / `resumeBySlice` / `offset` 四段长文案与
+   `search.all` 几乎逐字重复。
+2. 实现层：`real-sources-io.ts` 里有**两条几乎一样的腿**，逐行比对后唯一的实质差异是
+   `workspaceSearchAll` 多一行 `searchRootsOf(project, rootDir, scope === 'sources')`。
+   只压文案不改实现，两条腿会各自演化，`scope` 行为迟早分叉。
+
+**做法：先合腿，再合面。** 抽出一枚 `searchAllCore(deps, args, scope)`，两枚面各是一条
+`(args, scope) => searchAllCore(deps, args, scope)` 的薄箭头。**为什么不是同一函数引用**：
+B19 入参漂移闸的扫描器要求每面执行体第一形参是 `args` 形状，且明确拒绝解析到工厂/seam
+（实测改成共享引用会让 3 条 B19 判据红）。所以「一份实现」用**核心直调对拍**证明
+（同参 ⇒ 同载荷），而不是身份断言——这是如实的能力边界，不是偷懒。
+
+面上：`search.all` 增 `scope`（`all`＝项目根 / `sources`＝adapter 声明的作品域根），
+描述里那句「不收 scope」改掉；`workspace.searchAll` 压成一句别名指针（175 字符）并点名落点，
+四段长 schema 文案换成 `See \`search.all\`'s \`xxx\`.` 指针。**`resumeBySlice` 里
+`Hidden entries never enter the plan … pages cannot overlap` 这句合并进了 `search.all`，没有删。**
+
+读数：帧 **139,903 → 137,770**（判据口径 137,764）、desc 58,958 → **58,122**、
+schema 69,589 → **68,294**。别名面 4,450 → **2,024 B**（desc 1,107 → 175 字符，属性描述最长 101
+＝共用的 `cursor` 指针）。逐字重复**绝对值没变**（16,323 B）——量具 `minOccurrence=3`，
+检索面重复只有 2 份，**仪器本来就抓不住**；所以本单另立帧级信息等价闸（I1）逐 token 在场，
+不拿「仪器显示重复变少了」当证据。
+
+**一条反面教训（本轮唯一的反向修正，`219b1535`）**：T5 原把帧带底数钉到 125,400、带顶 137,940，
+现帧 137,764 ⇒ 机械余量只剩 **176 B**。底数取 `帧 / 1.1` 会把 ±10% 的带写成**单点上限**
+（下半侧永远是死区，真正的下界是 `ACCOUNTED_FLOOR`），下一批任何合法增长都得先重钉——
+历史上「连续三次按例重钉」正是这个取法的产物。改成**按「要留多少余量」反解底数**：
+留 ≥3,000 B ⇒ 底数 **128,000**、带顶 **140,800**、余量 **3,036 B**。
+同批把 I5 从绝对帧天花板改成**结构性回执**（别名必须比正名瘦 / 描述 ≤300 字符 / 属性描述 ≤120 字符）
+——回执数字必然比带顶更紧，留着就是换个文件继续重钉。
+
+- **2026-11-29 收官复验**：当前全帧 **137,777 B**（交付读数 137,770、判据口径 137,764，差为后续上游提交的自然漂移），read 帧 **59,884 B**，仍在 140,800 B 带顶内（余量 3,023 B）。T5 判据 14 例 + 载荷闸 11 例 + B19 漂移闸 12 例 + mcp-host 43 例＝80/80；`mcp-health` / `mcp-inventory --check` / `mcp-conformance --self-test` 54/54 全绿。
 
 ## 6. tier 与授权模型
 
@@ -692,6 +891,7 @@ interface McpSessionScope {
 node tools/mcp-conformance.mjs --self-test   # 全量对拍：全过 exit 0，任一失败 exit 1 + stderr 可执行提示
 node tools/mcp-conformance.mjs --json        # 同上，另附结果 JSON
 node node_modules/vitest/vitest.mjs run tools/tests/mcp-conformance.test.ts   # vitest 通道
+pnpm verify mcp-conformance                  # 走统一验收 CLI（§5.15 末，T4）
 ```
 
 零外部 npm 依赖（只用 `node:http` / `node:crypto` 等内置模块），**无需 GUI / Tauri / 运行中的编辑器**：
@@ -737,10 +937,12 @@ tier 不匹配 `tools/call` → `-32000 E_TIER_DENIED`（拒绝可见，不静�
 > `tools/list` 的 `filter_tools_list` 严格同源（`host_required_tier` / `tier_rank` / `approved_tool`），
 > 并有端点级回归（真 TCP 帧 `-32000` + `data.code` + 一条 denied 审计 + 桥零调用）。闸序钉死：
 > privileged 未精确批准先吃 `E_TOOL_NOT_APPROVED`（危险面），tier 不足才吃 `E_TIER_DENIED`（档位面）。
-> **残余未消除的一处**：harness 的批准面字面码仍写作 `TOOL_NOT_APPROVED`（无 `E_` 前缀），端点线契约是
-> `E_TOOL_NOT_APPROVED`；本批只统一了 tier 码，批准码的 `E_` 前缀待单独一批连引用面一起改。
-> 另：`tools/list` 审计对被 tier 剔除的条目，note 标签仍笼统记 `privileged_not_approved`
-> （`FilterOutcome` 只带名字不带原因），要精确到 `tier_filtered` 需扩结构，本批未动。
+> **2026-11-28 收口（WP-1）**：harness 批准面字面码已补 `E_` 前缀（`E_TOOL_NOT_APPROVED`，与
+> Rust `codes::TOOL_NOT_APPROVED` 逐字一致），并由一条跨语言断言钉死「harness 的 `E_` 码 ⊆ Rust 码表」，
+> 旧无前缀字面一经回退即红。`tools/list` 审计的剔除原因同时结构化：`FilterOutcome` additive 加
+> `details: Vec<FilteredTool>`（名字 + `FilterReason`），被 tier 剔除记 `tier_filtered`，
+> privileged 未批准仍 `privileged_not_approved`，market 仍 `market_fail_closed`；旧
+> `filtered: Vec<String>` 逐字保留、闸序不变。
 
 **错误帧面**：未知 method `-32601`（H22/S13）；参数错 `-32602`（未知工具 / 缺 name，H08/H09/S 系透传）；
 结构化错误 `{code, message, data}`（`MOCK_FAILURE` 带 `retryable:false`，H10/S12）；错误帧是 200 应答，
@@ -767,22 +969,24 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
 
 ### 10.5 当前能力面读数与剩余缺口（真值自 `node tools/mcp-inventory.mjs --print`）
 
-> 下列数字随仓库命令 / 槽贡献增减而变，**以脚本当下输出为准**（2026-11-06 第四/五波落地后按当前树复核）。
+> 下列数字随仓库命令 / 槽贡献增减而变，**以脚本当下输出为准**（2026-11-28 复核）。
+> **本节数字与机器读数的一致性由 `node tools/mcp-health.mjs` 当场对账**（五格体检：枚数 / 帧余量 /
+> 缺口分布 / 孤儿写腿 / README 漂移），漂移即 exit 1 并点名是哪一格——本节不许再靠人手抄对账。
 
-- 能力面：命令 **61** / Rust 命令 **90** / 语义读数 **23** / 槽贡献 **103**（命令类 4）；
-  tools **77**（read **37** / edit **11** / privileged **29**）；resources **10**；prompts **3**；
-- 缺口：`totalGaps=181` / `wiredGaps=64` / **`deferredGaps=117`**，逐条带原因，
-  按七类归因（合计 117，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组）：
+- 能力面：命令 **61** / Rust 命令 **91** / 语义读数 **23** / 槽贡献 **103**（命令类 4）；
+  tools **86**（read **41** / edit **15** / privileged **30**）；resources **12**（规格清单 11 + 生产注入的 `fs-freshness`）；prompts **3**；
+- 缺口：`totalGaps=184` / `wiredGaps=68` / **`deferredGaps=116`**，逐条带原因，
+  按七类归因（合计 116，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
+  「刻意不登记」两条例外由 `INTENTIONALLY_UNREGISTERED` 表显式点名，机器读数与本节结论同口径）：
 
 | 原因类 | 条数 |
 | --- | --- |
-| 纯 UI / 注册槽贡献：无独立数据面可暴露；领域知识只经 `mcp.prompt` 槽注入 | 68 |
+| 纯 UI / 注册槽贡献：无独立数据面可暴露；领域知识只经 `mcp.prompt` 槽注入 | 70 |
 | 危险工具（privileged）：默认不进 tools/list，须宿主经第四张表逐会话批准 | 19 |
-| 写 / 授权 / 原生 UI 交互：面向人的操作或需宿主接线，首期不默认暴露 | 17 |
-| MCP 会话控制 / 审计内建命令：由宿主线协议与第四张表管理，不作为模型工具 | 9 |
-| 只读原语：真源存在但本波未登记为具名工具（保留缺口，宿主后续按需补，绝不挂空串假实现） | 2 |
-| 编辑器写 / 光标副作用：只剩 `format` 一条（异步 provider 通道，B3 批刻意不登记半截实现） | 1 |
-| 语义读数：真源存在但本波未登记为具名工具（保留缺口，宿主后续按需补） | 1 |
+| 写 / 授权 / 原生 UI 交互：面向人的操作或需宿主接线，首期不默认暴露 | 14 |
+| MCP 会话控制 / 审计内建命令：由宿主线协议与第四张表管理，不作为模型工具 | 10 |
+| 编辑器写 / 光标副作用：首期不面向只读模型面（`format` 仍是异步 provider 通道） | 1 |
+| 刻意不登记（已判性，WP-5）：`updater_relaunch`＝重启动作（进程生命周期属面向人的操作）· `actions`＝注入面不可达（无稳定读数面/落地观察件） | 2 |
 
 - **读数轨迹**：`read 28→35`（第四波 6 枚只读具名工具 + 第五波 `editor.cursor`）→ 余项① `quickFix`
   （`b8ff59d4`）→ 余项⑤ `tasks.start` / `tasks.status` / `tasks.cancel`（`784cc077`）⇒ tools **43**、
@@ -796,7 +1000,13 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
   **B10 打开文档面**（`ebc3d714` / `3b13f7ad`）+1 枚具名 `edit` ⇒ tools **77**（edit **10→11**）、
   写腿 wired **39→40**，缺口账不变（`totalGaps 181` = `wired 64` + `deferred 117`）。
   `orphanedWires=0` / `missingSources=0` 全程为零；写腿状态段见 §5.4
-  （wired 12→**40** / NOT_WIRED 0）。
+  （wired 12→**45** / NOT_WIRED 0）。此后 **B24**（`220c3aa0` `commands.run`）/
+  **B25**（`5a8682b4` 文件族三面）/ **MCP-PERF S 系**（S3 `562ada2f` / S4 `cc76b537` /
+  S6 `d4de3132` / S10 `c640e848`）继续推进 ⇒ 2026-11-28 真值 tools **86**
+  （read 41 / edit 15 / privileged 30）、`wiredGaps 68` / `deferredGaps 113`；逐笔轨迹以 git 提交信息为准。
+  **2026-11-30 机器对账订正**：`node tools/mcp-health.mjs` 当场报 README 漂移（`totalGaps 181→184`、
+  `deferredGaps 113→116`），差额 3 条全落「纯 UI / 注册槽贡献」桶（67→70）——T5 收敛批落账时只更新了
+  别名/帧读数、没跟着刷缺口账。本节数字已按机器真值订正；`wiredGaps 68` 与写腿 45/45 一字未动。
 - **刻意不登记**（铁律「真源不存在 = 不登记」，留在缺口里）：第四波 11 条 `cheap-read`
   逐条判性只登记 6 条，余 3 条 = `read_file_bytes_raw`（二进制帧 + path 即任意绝对目标路径）、
   `updater_relaunch`（重启动作）、`debug.actions`（注入面不可达）——`debug.type` 已于 B3 批由具名工具
@@ -887,3 +1097,55 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
 若将来要跨机器接入，回环 + Bearer + Origin 三道闸需整体升级为 mTLS + 显式主机白名单 + 证书轮换
 （ADR-0013「后续演进」）；这是独立的信任模型变更，不得由「仅回环」配置平滑过渡。本 harness 的
 三道闸对拍（H23–H26）届时是对拍的**下限基线**。
+
+## 12. 能力面演进的两次裁决：T6 能力包 / T7 资源侧分页（2026-11-28）
+
+T1–T5 把「面还能不能再长」从「靠人记」变成了「靠机器守」。剩下的两个候选是在这个基础上
+提出的**演进方向**，不是缺陷。两枚都评估过，结论都是**不做**，理由如下——写下来是为了
+下次有人再提时不必从头想一遍，也为了把「什么条件下该重启」说清楚。
+
+### 12.1 T6 能力包（`packs`：按族收窄 `tools/list`）—— 不做
+
+提案是给 `McpSessionScope` 加 `packs?: string[]`，按族（editor / fs / search / launcher …）
+收窄可见面。听上去两头都赚，但两头的论据都不成立：
+
+1. **字节论据不成立。** read 会话全帧 **59,877 B**（2026-11-29 收官复验 **59,884 B**），而传输上限 1 MiB——占 **5.7%**。
+   最激进的 pack（只留 fs + semantic + editor）能压到约 2 万 B，省下的 4 万 B 对 1 MiB 毫无意义。
+   T1–T5 那五批瘦身是为了**每面 2,048 字符的描述闸**与自设帧带，**不是**为了撞 1 MiB。
+2. **第三根过滤轴会和现有两根打架。** 现在 `tier`（read / edit / privileged）+
+   `approvedTools`（逐项精确名）已经把「谁能看见什么」说清了。加 `packs` 之后每个组合都要
+   重新回答：`packs:['fs']` 且 `approvedTools:['launcher_start']` 时后者可见吗？特权面被 pack
+   挡掉时审计原因写哪个？——T3 刚把「为什么被拒」做成可见列，packs 会立刻需要**第四枚原因码**，
+   而它回答的是**我们自己造出来的**问题。
+3. **17 个族本身就不可选。** read 会话跨 **17 个族**（semantic 10 枚最大、fs 8 枚、lang 6 枚、
+   editor 3 枚……）。让用户或客户端从 17 个族里挑组合，比让模型从 41 枚面里挑工具**更难**。
+4. **没有可测的需求证据。** 「41 枚面让模型挑不准」是合理猜想，但本仓没有任何量具能证明它。
+   要证伪需要一个选择准确率探针（同一任务、41 面 vs 12 面、比对选中率）——那是研究项目，
+   不是一批能交付的工程。
+5. **已有更便宜的替代。** T2 的 `initialize.instructions` 已把取向说清；
+   `kojo://server/capability-face` 已把「可见 / 隐藏 / 各多少」报给模型；prompts 骨架（3 枚）
+   本来就承担「该怎么用这套面」的引导。
+
+**重启条件（可证伪）**：出现一个能测出「面数 → 选择准确率」下降的探针，且下降幅度大到
+值得多一根过滤轴与第四枚原因码。没有这个读数之前，加 packs 是拿契约复杂度换一个测不出的好处。
+
+### 12.2 T7 资源侧分页（`file-tree?cursor=` 之类）—— 已裁决，不重复认领
+
+**代码里已经写死了这个取舍**，不是没人想过：
+
+- `RESOURCE_TRUNCATION_HINT`（`packages/mcp-host/src/index.ts`）原话：
+  「resources 面按 MCP 协议只有 `uri` 入参、自身无法翻页，所以显式把客户端引到**带游标的工具面**（同数据源）」，
+  并逐一点名 `fs.readFile` / `document.active`（文本面 offset+limit）与
+  `commands.list` / `fs.tree` / `io.listDir` / `problems.diagnostics` / `semantic.*`（列表面 limit+cursor）。
+- `pagingPointer(truncated, tool, unit)` 在 4 处投影里给出结构化指针
+  （`{hasMore, pageableVia:'tool', pageTool, pageUnit, pageHint}`）。
+- 资源侧上限：文本 24,000 字符（`RESOURCE_TEXT_LIMIT`）、列表 200 条（`RESOURCE_ITEM_LIMIT`）；
+  超了给 `{truncated:true, cap, originalLength, preview, hint}` envelope，**fail loud 不静默**。
+
+做 URI 族分页等于给**已经有游标的数据造第二套分页协议**，正好违反 T1–T5 一直在守的
+「一个旋钮」纪律（`limit` 是唯一旋钮、`nextCursor` 是唯一续页凭据）。资源面的定位是
+**取向快照**，取全量是工具面的活。
+
+> 唯一可做但**建议不做**的小改动：`truncateResourceText` 的 `truncated` 返回值在调用点被丢弃
+> （`const { text } = …`）。但 envelope 里已带 `truncated:true`，模型看得见——这不是缺陷，
+> 只是一个没人用的返回值。为它加代码是净负债。

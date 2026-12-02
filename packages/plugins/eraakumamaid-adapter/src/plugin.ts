@@ -49,6 +49,7 @@ import {
   listKojo2Sources,
   listMarketTemplates,
   readPackageAttribution,
+  readProjectKind,
   readRequestToken,
   readSourceAttribution,
   resolveNewItemPath,
@@ -59,6 +60,7 @@ import {
   type NewItemKind,
   type PendingDeploy,
   type PendingImport,
+  type WizardProjectKind,
 } from '@kojo/kojo-project-kit';
 import { charaSearchScopeOptions, workspaceChangeOf } from '@kojo/kojo-project-kit';
 import { pickAndRequestImport, registerImportCommand } from '@kojo/kojo-project-kit';
@@ -519,11 +521,28 @@ export function createErakumamaidAdapterPlugin(): Plugin {
        * **向导一关就清空** ⇒ 被取消的请求不会在下一次无关的创建里兑现。
        */
       let projectRequestToken: string | null = null;
+      let projectRequestKind: WizardProjectKind = 'blank';
+      // Esc/遮罩关窗不会走 deps.close；下一次直接开门必须作废旧请求。
+      let projectRequestPendingOpen = false;
 
       ctx.onDispose(
         ctx.bus.on('workspace.newProjectRequested', (ev) => {
+          if (ev.adapterId !== undefined && ev.adapterId !== 'eraakumamaid') return;
           projectRequestToken = readRequestToken(ev);
+          projectRequestKind = readProjectKind(ev);
+          projectRequestPendingOpen = true;
           ctx.bus.emit('ui.overlay.open', { id: NEW_KOJO_PROJECT_OVERLAY_ID, source: 'eraakumamaid-adapter' });
+        }),
+      );
+      ctx.onDispose(
+        ctx.bus.on('ui.overlay.open', (ev) => {
+          if (ev.id !== NEW_KOJO_PROJECT_OVERLAY_ID) return;
+          if (projectRequestPendingOpen) {
+            projectRequestPendingOpen = false;
+            return;
+          }
+          projectRequestToken = null;
+          projectRequestKind = 'blank';
         }),
       );
 
@@ -708,12 +727,14 @@ export function createErakumamaidAdapterPlugin(): Plugin {
             project,
             // 作者档案（NPF-1）：记住上次署名 / 版本 / 起手形态，下次新建预填
             storage: ctx.storage,
+            initialKind: () => projectRequestKind,
             close: () => {
               ctx.bus.emit('ui.overlay.close', {
                 id: NEW_KOJO_PROJECT_OVERLAY_ID,
                 source: 'eraakumamaid-adapter',
               });
               projectRequestToken = null;
+              projectRequestKind = 'blank';
             },
             // 模板来源：已装 `template-pack` 投影成下拉条目；取不到按"没有模板包"处理
             listTemplates: async (): Promise<readonly KojoTemplateEntry[]> => {

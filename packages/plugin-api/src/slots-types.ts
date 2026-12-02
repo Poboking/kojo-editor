@@ -271,6 +271,12 @@ export interface EditorCodeActionContribution extends ContributionBase {
      */
     scope?: 'range' | 'document';
     /**
+     * 当前编辑器选区（1 基，含两端行号；additive，REFAC 提取函数批 2026-11-29）。
+     * 缺省 / 空选区 = 只有光标位置（`line`），没有跨行选中；重构族动作据此判定，
+     * 既有位置类供方忽略本字段，行为逐字不变。
+     */
+    selection?: { startLine: number; endLine: number };
+    /**
      * 当前**落在请求区间内的波浪线**（additive，B9 2026-10-15 快速修复批）：
      * 宿主把**面上正画着的那些 marker**（来源是 `ui.editor.decorator` 各贡献的
      * `LineDecoration`）按请求区间求交后原样递回来。
@@ -1856,6 +1862,15 @@ export interface EditorCallHierarchyResult {
   readonly incoming: readonly EditorCallHierarchyGroup[];
   readonly outgoing: readonly EditorCallHierarchyGroup[];
   readonly referencesAvailable: boolean;
+  /**
+   * 不可证 / 未计入的调用边（additive 可选，REFAC 调用层级批）。
+   *
+   * 每项一句给作者看的话（文件:行:列 + 为什么这条边没算进来）。与入 / 出边清单分开：
+   * 这些边**不猜归属、不凑进清单**，只明说"这里有一处没算进来"（铁律 4 不静默）；
+   * 缺省 = 供方本轮没有需要交代的不可证点位。扫描边界（哪些形态反向索引根本不收）
+   * 由供方在模块头注与面板说明里交代，不进本格逐条枚举。
+   */
+  readonly unprovable?: readonly string[];
 }
 
 /**
@@ -1921,6 +1936,17 @@ export interface LineDecoration {
    * 说的"，那是一句人读标签，归 `label`——**缺省 = 旧行为**（Monaco 只显示 `code`）。
    */
   readonly source?: string;
+  /**
+   * **影子诊断**（additive，ERBDIAG 三路池 2026-11-29）。
+   *
+   * `true` = 这条结果算出来了、随返回值下传（MCP / 测试可读、可量误报），但宿主**不上屏**
+   * （不画波浪线、不进问题面板）。新检查在治理能力（抑制 / 规则开关 / baseline）落地前
+   * 一律先走影子：不另建通道，翻闸只是停止打这个标记。
+   *
+   * 缺省 = 旧行为（照常上屏）。宿主唯一的过滤点是 `decorationsToMarkers` 与
+   * `EditorPane` 的问题面板映射——两处都只认 `shadow === true`，没有第三条出口。
+   */
+  readonly shadow?: boolean;
 }
 
 /**

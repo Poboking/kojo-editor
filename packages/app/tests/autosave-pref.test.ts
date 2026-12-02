@@ -10,11 +10,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOSAVE_IDLE_MS,
   AUTOSAVE_MODE_DEFAULT,
+  autosaveFiresOn,
   decideAutosave,
   loadAutosavePref,
   parseAutosaveMode,
   setAutosavePref,
   subscribeAutosavePref,
+  withAutosaveFlag,
   type AutosaveGateInput,
 } from '../src/ui/autosave-pref';
 
@@ -126,5 +128,43 @@ describe('decideAutosave · 护栏判定表（跳过原因如实可辨，不静�
       decideAutosave({ ...PASS, saveWarningPending: true, sugarView: true, writable: false }),
     ).toBe('needs-choice');
     expect(decideAutosave({ ...PASS, dirty: false, saveWarningPending: true })).toBe('clean');
+  });
+});
+
+describe('两枚开关与四条档位（EDW-POLISH 2026-12-01）', () => {
+  it('withAutosaveFlag：两条布尔合成四档，重复拨同一格不改另一格', () => {
+    expect(withAutosaveFlag('off', 'idle', true)).toBe('afterDelay');
+    expect(withAutosaveFlag('off', 'focus-loss', true)).toBe('onFocusChange');
+    expect(withAutosaveFlag('afterDelay', 'focus-loss', true)).toBe('both');
+    expect(withAutosaveFlag('both', 'idle', false)).toBe('onFocusChange');
+    expect(withAutosaveFlag('both', 'focus-loss', false)).toBe('afterDelay');
+    // 幂等：已开再开、已关再关都原样
+    expect(withAutosaveFlag('afterDelay', 'idle', true)).toBe('afterDelay');
+    expect(withAutosaveFlag('onFocusChange', 'focus-loss', false)).toBe('off');
+  });
+
+  it('once 的两条触发互不越界：afterDelay 不认失焦，onFocusChange 不认闲置', () => {
+    expect(autosaveFiresOn('afterDelay', 'idle')).toBe(true);
+    expect(autosaveFiresOn('afterDelay', 'focus-loss')).toBe(false);
+    expect(autosaveFiresOn('onFocusChange', 'focus-loss')).toBe(true);
+    expect(autosaveFiresOn('onFocusChange', 'idle')).toBe(false);
+    expect(autosaveFiresOn('both', 'idle')).toBe(true);
+    expect(autosaveFiresOn('both', 'focus-loss')).toBe(true);
+    expect(autosaveFiresOn('off', 'idle')).toBe(false);
+  });
+
+  it('decideAutosave 认触发源：失焦那一拍在 afterDelay 档直接 off，其余护栏同一张表', () => {
+    expect(decideAutosave({ ...PASS, trigger: 'focus-loss' })).toBe('off');
+    expect(decideAutosave({ ...PASS, mode: 'onFocusChange', trigger: 'focus-loss' })).toBe('run');
+    expect(decideAutosave({ ...PASS, mode: 'onFocusChange', trigger: 'idle' })).toBe('off');
+    expect(decideAutosave({ ...PASS, mode: 'both', trigger: 'focus-loss', dirty: false })).toBe('clean');
+    expect(decideAutosave({ ...PASS, mode: 'both', trigger: 'focus-loss', writable: false })).toBe('readonly');
+  });
+
+  it('四条档位都在册；未在册依旧回默认关', () => {
+    for (const mode of ['off', 'afterDelay', 'onFocusChange', 'both'] as const) {
+      expect(parseAutosaveMode(mode)).toBe(mode);
+    }
+    expect(parseAutosaveMode('onWindowBlur')).toBe('off');
   });
 });
