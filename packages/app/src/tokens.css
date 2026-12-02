@@ -535,5 +535,40 @@
      用户选档时把解析结果写成根元素**内联** `--font-ui` 盖过这里（缺省 `system` 档一位都不写
      ⇒ 没动过字体项的作者界面逐字不变）。 */
   --font-ui: 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+
+  /* L1 语义层（美学批次0；只立不接，消费归批次1） */
+  /* 标签三态/前景/顶线/分隔/固定区/关闭热区；默认取既有 token，五主题覆写 */
+  --tab-h: 36px;
+  --tab-h-compact: 32px;
+  --tab-bg-active: var(--bg);
+  --tab-bg-inactive: transparent;
+  --tab-bg-hover: var(--hover-soft);
+  --tab-fg-active: var(--fg);
+  --tab-fg-inactive: var(--fg-dim);
+  --tab-indicator: var(--accent);
+  --tab-indicator-dirty: var(--warning);
+  --tab-divider: var(--border-subtle);
+  --tab-pin-zone: var(--accent);
+  --tab-close-hit: 24px;
+  --tab-close-icon: 14px;
+  /* 密度 comfortable（compact 批次2） */
+  --density-row: 36px;
+  --density-pad-x: 12px;
+  --density-pad-y: 8px;
+  /* 层级七档别名映射既有 --z-*，不新增数值；sticky 承接 --z-card */
+  --z-base: var(--z-toolbar);
+  --z-tabs: var(--z-local);
+  --z-sticky: var(--z-card);
+  --z-dialog: var(--z-modal);
+  /* 阴影 4/6/12/20px 模糊梯度，dark 自调 alpha；批次1 消费 */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30), 0 2px 4px rgba(0, 0, 0, 0.18);
+  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.32), 0 4px 6px rgba(0, 0, 0, 0.22);
+  --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.36), 0 8px 12px rgba(0, 0, 0, 0.26);
+  --shadow-xl: 0 8px 16px rgba(0, 0, 0, 0.40), 0 16px 20px rgba(0, 0, 0, 0.30);
+  /* 动效别名（=--dur-1/2/3） */
+  --dur-hover: var(--dur-1);
+  --dur-indicator: var(--dur-2);
+  --dur-overlay: var(--dur-3);
+
   font-family: var(--font-ui);
 }

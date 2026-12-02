@@ -201,6 +201,38 @@
   --sheen-streak: rgba(255, 255, 255, 0.28);
   --ripple-ink: rgba(255, 255, 255, 0.42);
   --ripple-fade: rgba(255, 255, 255, 0);
+
+  /* ===== L1 语义层（美学批次0 · 只立不接；几何/层级/动效主题无关，五主题同名覆写满足覆盖契约）===== */
+  --tab-h: 36px;
+  --tab-h-compact: 32px;
+  --tab-bg-active: var(--bg);
+  --tab-bg-inactive: transparent;
+  --tab-bg-hover: var(--hover-soft);
+  --tab-fg-active: var(--fg);
+  --tab-fg-inactive: var(--fg-dim);
+  --tab-indicator: var(--accent);
+  --tab-indicator-dirty: var(--warning);
+  --tab-divider: var(--border-subtle);
+  --tab-pin-zone: var(--accent);
+  --tab-close-hit: 24px;
+  --tab-close-icon: 14px;
+  --density-row: 36px;
+  --density-pad-x: 12px;
+  --density-pad-y: 8px;
+  --z-base: var(--z-toolbar);
+  --z-tabs: var(--z-local);
+  --z-sticky: var(--z-card);
+  --z-dialog: var(--z-modal);
+  --z-overlay: 1000;
+  --z-menu: 1300;
+  --z-toast: 1200;
+  --shadow-sm: 0 1px 2px rgba(35, 48, 64, 0.12), 0 2px 4px rgba(35, 48, 64, 0.08);
+  --shadow-md: 0 2px 4px rgba(35, 48, 64, 0.12), 0 4px 6px rgba(35, 48, 64, 0.10);
+  --shadow-lg: 0 4px 8px rgba(35, 48, 64, 0.14), 0 8px 12px rgba(35, 48, 64, 0.10);
+  --shadow-xl: 0 8px 16px rgba(35, 48, 64, 0.16), 0 16px 20px rgba(35, 48, 64, 0.12);
+  --dur-hover: var(--dur-1);
+  --dur-indicator: var(--dur-2);
+  --dur-overlay: var(--dur-3);
 }
 
 /* ============================================================================

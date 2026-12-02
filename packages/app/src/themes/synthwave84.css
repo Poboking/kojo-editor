@@ -236,6 +236,38 @@
   --neon-sun-dur: 12s; /* 日轮胀缩（极光档） */
   --neon-breathe-dur: 14s; /* 天幕呼吸（极光档） */
   --neon-drift-dur: 34s; /* 薄雾漂移（极光档） */
+
+  /* ===== L1 语义层（美学批次0 · 只立不接；synthwave 是唯一炫技位：neon 仅落 --tab-indicator 与 --shadow-sm/md 极轻档，其余主题不发光）===== */
+  --tab-h: 36px;
+  --tab-h-compact: 32px;
+  --tab-bg-active: var(--bg);
+  --tab-bg-inactive: transparent;
+  --tab-bg-hover: var(--hover-soft);
+  --tab-fg-active: var(--fg);
+  --tab-fg-inactive: var(--fg-dim);
+  --tab-indicator: #ff7edb;
+  --tab-indicator-dirty: var(--warning);
+  --tab-divider: var(--border-subtle);
+  --tab-pin-zone: var(--accent);
+  --tab-close-hit: 24px;
+  --tab-close-icon: 14px;
+  --density-row: 36px;
+  --density-pad-x: 12px;
+  --density-pad-y: 8px;
+  --z-base: var(--z-toolbar);
+  --z-tabs: var(--z-local);
+  --z-sticky: var(--z-card);
+  --z-dialog: var(--z-modal);
+  --z-overlay: 1000;
+  --z-menu: 1300;
+  --z-toast: 1200;
+  --shadow-sm: 0 1px 2px rgb(12 8 22 / 0.42), 0 0 6px rgb(255 126 219 / 0.10);
+  --shadow-md: 0 2px 4px rgb(12 8 22 / 0.44), 0 0 10px rgb(54 249 246 / 0.08);
+  --shadow-lg: 0 4px 8px rgb(12 8 22 / 0.48), 0 8px 12px rgb(12 8 22 / 0.30);
+  --shadow-xl: 0 8px 16px rgb(12 8 22 / 0.52), 0 16px 20px rgb(12 8 22 / 0.36);
+  --dur-hover: var(--dur-1);
+  --dur-indicator: var(--dur-2);
+  --dur-overlay: var(--dur-3);
 }
 
 /* ----------------------------------------------------------------------------
