@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { TabBar } from '../src/ui/tabs-bar';
+import { tabScrollFade } from '../src/ui/tabs-ops';
 import { closeContextMenu, getContextMenuState } from '../src/ui/context-menu-host';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -189,5 +190,66 @@ describe('TabBar · 无 ResizeObserver 的回退腿', () => {
       window.dispatchEvent(new Event('resize'));
     });
     expect(container.querySelector('.tab-overflow-tools')).not.toBeNull();
+  });
+});
+
+/**
+ * 批次 4：溢出的渐隐必须"按方向"——淡错边等于谎称那一侧还有内容。
+ * 纯函数先钉几何判据（含 1px 容差与"两边都到底"），再钉组件把结果落成 `data-fade`。
+ */
+describe('tabScrollFade · 渐隐方向的几何判据（纯函数）', () => {
+  it('不溢出 ⇒ none（内容恰好等于可视宽也算不溢出）', () => {
+    expect(tabScrollFade(0, 300, 300)).toBe('none');
+    expect(tabScrollFade(0, 300, 299)).toBe('none');
+  });
+
+  it('贴左 ⇒ 只淡右；贴右 ⇒ 只淡左；中间 ⇒ 两边都淡', () => {
+    expect(tabScrollFade(0, 100, 500)).toBe('end');
+    expect(tabScrollFade(400, 100, 500)).toBe('start');
+    expect(tabScrollFade(200, 100, 500)).toBe('both');
+  });
+
+  it('1px 容差：分数缩放的 0.4 偏移与"差一像素到底"都按到底算', () => {
+    expect(tabScrollFade(0.4, 100, 500)).toBe('end');
+    expect(tabScrollFade(399.6, 100, 500)).toBe('start');
+    // 差 2px 没到底 ⇒ 仍是 both（容差不是"差不多就行"）
+    expect(tabScrollFade(398, 100, 500)).toBe('both');
+  });
+});
+
+describe('TabBar · data-fade 随滚动重算', () => {
+  it('溢出后：贴左=end，滚到中段=both，滚到底=start', async () => {
+    const roCallbacks: Array<() => void> = [];
+    class FakeRO {
+      constructor(cb: () => void) {
+        roCallbacks.push(cb);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeRO;
+    try {
+      const el = await mount();
+      forceOverflow(el);
+      await act(async () => {
+        for (const cb of roCallbacks) cb();
+      });
+      expect(el.getAttribute('data-fade')).toBe('end');
+
+      el.scrollLeft = 200;
+      await act(async () => {
+        el.dispatchEvent(new Event('scroll'));
+      });
+      expect(el.getAttribute('data-fade')).toBe('both');
+
+      el.scrollLeft = 400;
+      await act(async () => {
+        el.dispatchEvent(new Event('scroll'));
+      });
+      expect(el.getAttribute('data-fade')).toBe('start');
+    } finally {
+      delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    }
   });
 });

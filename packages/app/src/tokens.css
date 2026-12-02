@@ -442,6 +442,16 @@
   --scroll-fade-x-size: 16px;
   --scroll-fade: linear-gradient(to bottom, #000 calc(100% - var(--scroll-fade-size)), transparent);
   --scroll-fade-x: linear-gradient(to right, #000 calc(100% - var(--scroll-fade-x-size)), transparent);
+  /* 双向/左向两枚（AESTHETICS-1 批次 4）：标签栏按"还能往哪边滚"选 mask，
+     单向淡错边会谎称那一侧还有内容。同尺寸、只换方向 ⇒ 三枚永远同宽。 */
+  --scroll-fade-x-start: linear-gradient(to left, #000 calc(100% - var(--scroll-fade-x-size)), transparent);
+  --scroll-fade-x-both: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--scroll-fade-x-size),
+    #000 calc(100% - var(--scroll-fade-x-size)),
+    transparent 100%
+  );
   /* 分栏把手两态（美学批 1027；AE-SPLIT4 收口 2026-11-01）：全仓**六条**把手——壳层 `.resizer`、
      教程树底 `.kp-splitter`、命令矩阵行分隔 `.cm-split` 与列把手 `.cm-corner-resize`、
      底栏 `.dock-cell-resizer`、编辑器组 `.editor-divider`——按实测**分了三家**（口径比"四种颜色"

@@ -878,9 +878,23 @@ textarea {
   overflow-y: hidden;
   background: var(--bg-2);
   scrollbar-width: none;
-  /* 溢出渐隐（视觉批十六）：右侧压淡 16px 作"还有标签在后面"的信号；滚动与列表入口
-     仍是旁边那组 `.tab-overflow-tools` 的按钮，这里不加计数（数量由列表承担）。 */
+  /* 溢出渐隐（视觉批十六；批次 4 改"按方向"）：批次 1 那版恒淡右缘 16px，
+     在"右边已经到底 / 左边还有内容"时都是假信号。现在由 `data-fade` 决定：
+       end    ⇒ 只淡右（右边还有）
+       start  ⇒ 只淡左（左边还有）
+       both   ⇒ 两边都淡
+       none   ⇒ 一条都不画（不溢出 / 已滚到头）
+     滚动与列表入口仍是旁边那组 `.tab-overflow-tools` 的按钮，这里不加计数。 */
+  mask-image: none;
+}
+.editor-tabs[data-fade='end'] {
   mask-image: var(--scroll-fade-x);
+}
+.editor-tabs[data-fade='start'] {
+  mask-image: var(--scroll-fade-x-start);
+}
+.editor-tabs[data-fade='both'] {
+  mask-image: var(--scroll-fade-x-both);
 }
 .editor-tabs::-webkit-scrollbar {
   display: none;

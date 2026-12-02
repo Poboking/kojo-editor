@@ -701,6 +701,31 @@ export interface TabDropHint {
 }
 
 /**
+ * 横向溢出的渐隐方向（AESTHETICS-1 批次 4，纯函数）。
+ *
+ * 判据只有几何三件：`scrollLeft / clientWidth / scrollWidth`。
+ * - 不溢出 ⇒ `none`（不画任何渐隐，也不许留空；
+ *   两条边都"还能滚"才是 `both`，只剩一边时只淡那一边——固定边淡掉会谎称"前面还有"）；
+ * - 容差 1px：分数缩放与 `scrollLeft` 取整会差 0~0.5，卡在 0 边界时不能判成"还能滚"。
+ */
+export type TabScrollFade = 'none' | 'start' | 'end' | 'both';
+
+export function tabScrollFade(
+  scrollLeft: number,
+  clientWidth: number,
+  scrollWidth: number,
+  eps = 1,
+): TabScrollFade {
+  if (!(scrollWidth > clientWidth + eps)) return 'none';
+  const atStart = scrollLeft <= eps;
+  const atEnd = scrollLeft + clientWidth >= scrollWidth - eps;
+  if (atStart && atEnd) return 'none';
+  if (atStart) return 'end';
+  if (atEnd) return 'start';
+  return 'both';
+}
+
+/**
  * 标签 className（纯函数）：活动 / 固定 / 预览 / 落点指示 / 语义色轨五态可叠加
  * （活动+落点 = 双指示；色轨是**左侧 3px 轨**，与顶部活动条不同槽位，见 `styles-project.css`）。
  *
