@@ -272,8 +272,12 @@ describe('通用文件命令接线（静态守门）', () => {
     expect(app).toContain("id: NEW_FILE_COMMAND, title: '新建文件', category: '文件', keybinding: effectiveStartupKeybindingOf(NEW_FILE_COMMAND)");
     expect(app).toContain("id: OPEN_FILE_COMMAND, title: '打开文件…', category: '文件', keybinding: effectiveStartupKeybindingOf(OPEN_FILE_COMMAND)");
     expect(app).toContain("if (event.defaultPrevented || phase !== 'welcome' || kernel !== null || event.isComposing) return;");
-    expect(app).toContain('const showStartPage = sessionRoot === null && !hasOpenDocuments;');
-    expect(app).toContain('startPage={showStartPage ? welcomeView : undefined}');
+    // AESTHETICS-1 批次 1（接线改名，不是判据放水）：欢迎页从「整块顶掉编辑器区的
+    // Start Page」改成「组内虚拟标签 `kojo://welcome` 的正文」——`showStartPage`
+    // 这个中间量随旧形态一起没了，判据改钉新接线的两件事实：
+    expect(app).toContain('welcomePane={welcomeView}');
+    expect(app).toContain('const hasOpenDocuments = editorGroups.groups.some((group) =>');
+    expect(app).not.toContain('startPage={showStartPage ? welcomeView : undefined}');
     expect(app).toContain('kernel && workbenchMode ? (');
     expect(welcome).toContain('<span className="welcome-action-title">新建文件</span>');
     expect(welcome).toContain('<span className="welcome-action-title">打开文件…</span>');
@@ -288,8 +292,10 @@ describe('通用文件命令接线（静态守门）', () => {
     expect(app).toContain('newFileKeybinding={startupShortcutLabels.newFile}');
     expect(app).toContain('openFileKeybinding={startupShortcutLabels.openFile}');
     expect(projectView).toContain('return binding === undefined ? null : formatKeybinding(binding);');
-    expect(projectView).toContain('新建文件 {fileShortcutLabels.newFile ?');
-    expect(projectView).toContain('打开文件… {fileShortcutLabels.openFile ?');
+    // 空态水印（AESTHETICS-1 批次 1）：键位仍旧从 labels 来，源码里不许再抄死字面量
+    expect(projectView).toContain('<span>新建文件</span>');
+    expect(projectView).toContain('<kbd>{fileShortcutLabels.newFile}</kbd>');
+    expect(projectView).toContain('<kbd>{fileShortcutLabels.openFile}</kbd>');
     expect(projectView).not.toContain('>Ctrl+N<');
     expect(projectView).not.toContain('>Ctrl+O<');
   });

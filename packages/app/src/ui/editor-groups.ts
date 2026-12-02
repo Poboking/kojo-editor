@@ -14,6 +14,10 @@
  */
 import { clampIndexToPinZone, planPreviewOpen } from './tabs-ops';
 import { isUntitledPath } from './untitled-document';
+import { isVirtualTab } from './virtual-tabs';
+
+/** 可持久化的标签：既不是未命名文档，也不是虚拟页（`persist:false`，与 untitled 同款）。 */
+const isPersistable = (path: string): boolean => !isUntitledPath(path) && !isVirtualTab(path);
 
 /** 一个编辑器组：自己的标签栈 + 组内激活标签 */
 export interface EditorGroupState {
@@ -381,7 +385,7 @@ export function serializeGroups(state: EditorGroupsState): GroupsSnapshot {
     orientation: state.orientation,
     activeGroupId: state.activeGroupId,
     groups: state.groups.map((g) => {
-      const tabs = g.tabs.filter((path) => !isUntitledPath(path));
+      const tabs = g.tabs.filter(isPersistable);
       return { id: g.id, tabs, active: g.active !== null && tabs.includes(g.active) ? g.active : tabs[0] ?? null };
     }).filter((g) => g.tabs.length > 0),
   };
@@ -402,7 +406,7 @@ export function groupsLayoutSignature(state: EditorGroupsState): string {
     state.activeGroupId,
     state.groups
       .map((g) => {
-        const tabs = g.tabs.filter((path) => !isUntitledPath(path));
+        const tabs = g.tabs.filter(isPersistable);
         const active = g.active !== null && tabs.includes(g.active) ? g.active : tabs[0] ?? '';
         return `${g.id}\u0001${active}\u0001${tabs.join('\u0002')}`;
       })

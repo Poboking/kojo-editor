@@ -90,6 +90,13 @@ export const WELCOME_TUTORIALS: readonly WelcomeTutorialEntry[] = [
 const TUTORIAL_COUNT = WELCOME_TUTORIALS.length;
 
 interface Props {
+  /**
+   * 渲染形态（AESTHETICS-1 批次 1）：
+   * - `screen`（缺省）= 启动相位 / 无内核时的独立整页（旧形态，保留给 boot 回落）；
+   * - `tab` = 编辑器内的欢迎标签正文（VSCode 样式 2）：不铺满整窗、不挂霓虹装饰、
+   *   不画卡片投影，正文左对齐成"开始 / 最近 / 教程"三段，随编辑器区滚动。
+   */
+  variant?: 'screen' | 'tab';
   phase: AppPhase;
   error: string | null;
   recent: RecentProject[];
@@ -277,6 +284,7 @@ function NoticeIcon({ kind }: { kind: 'warn' | 'error' | 'info' }): ReactElement
  * 欢迎页自己的排版与关闭态。
  */
 export function WelcomeView({
+  variant = 'screen',
   phase,
   error,
   recent,
@@ -468,17 +476,22 @@ export function WelcomeView({
 
   return (
     // 面根 = 免右键白名单面（清单里 `welcome` 标了 `suppressMenu`）：本页整片不出右键菜单。
-    <div className="welcome welcome-screen" data-context-surface="welcome">
+    <div
+      className={variant === 'tab' ? 'welcome welcome-screen welcome--tab' : 'welcome welcome-screen'}
+      data-context-surface="welcome"
+    >
       <div className="welcome-scroll">
         <div className="welcome-stage">
           <div className="welcome-card" role="region" aria-label="欢迎">
+            {/* 装饰层只在独立整页（screen）里出现；编辑器内的欢迎标签是"文档"，
+                不铺霓虹底纹——否则和编辑器主题打架（VSCode 的 Welcome 页同样无装饰）。 */}
+            {variant === 'tab' ? null : <div className="welcome-neon" aria-hidden="true" />}
             {/* 装饰层：只有 Synthwave '84 一档画（其余档 `display:none`，不生成任何绘制）。
                 形状（天幕 / 条纹落日 / 薄雾）全部由 `welcome.css` 末尾那段供给——
                 三样东西只用这一枚 div 的两个伪元素，**不再挂子节点**（v3 减量：城市与
                 灯海已删，落日吃 `::before`、薄雾吃 `::after`）。色值住
                 `themes/synthwave84.css` 的 `--neon-*`。`aria-hidden` + 零交互，
                 读屏与焦点序都不经过它。 */}
-            <div className="welcome-neon" aria-hidden="true" />
             <main className="welcome-main">
               {/* ── 首屏第 1 件：品牌头（字号档 = display，页内唯一） ── */}
               <header className="welcome-brand">

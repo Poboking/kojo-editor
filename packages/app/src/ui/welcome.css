@@ -1737,3 +1737,212 @@
   background-color: var(--neon-cta-from);
   background-image: linear-gradient(96deg, var(--neon-cta-from), var(--neon-cta-to));
 }
+
+/* ============================================================================
+ * AESTHETICS-1 批次 1 —— 编辑器内的欢迎标签（对标 VSCode 的 Welcome 编辑器标签）
+ * ----------------------------------------------------------------------------
+ * 形态 2（`.welcome--tab`）与形态 1（`.welcome-screen` 独立整页）只差三件事：
+ *   ① 不画页面底纹（点阵 / 极光 / 霓虹一律退出），底色交给编辑器正文面；
+ *   ② 不画玻璃卡片（描边 / 投影 / 圆角 / 磨砂全部撤掉），正文按文档流左对齐；
+ *   ③ 滚动交给编辑器正文区，不再自造一层滚动容器。
+ * 全部覆写收在 `.welcome--tab` 下，形态 1 逐字不动（DOM 冒烟与截图判据跑在形态 1）。
+ * ========================================================================= */
+
+.welcome.welcome--tab {
+  height: 100%;
+  overflow: auto;
+  background: var(--bg);
+  /* 文档流的呼吸：上 40 / 下 64，横向 40；窄屏由容器查询式的 100% 上限兜住 */
+  padding: 32px 40px 64px;
+}
+
+/* 底纹与装饰层：编辑器里的欢迎页是"文档"，不铺纸 */
+.welcome--tab::before,
+.welcome--tab .welcome-neon {
+  display: none;
+}
+
+/* 舞台 = 内容列：不再居中、不再入场位移（切标签时动画交给标签栏） */
+.welcome--tab .welcome-scroll {
+  display: block;
+  overflow: visible;
+  padding: 0;
+}
+
+.welcome--tab .welcome-stage {
+  width: 100%;
+  max-width: 940px;
+  max-height: none;
+  /* 左贴齐（VSCode 的 Welcome 也是左起排，不居中摆盘）：内容从 40px 沟槽开始 */
+  margin: 0;
+  animation: none;
+}
+
+/* 卡片退成"透明容器"：只剩排版，没有面 */
+.welcome--tab .welcome-card {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  gap: 0;
+}
+
+.welcome--tab .welcome-main {
+  padding: 0 24px 0 0;
+  overflow: visible;
+}
+
+.welcome--tab .welcome-side {
+  padding: 0 0 0 24px;
+  border-left: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+
+/* 窄口（编辑器被拆成两栏时）：辅栏掉到主栏下面，分隔线改横向 */
+@media (max-width: 860px) {
+  .welcome--tab .welcome-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .welcome--tab .welcome-main {
+    padding: 0;
+  }
+  .welcome--tab .welcome-side {
+    margin-top: var(--space-5);
+    padding: 16px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+}
+
+/* ---- 标签形态的「开始」区：把按钮摊成 VSCode 的快步行 ----
+   形态 1 的实心主 CTA 在独立整页里是对的（那一屏只干一件事），但进了编辑器它就是
+   一块蓝色大补丁。标签形态只留「图标 + 动作名 + 键位」三件，行间 1px 分隔，
+   悬停才给底——与 VSCode Welcome 的 Start 列表同构。 */
+.welcome--tab .welcome-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.welcome--tab .welcome-action {
+  grid-column: auto;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  box-shadow: none;
+  text-align: left;
+}
+
+.welcome--tab .welcome-action:hover:not(:disabled) {
+  background: var(--hover-soft);
+  transform: none;
+  box-shadow: none;
+}
+
+.welcome--tab .welcome-action:active:not(:disabled) {
+  background: var(--hover);
+  transform: none;
+  box-shadow: none;
+}
+
+.welcome--tab .welcome-new-file {
+  min-height: 0;
+  padding: 7px 8px;
+  font-size: var(--fs-1);
+  font-weight: 500;
+  background: none;
+  box-shadow: none;
+  color: var(--fg);
+}
+
+.welcome--tab .welcome-new-file:hover:not(:disabled),
+.welcome--tab .welcome-new-file:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+}
+
+.welcome--tab .welcome-new-file > .icon {
+  opacity: 0.75;
+  color: var(--accent-text);
+}
+
+.welcome--tab .welcome-action > .icon {
+  flex: none;
+  opacity: 0.72;
+}
+
+.welcome--tab .welcome-action-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+/* 说明文字在标签形态里退出（VSCode 也不写副标题，一行一个动词） */
+.welcome--tab .welcome-action-desc {
+  display: none;
+}
+
+.welcome--tab .welcome-action-title,
+.welcome--tab .welcome-new-file .welcome-action-title {
+  font-size: var(--fs-1);
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.welcome--tab .welcome-screen .welcome-action .hint,
+.welcome--tab .welcome-action .hint {
+  margin-left: auto;
+  color: var(--fg-dim);
+  background: none;
+  font-size: var(--fs-0);
+}
+
+/* 品牌头降一档：标签里的标题是「页标题」，不是启动屏的封面字 */
+.welcome--tab .welcome-brand h1 {
+  font-size: var(--fs-5);
+}
+
+.welcome--tab .welcome-tagline {
+  font-size: var(--fs-1);
+}
+
+/* 继续会话行同款摊平 */
+.welcome--tab .welcome-resume {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  padding: 7px 8px;
+}
+
+.welcome--tab .welcome-resume:hover {
+  background: var(--hover-soft);
+}
+
+/* 编辑器里的欢迎页占满正文格（宿主是 flex 行，子项默认只吃内容宽） */
+.editor-welcome-host {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.editor-welcome-host > .welcome {
+  flex: 1 1 auto;
+  width: 100%;
+}

@@ -64,6 +64,7 @@ import type { ActiveFileSymbolSource } from './palette-search';
 import type { BatchCloseMode, OpenFileOptions } from './tabs-ops';
 import { TAB_DRAG_MIME, decodeTabDragPayload, type TabMenuGroupRef } from './tabs-ops';
 import { alignSplitSizes, splitFlexOf, splitSizesFromWidths, type EditorGroupState, type GroupsOrientation } from './editor-groups';
+import { isVirtualTab } from './virtual-tabs';
 import {
   projectWorkflowEnabledFor,
   readProjectWorkflow,
@@ -253,8 +254,14 @@ interface Props {
   onOpenProject?: (dir: string) => void;
   /** 「打开项目文件夹…」入口（系统目录对话框；与欢迎页同一个 chooseAndOpen） */
   onOpenProjectFolder?: () => void;
-  /** 无会话、无标签时在工作台正文区呈现的 Start Page。 */
-  startPage?: ReactElement;
+  /**
+   * 欢迎页正文（AESTHETICS-1 批次 1）：不再整块顶掉编辑器区，而是**组内一枚虚拟标签**
+   * （`kojo://welcome`）的正文——谁激活谁渲染，标签栏照常可见。宿主（App）拥有全部数据
+   * 接线，这里只按路径判性决定"这格渲染欢迎页还是 Monaco"。
+   */
+  welcomePane?: ReactElement;
+  /** 重开欢迎标签（命令面板 / 空态水印共用；VSCode 的 Help › Welcome 同位）。 */
+  onOpenWelcome?: () => void;
   /**
    * 宿主追加的壳层命令（K2-MIGRATE-MOUNT）：命令表在这里合并，**注册源仍在宿主**
    * （`App.tsx` 按开关注入 `kojo2-migrate-entry.ts` 的 `commands()`；开关关 ⇒ 空数组
@@ -399,7 +406,8 @@ export function ProjectView({
   recentProjects,
   onOpenProject,
   onOpenProjectFolder,
-  startPage,
+  welcomePane,
+  onOpenWelcome,
   extraShellCommands,
 }: Props): ReactElement {
   /**
@@ -546,6 +554,13 @@ export function ProjectView({
   /** Ctrl+W 命令读最新活动标签（壳层命令注册一次，闭包外取值） */
   const activeFileRef = useRef(activeFile);
   activeFileRef.current = activeFile;
+  /**
+   * 焦点组的激活**标签**路径（AESTHETICS-1 批次 1）：它可能是虚拟页（`kojo://welcome`），
+   * 而 `activeFile` 对虚拟页是 null。关闭/复制这类命令要的是"当前那枚标签"，
+   * 不是"当前那个文件"——所以另拿一条 ref，别让欢迎页关不掉。
+   */
+  const activePathRef = useRef<string | null>(null);
+  activePathRef.current = groups.find((g) => g.id === activeGroupId)?.active ?? null;
 
   /**
    * 检索范围候选（C3 领域限定检索批）：**判据不在本层**。宿主只做接线——问槽上
@@ -741,11 +756,19 @@ export function ProjectView({
             }]
         : []),
       {
+        id: 'workbench.welcome',
+        title: '打开欢迎页',
+        category: '工作台',
+        run: () => {
+          onOpenWelcome?.();
+        },
+      },
+      {
         id: 'workbench.closeActiveTab',
         title: '关闭当前标签',
         keybinding: effectiveKeybindingOf('workbench.closeActiveTab'),
         run: () => {
-          const p = activeFileRef.current;
+          const p = activePathRef.current;
           if (p) onRequestCloseTab(p);
         },
       },
@@ -1711,6 +1734,14 @@ export function ProjectView({
    */
   const renderGroupBody = useCallback(
     (g: EditorGroupState, focused: boolean): ReactElement => {
+      // 虚拟标签：正文是宿主给的欢迎面（Monaco 永不接触这个路径）
+      if (g.active !== null && isVirtualTab(g.active)) {
+        return (
+          <div className="editor-welcome-host" data-virtual-tab={g.active}>
+            {welcomePane}
+          </div>
+        );
+      }
       if (g.active) {
         const cb = callbacksFor(g.id);
         return (
@@ -1733,38 +1764,79 @@ export function ProjectView({
           />
         );
       }
+      // 空组 = VSCode 那面水印（样式 2）：居中标 + 竖排快捷动作，不摆"整页卡片"。
       return (
-        <div className="empty-state">
-          <p>没有打开的文件</p>
-          <div className="empty-actions">
-            <button className="primary small" onClick={() => workbench?.runCommand(NEW_FILE_COMMAND)}>
-              新建文件 {fileShortcutLabels.newFile ? <span className="hint">{fileShortcutLabels.newFile}</span> : null}
-            </button>
-            {workbench?.hasCommand(OPEN_FILE_COMMAND) ? (
-              <button className="ghost small" onClick={() => workbench.runCommand(OPEN_FILE_COMMAND)}>
-                打开文件… {fileShortcutLabels.openFile ? <span className="hint">{fileShortcutLabels.openFile}</span> : null}
-              </button>
-            ) : null}
-            {kojoWorkflowEnabled && workbench?.hasCommand(WellKnownCommands.NewKojoFile) ? (
-              <button
-                className="ghost small"
-                onClick={() => workbench.runCommand(WellKnownCommands.NewKojoFile)}
-              >
-                新建口上文件
-              </button>
-            ) : null}
-            <button className="ghost small" onClick={() => workbench?.openPalette()}>
-              命令面板 <span className="hint">Ctrl+Shift+P</span>
-            </button>
+        <div className="editor-watermark" role="region" aria-label="没有打开的文件">
+          <div className="editor-watermark-mark" aria-hidden="true">
+            kojo
           </div>
-          <p className="dim">
-            普通 ERB 文件按当前写权限编辑、保存。{index ? ` 已索引 ${fileCount} 个 ERB 文件、${fnCount} 个函数定义。` : ''}
-            {project === null ? ' 如需口上高级工具，可在命令面板搜索“口上工作流”。' : ''}
+          <p className="editor-watermark-sub">
+            {index
+              ? `已索引 ${fileCount} 个 ERB 文件、${fnCount} 个函数定义`
+              : project === null
+                ? '打开一个文件夹开始工作'
+                : '还没有打开文件'}
           </p>
+          <ul className="editor-watermark-list">
+            <li>
+              <button
+                type="button"
+                className="editor-watermark-item"
+                onClick={() => workbench?.runCommand(NEW_FILE_COMMAND)}
+              >
+                <span>新建文件</span>
+                <kbd>{fileShortcutLabels.newFile}</kbd>
+              </button>
+            </li>
+            {workbench?.hasCommand(OPEN_FILE_COMMAND) ? (
+              <li>
+                <button
+                  type="button"
+                  className="editor-watermark-item"
+                  onClick={() => workbench.runCommand(OPEN_FILE_COMMAND)}
+                >
+                  <span>打开文件…</span>
+                  <kbd>{fileShortcutLabels.openFile}</kbd>
+                </button>
+              </li>
+            ) : null}
+            <li>
+              <button
+                type="button"
+                className="editor-watermark-item"
+                onClick={() => workbench?.openPalette()}
+              >
+                <span>显示所有命令</span>
+                <kbd>Ctrl+Shift+P</kbd>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                className="editor-watermark-item"
+                onClick={() => workbench?.runCommand('workbench.welcome')}
+              >
+                <span>打开欢迎页</span>
+                <kbd />
+              </button>
+            </li>
+            {kojoWorkflowEnabled && workbench?.hasCommand(WellKnownCommands.NewKojoFile) ? (
+              <li>
+                <button
+                  type="button"
+                  className="editor-watermark-item"
+                  onClick={() => workbench?.runCommand(WellKnownCommands.NewKojoFile)}
+                >
+                  <span>新建口上文件</span>
+                  <kbd />
+                </button>
+              </li>
+            ) : null}
+          </ul>
         </div>
       );
     },
-    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, onSaveUntitled, callbacksFor, workbench, fileCount, fnCount, project, kojoWorkflowEnabled, fileShortcutLabels],
+    [kernel, reveal, stableDirtyChange, registerActions, stableReauth, onSaveUntitled, callbacksFor, workbench, fileCount, fnCount, project, kojoWorkflowEnabled, fileShortcutLabels, welcomePane, recentFiles, index],
   );
 
   return (
@@ -1816,10 +1888,7 @@ export function ProjectView({
           ) : null}
         </div>
       ) : null}
-      {startPage !== undefined ? (
-        <div className="start-page-host">{startPage}</div>
-      ) : (
-        <div className="editor-groups" data-orientation={orientation}>
+      <div className="editor-groups" data-orientation={orientation}>
         {groups.map((g, i) => {
           const focused = g.id === activeGroupId;
           // PS-16：五条回调走 callbacksFor 恒定身份（TabBar memo 的父侧前提）
@@ -1903,8 +1972,7 @@ export function ProjectView({
             </Fragment>
           );
         })}
-        </div>
-      )}
+      </div>
     </ShellLayout>
   );
 }

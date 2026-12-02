@@ -16,6 +16,7 @@
  */
 import { menuItemFromCommand, type ContextMenuItem } from './context-menu-model';
 import { isUntitledPath, untitledDisplayName } from './untitled-document';
+import { isVirtualTab, virtualTabOf } from './virtual-tabs';
 
 /** 批量关闭模式：关闭其他 / 关闭右侧 / 关闭全部（锚点 = 右键的那个标签） */
 export type BatchCloseMode = 'others' | 'right' | 'all';
@@ -677,6 +678,8 @@ function runnableCommandItem(
 
 /** 标签显示名：路径末段（完整路径留 title 悬浮提示；菜单的标签列表子菜单也用它） */
 export function tabName(path: string): string {
+  // 虚拟标签（AESTHETICS-1 批次 1）：标题由冻结表供给，不走路径末段
+  if (isVirtualTab(path)) return virtualTabOf(path)!.title;
   if (isUntitledPath(path)) return untitledDisplayName(path);
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return i >= 0 ? path.slice(i + 1) : path;

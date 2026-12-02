@@ -2116,3 +2116,93 @@ button.resume-session {
   border-left: 2px solid var(--note-bar, var(--border));
   color: var(--note-fg, var(--fg-dim));
 }
+
+/* ============================================================================
+ * AESTHETICS-1 批次 1 —— 空编辑器水印（对标 VSCode 的无文件态）
+ * ----------------------------------------------------------------------------
+ * 旧形态是「没有打开的文件」一坨左对齐小字 + 三枚按钮，像一个没做完的空态；
+ * 新形态照 VSCode：居中大标记（低对比，不抢焦点）+ 一条副标题 + 竖排快捷动作，
+ * 键位右对齐成第二列——扫一眼就知道"这里能按什么"。
+ * 只消费 tokens，无字面色值；悬停/焦点都有一档可读反馈；`prefers-reduced-motion`
+ * 由全局压平闸接管（本面只有颜色过渡，不引新动画）。
+ * ========================================================================= */
+
+.editor-watermark {
+  /* `.editor-body` 是 flex 行：子项默认只吃内容宽，会被挤到最左（用户实测反馈）。
+     拉满 + 允许伸缩，居中才落在正文格里。 */
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  user-select: none;
+}
+
+.editor-watermark-mark {
+  font-size: clamp(48px, 7vw, 88px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--fg);
+  opacity: 0.055;
+  pointer-events: none;
+}
+
+.editor-watermark-sub {
+  margin: 0;
+  font-size: var(--fs-1);
+  color: var(--fg-dim);
+}
+
+.editor-watermark-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 292px;
+}
+
+.editor-watermark-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: var(--fs-1);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+
+.editor-watermark-item:hover {
+  color: var(--fg);
+  background: var(--hover-soft);
+}
+
+.editor-watermark-item:focus-visible {
+  color: var(--fg);
+  background: var(--hover-soft);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.editor-watermark-item kbd {
+  flex: none;
+  font: inherit;
+  font-size: var(--fs-0);
+  color: var(--fg-dim);
+  opacity: 0.85;
+  letter-spacing: 0.01em;
+}
