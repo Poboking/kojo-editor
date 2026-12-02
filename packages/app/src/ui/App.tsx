@@ -22,7 +22,7 @@ import type {
   WorkspaceProject,
 } from '@kojo/plugin-api';
 import { basename, dirname, errorText, isPathUnder, join, pathKey } from '@kojo/plugin-api';
-import { removeRecentOptimistic } from './WelcomeView';
+import { removeRecentOptimistic } from './welcome-recents';
 // 版本号单一真源 = app 包清单（启动品牌锁与欢迎页同一条路）
 import { version as APP_VERSION } from '../../package.json';
 import { windowTitleForSession } from './window-title';
@@ -88,7 +88,7 @@ import {
   applyEditorWindow,
   closeWindow,
 } from './window-fullscreen';
-import { WelcomeView, type WelcomeTutorialId } from './WelcomeView';
+import type { WelcomeTutorialId } from './WelcomeView';
 import { markDevNoteSeen } from './dev-note-pref';
 import { WelcomeOverlayHost } from './WelcomeOverlayHost';
 import { locationForbidRoots, planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
@@ -286,6 +286,12 @@ const LazyUnsavedFilesConfirmDialog = lazy(() =>
 const LazyLauncherView = lazy(() =>
   import('../launcher/LauncherView').then((m) => ({ default: m.LauncherView })),
 );
+// 欢迎页（L1 批次 0 负增长）：WelcomeView 52KB 视图及其独占依赖改走动态边，
+// 开机静态图不再背它；fallback 用 .boot-skeleton 同族轻骨架（背景 var(--bg) 与
+// .welcome.welcome-screen 同源，见 welcome.css:27 / styles.css:1445），chunk 到位原地替换，不白闪。
+const LazyWelcomeView = lazy(() =>
+  import('./WelcomeView').then((m) => ({ default: m.WelcomeView })),
+);
 
 /**
  * 槽位账本的 adapter 事实（K2-STORAGE-SERVICE · LAU-1a 改按项目取）。
@@ -346,6 +352,23 @@ function ProjectViewSkeleton(): ReactElement {
       <div className="boot-skeleton-card">
         <div className="boot-skeleton-brand">kojo-editor</div>
         <div className="boot-skeleton-tip">正在装载工作区…</div>
+        <div className="boot-bar" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 欢迎页 chunk 装载期轻骨架（L1 批次 0）：复用 .boot-skeleton 居中卡族，
+ * 背景 `var(--bg)` 与 `.welcome.welcome-screen`（welcome.css:27）逐字同源，
+ * 懒加载首帧不白闪；不新增 CSS（PS-10 文件数预算）。
+ */
+function WelcomeViewSkeleton(): ReactElement {
+  return (
+    <div className="boot-skeleton" aria-hidden="true">
+      <div className="boot-skeleton-card">
+        <div className="boot-skeleton-brand">kojo-editor</div>
+        <div className="boot-skeleton-tip">正在装载欢迎页…</div>
         <div className="boot-bar" />
       </div>
     </div>
@@ -3238,38 +3261,42 @@ export function App(): ReactElement {
    * 没有会话根 / 没有标签时，ProjectView 在 ShellLayout 内呈现 Start Page；
    * 有标签则呈现编辑器，关掉最后一枚标签自然回到 Start Page。
    */
+  // 自带 Suspense 边界：同一元素既喂给工作台态 ProjectView 的 startPage（L3359），
+  // 也直接渲染在无内核回落分支（L3365）；两处都在 chunk 装载期显示同底色轻骨架。
   const welcomeView = (
-    <WelcomeView
-      phase={phase}
-      error={errorBar?.message ?? null}
-      recent={recent}
-      tauri={isTauri()}
-      kernelReady={kernel !== null}
-      onOpenDirectory={chooseAndOpen}
-      onNewFile={newUntitledFile}
-      onOpenFile={() => { void openChosenFile(); }}
-      newFileKeybinding={startupShortcutLabels.newFile}
-      openFileKeybinding={startupShortcutLabels.openFile}
-      onOpenRecent={openProject}
-      onRemoveRecent={removeRecentEntry}
-      onClearRecent={clearRecentEntries}
-      recentFiles={recentFiles}
-      onOpenRecentFile={openRecentFile}
-      recentWorkspaces={recentWorkspaces}
-      onOpenWorkspaceProject={(rec) => void openRecentWorkspaceProject(rec)}
-      onRemoveWorkspaceProject={removeRecentWorkspaceEntry}
-      recentFolders={recentFolders}
-      onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir, { trustSource: 'recent' })}
-      onRemoveRecentFolder={removeRecentFolderEntry}
-      onCloneRepository={cloneRepository}
-      statPath={statPath}
-      resumeRoot={resumeRoot}
-      onResumeSession={resumeSession}
-      crashRecovery={crashRecovery}
-      onRecoverCrash={recoverCrash}
-      onDiscardCrash={discardCrash}
-      onOpenTutorial={openWelcomeTutorial}
-    />
+    <Suspense fallback={<WelcomeViewSkeleton />}>
+      <LazyWelcomeView
+        phase={phase}
+        error={errorBar?.message ?? null}
+        recent={recent}
+        tauri={isTauri()}
+        kernelReady={kernel !== null}
+        onOpenDirectory={chooseAndOpen}
+        onNewFile={newUntitledFile}
+        onOpenFile={() => { void openChosenFile(); }}
+        newFileKeybinding={startupShortcutLabels.newFile}
+        openFileKeybinding={startupShortcutLabels.openFile}
+        onOpenRecent={openProject}
+        onRemoveRecent={removeRecentEntry}
+        onClearRecent={clearRecentEntries}
+        recentFiles={recentFiles}
+        onOpenRecentFile={openRecentFile}
+        recentWorkspaces={recentWorkspaces}
+        onOpenWorkspaceProject={(rec) => void openRecentWorkspaceProject(rec)}
+        onRemoveWorkspaceProject={removeRecentWorkspaceEntry}
+        recentFolders={recentFolders}
+        onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir, { trustSource: 'recent' })}
+        onRemoveRecentFolder={removeRecentFolderEntry}
+        onCloneRepository={cloneRepository}
+        statPath={statPath}
+        resumeRoot={resumeRoot}
+        onResumeSession={resumeSession}
+        crashRecovery={crashRecovery}
+        onRecoverCrash={recoverCrash}
+        onDiscardCrash={discardCrash}
+        onOpenTutorial={openWelcomeTutorial}
+      />
+    </Suspense>
   );
   const showStartPage = sessionRoot === null && !hasOpenDocuments;
 

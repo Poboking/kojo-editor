@@ -10,10 +10,10 @@ import type { FileStat, RecentProject } from '@kojo/plugin-api';
 import {
   recentRowState,
   recentStatKey,
-  removeRecentOptimistic,
   recentFileStatKey,
   WelcomeView,
 } from '../src/ui/WelcomeView';
+import { removeRecentOptimistic } from '../src/ui/welcome-recents';
 import type { RecentFileRecord } from '../src/ui/recent-files';
 import type { AppPhase } from '../src/ui/App';
 
