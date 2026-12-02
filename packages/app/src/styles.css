@@ -2194,7 +2194,9 @@ button.resume-session {
 .editor-watermark-item:focus-visible {
   color: var(--fg);
   background: var(--hover-soft);
-  outline: 1px solid var(--accent);
+  /* 与全仓焦点环同源（`--focus-ring`），不自造 accent 环：键盘走到水印快捷行时
+     与标签栏、启动器是同一枚光圈。 */
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 

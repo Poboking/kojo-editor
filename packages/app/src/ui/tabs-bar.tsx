@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type ReactElement } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react';
 import { isTauri } from '../bridge/invoke';
 import { KitIconButton } from '../ui-kit';
 import { openContextMenu } from './context-menu-host';
@@ -9,6 +9,7 @@ import { Icon } from './icons';
 import { useNotify } from './NotificationCenter';
 import { revealFailureText, revealInExplorer } from './reveal-explorer';
 import { TabRow } from './tab-row';
+import { isVirtualTab } from './virtual-tabs';
 // 色轨表的值类型（`import type` ⇒ 运行时零依赖，本组件仍不认得"可写性"这件事怎么算）
 import type { TabRail } from './editor-editability';
 import {
@@ -180,6 +181,7 @@ function tabMenuOf(bridge: TabsMenuBridge, path: string): ContextSurfaceMenu | n
     canSplit: canRunContextMenuCommand('workbench.splitEditor'),
     hasRoot: bridge.rootDir !== null,
     otherGroups: bridge.otherGroups,
+    virtual: isVirtualTab(path),
   });
   if (items.length === 0) return null;
   return {
@@ -679,6 +681,38 @@ export const TabBar = memo(function TabBar({
   Object.assign(bridgeRef.current, bridgeFields);
   useEffect(() => registerTabsMenuBridge(bridgeRef.current), [groupId]);
 
+  /**
+   * 标签栏键盘模型（AESTHETICS-1 批次 2）：roving tabindex + ←/→ 环绕 + Home/End。
+   *
+   * 出处是 VSCode（`editorTabsControl` 的左右键遍历）与 Lumino 的 roving tabindex 实现——
+   * 只让**活动标签**进 Tab 序（`tabIndex=0`），其余 -1；移动即激活（VSCode 的浏览口径），
+   * 焦点在重渲后按 `data-tab-path` 找回那一枚。
+   * `Ctrl+W` 之类是命令，不在这里重造。
+   */
+  const onTabsKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (openTabs.length === 0) return;
+      const i = activeFile === null ? -1 : openTabs.indexOf(activeFile);
+      let next = -1;
+      if (e.key === 'ArrowRight') next = i < 0 ? 0 : (i + 1) % openTabs.length;
+      else if (e.key === 'ArrowLeft') {
+        next = i < 0 ? openTabs.length - 1 : (i - 1 + openTabs.length) % openTabs.length;
+      } else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = openTabs.length - 1;
+      else return;
+      e.preventDefault();
+      const p = openTabs[next]!;
+      onActivateTab(p);
+      requestAnimationFrame(() => {
+        const el = tabsRef.current?.querySelector<HTMLElement>(
+          `[data-tab-path="${p.replace(/"/g, '\\"')}"]`,
+        );
+        el?.focus();
+      });
+    },
+    [openTabs, activeFile, onActivateTab],
+  );
+
   return (
     <div className="editor-tabs-bar">
       <div
@@ -690,6 +724,7 @@ export const TabBar = memo(function TabBar({
         onDragOver={onBarDragOver}
         onDragLeave={onBarDragLeave}
         onDrop={onBarDrop}
+        onKeyDown={onTabsKeyDown}
         onWheel={(e) => {
           // 垂直滚轮转横向滚动（现代编辑器的无感横滚；滚动条隐藏后这是主要滚动途径）
           if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -707,6 +742,7 @@ export const TabBar = memo(function TabBar({
             dirty={dirtyPaths.has(p)}
             rail={rails?.get(p) ?? null}
             hint={tabDropAt?.path === p ? (tabDropAt.before ? 'before' : 'after') : null}
+            tabIndex={p === activeFile ? 0 : -1}
             onActivateTab={onActivateTab}
             onRequestCloseTab={onRequestCloseTab}
             onDragStartBase={onTabDragStart}

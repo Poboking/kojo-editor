@@ -1,0 +1,13 @@
+
+/* AESTHETICS-1 批次 2：标签键盘焦点环（roving tabindex 的可见面）。
+   与鼠标态分开：`:focus-visible` 才画，点鼠标不出现光圈。 */
+.editor-tab:focus-visible {
+  /* 焦点环统一吃 `--focus-ring`（`aesthetic-tokens.test.ts` ⑤ 的判据：新规则不许自造颜色）；
+     标签是矩形，环画在内侧 1px，不挤动标签几何。
+     文字提亮直接落在 tab 上、由 label 继承——不再单开一条 `.tab-label` 子规则，
+     免得同一件"焦点态"被拆成两处真源。 */
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+}

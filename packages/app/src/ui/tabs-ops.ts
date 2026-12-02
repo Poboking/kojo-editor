@@ -433,6 +433,11 @@ export interface TabMenuFacts {
    * 空数组 = 只有一个组 ⇒ 该项灰着并说明原因（铁律 4：不可用必须让人看见为什么）。
    */
   readonly otherGroups: readonly TabMenuGroupRef[];
+  /**
+   * 这一枚是虚拟页（`kojo://welcome` 一类，AESTHETICS-1 批次 2）：固定 / 复制路径 /
+   * 资源管理器 / 拆分都没有盘上身份可依，菜单只留关闭族与恢复。
+   */
+  readonly virtual?: boolean;
 }
 
 /** 菜单里显示的另一组：id 给动作，label 由调用方给（如「第 2 组」），本模块不编号 */
@@ -479,6 +484,10 @@ export function tabMenuItemsFor(facts: TabMenuFacts): ContextMenuItem[] {
     const reopen = menuItemFromCommand('workbench.reopenClosedTab', { id: 'reopen' });
     if (reopen !== null) items.push(reopen);
   }
+
+  // 虚拟页到此为止：它没有盘上路径，也没有"被固定 / 被拖去别的组"的意义。
+  // （VSCode 的 Welcome 标签同样只给关闭族——不让一个欢迎页冒充文件。）
+  if (facts.virtual) return items;
 
   // ---- 固定 ----
   items.push({ id: 'toggle-pin', label: facts.pinned ? '取消固定' : '固定标签', dividerBefore: true });

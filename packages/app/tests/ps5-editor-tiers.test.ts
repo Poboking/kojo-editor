@@ -286,7 +286,9 @@ describe('P2-16 排版偏好：create 路径与三个写入点同源', () => {
 
   it('偏好订阅接在创建 effect 上：设置页一翻，编辑器即时重发这三个键', () => {
     const src = prefsSource();
-    expect(src).toContain('subscribeLayoutPref(');
+    // EDW-P7 把订阅器改名为 subscribeEffectiveLayoutPref（跟随体量档要在回调里按
+    // 屏上文档行数取档）；判据的意图不变，只指向新名字。
+    expect(src).toContain('subscribeEffectiveLayoutPref(');
     expect(src).toContain('ed.updateOptions(layoutPrefPatch(model ? model.getLineCount() : 0));');
     // 安装器仍在实例创建 effect 的原来那一行被调用（REF-FRONT-PERF：只搬家，不挪时序）
     expect(instanceSource()).toContain('const disposePreferences = installPreferences(ed);');
