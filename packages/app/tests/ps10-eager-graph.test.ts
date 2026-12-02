@@ -1990,11 +1990,18 @@ describe('PS-10 开机静态依赖图（教程与项目级插件都不许在欢�
     //     在五条打开入口的接线 + 横幅两枚 prop + 多文件拖入）。
     //     不进图：`drag-drop.ts` +209 B、`ProjectView.tsx` +1,313 B、`EditorPane.tsx` +383 B
     //     （三者都是懒 chunk；差值与总增量恰等于上式三项之和 ⇒ 判据自洽）。
+    //   - **AESTHETICS-1 批次 1（2026-12-02，欢迎页进标签栏）**：
+    //     现读数 **205 文件 / ≈3,589 KB**（闸 **≤205** / **≤3,640 KB**；KB 不抬，吃的正是
+    //     批次 0 负增长还出来的那 48,260 B）。归因：新增**两枚**静态入图模块——
+    //     `app/ui/virtual-tabs.ts`（虚拟标签冻结表，`tabName` 按路径判性要先问它）与
+    //     `app/ui/welcome-tab.ts`（`ensureWelcomeTab` 是启动播种/命令重开的唯一入口），
+    //     两枚都是纯数据 + 纯函数，合计 < 4 KB。文件数 203 → 205 是这次唯一一次抬闸，
+    //     理由是「标签身份」属于开机路径本身（不是可懒加载的界面）；此后不许再有第三枚。
     console.log(
-      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤203 文件 / ≤3,640 KB）`,
+      `[ps10-eager-graph] 开机图现读数：${files.length} 文件 / ${totalKb} KB · ${totalBytes} B（闸：≤205 文件 / ≤3,640 KB）`,
     );
     expect(totalKb).toBeLessThanOrEqual(3_640);
-    expect(files.length).toBeLessThanOrEqual(203);
+    expect(files.length).toBeLessThanOrEqual(205);
   });
 
   /**

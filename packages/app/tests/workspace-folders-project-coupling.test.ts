@@ -308,8 +308,10 @@ describe('④ 面板归属与欢迎页回路（同一道闸的屏上形态）', 
     const app = read('ui/App.tsx');
     expect(app).toContain("const workbenchMode = phase !== 'boot';");
     expect(app).toContain('kernel && workbenchMode ? (');
-    expect(app).toContain('const showStartPage = sessionRoot === null && !hasOpenDocuments;');
-    expect(app).toContain('startPage={showStartPage ? welcomeView : undefined}');
+    // AESTHETICS-1 批次 1（接线改名）：欢迎页改由组内虚拟标签渲染，`showStartPage`
+    // 与 `startPage=` 随旧形态一起退役——判据改钉新接线的入口仍在工作台态内。
+    expect(app).toContain('welcomePane={welcomeView}');
+    expect(app).not.toContain('startPage={showStartPage ? welcomeView : undefined}');
     expect(app).not.toContain("phase === 'project' && kernel && project");
   });
 

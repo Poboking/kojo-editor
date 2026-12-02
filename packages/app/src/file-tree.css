@@ -136,7 +136,9 @@ li > .tree-files.nested:has(.tree-file.active)::before {
   white-space: nowrap;
 }
 .tree-root-tag.is-writable {
-  color: var(--green, #7ec699);
+  /* 只吃 token（`--green` 在 tokens.css 单源定义）；这里的 `#7ec699` 死回退已删，
+     否则主题翻档时它会变成第二份真源。 */
+  color: var(--green);
   border-color: currentColor;
 }
 /* 行尾「移除」：静息半透明、悬停提亮（与 `.editor-group-close` 同款克制度） */

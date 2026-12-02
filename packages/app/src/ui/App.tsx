@@ -89,6 +89,8 @@ import {
   closeWindow,
 } from './window-fullscreen';
 import type { WelcomeTutorialId } from './WelcomeView';
+import { ensureWelcomeTab } from './welcome-tab';
+import { isVirtualTab } from './virtual-tabs';
 import { markDevNoteSeen } from './dev-note-pref';
 import { WelcomeOverlayHost } from './WelcomeOverlayHost';
 import { locationForbidRoots, planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
@@ -614,12 +616,41 @@ export function App(): ReactElement {
    */
   const [editorGroups, setEditorGroups] = useState<EditorGroupsState>(initialEditorGroups);
   const activeGroup = activeGroupOf(editorGroups);
-  const activeFile = activeGroup.active;
+  /**
+   * 焦点组的激活标签（AESTHETICS-1 批次 1）：虚拟页（`kojo://welcome`）不是文件——
+   * 投影给 `activeFile` 时**必须折成 null**，否则状态栏 / Monaco / 保存链会拿它当盘上路径。
+   */
+  const activePath = activeGroup.active;
+  const activeFile = activePath !== null && isVirtualTab(activePath) ? null : activePath;
   const openTabs = activeGroup.tabs;
   /** 组态快照（回调经 ref 读最新值，不吃陈旧闭包——同 openTabsRef 纪律） */
   const editorGroupsRef = useRef(editorGroups);
   editorGroupsRef.current = editorGroups;
-  const hasOpenDocuments = editorGroups.groups.some((group) => group.tabs.length > 0);
+  /** 「打开着的文档」只数真文件：虚拟页不参与（旧语义里没有它，不能让它改变门控）。 */
+  const hasOpenDocuments = editorGroups.groups.some((group) =>
+    group.tabs.some((path) => !isVirtualTab(path)),
+  );
+  /**
+   * 欢迎页标签的**播种**（AESTHETICS-1 批次 1；对标 VSCode 的 Welcome 编辑器标签）。
+   *
+   * 工作台真空（无会话根、也无真文件）时才补一枚 `kojo://welcome` 并激活它；有文件就先让
+   * 文件说话（上次开了什么就开什么，欢迎页不抢焦点）。**只补一次**：用户关掉欢迎标签后
+   * 它不再自动回来（VSCode 同样如此）——重开走空态水印里的入口。
+   * 会话根一变（开项目 / 关项目）重新计一次账，于是"关项目回欢迎页"这条旧心智保留。
+   */
+  const welcomeSeededFor = useRef<string | null>(null);
+  /** 重开欢迎标签（命令面板 `workbench.welcome` / 空态水印共用；幂等） */
+  const openWelcome = useCallback(() => {
+    setEditorGroups((prev) => ensureWelcomeTab(prev));
+  }, []);
+  useEffect(() => {
+    if (kernel === null) return;
+    if (hasOpenDocuments) return;
+    const key = sessionRoot ?? '';
+    if (welcomeSeededFor.current === key) return;
+    welcomeSeededFor.current = key;
+    setEditorGroups((prev) => ensureWelcomeTab(prev));
+  }, [kernel, hasOpenDocuments, sessionRoot]);
   /**
    * 分屏比例的长度对齐（WS-06）：**只认组数**——组数没变就一个字不动（拖过的比例保住），
    * 组数一变（拆分 / 关组 / 会话恢复成别的组数）交给 `alignSplitSizes`：长度对得上沿用，
@@ -3266,6 +3297,7 @@ export function App(): ReactElement {
   const welcomeView = (
     <Suspense fallback={<WelcomeViewSkeleton />}>
       <LazyWelcomeView
+        variant="tab"
         phase={phase}
         error={errorBar?.message ?? null}
         recent={recent}
@@ -3298,8 +3330,6 @@ export function App(): ReactElement {
       />
     </Suspense>
   );
-  const showStartPage = sessionRoot === null && !hasOpenDocuments;
-
   const body =
     kernel && workbenchMode ? (
       <ProjectErrorBoundary
@@ -3383,7 +3413,8 @@ export function App(): ReactElement {
             recentProjects={recent}
             onOpenProject={openProject}
             onOpenProjectFolder={chooseAndOpen}
-            startPage={showStartPage ? welcomeView : undefined}
+            welcomePane={welcomeView}
+            onOpenWelcome={openWelcome}
           />
         </Suspense>
       </ProjectErrorBoundary>

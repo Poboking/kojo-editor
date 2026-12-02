@@ -39,6 +39,11 @@ export interface TabRowProps {
   readonly rail?: TabRail | null;
   /** 拖拽落点指示（只在命中标签上非空；PS-6 第 7 项的进一步根治——跨行移动时只换两行） */
   readonly hint: 'before' | 'after' | null;
+  /**
+   * 键盘焦点序（AESTHETICS-1 批次 2 · roving tabindex）：活动标签 0，其余 -1。
+   * 缺省 undefined ⇒ 不写 tabIndex（旧 SSR 形状逐字不变）。
+   */
+  readonly tabIndex?: number;
   /** 以下全部恒定身份（宿主 useCallback 产物）：行级 memo 的生效前提 */
   readonly onActivateTab: (p: string) => void;
   readonly onRequestCloseTab: (p: string) => void;
@@ -67,6 +72,7 @@ export const TabRow = memo(function TabRow({
   isPreview = false,
   rail = null,
   hint,
+  tabIndex,
   onActivateTab,
   onRequestCloseTab,
   onDragStartBase,
@@ -78,6 +84,7 @@ export const TabRow = memo(function TabRow({
     <div
       role="tab"
       aria-selected={isActive}
+      tabIndex={tabIndex}
       className={tabClassName(
         p,
         isActive,
