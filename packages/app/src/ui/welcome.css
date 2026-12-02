@@ -1636,7 +1636,7 @@
 
 /* 侧栏的底：原本是 `linear-gradient(180deg, var(--hover-soft), transparent 42%)`，
    本档把下缘补成一道向下的暗角（理由见 `--neon-side-veil` 的注记）。 */
-:root[data-theme='synthwave84'] .welcome-screen .welcome-side {
+:root[data-theme='synthwave84'] .welcome-screen:not(.welcome--tab) .welcome-side {
   background-image: linear-gradient(180deg, transparent 38%, var(--neon-side-veil) 62%);
 }
 
@@ -1716,8 +1716,10 @@
    从 0.413 压到 0.268），再补一枚内描边当灯管边。
    三态都显式写：`button.primary:hover` 那类规则带元素权重 (0,2,1)，只覆盖基态会在 hover
    时输回去。`background-color` 单列一条是有意的——`.u-ripple` 在减弱动效下的按压回落会
-   用 `background-image` 换掉渐变，有底色兜着才不至于按下去变成一块透明。 */
-:root[data-theme='synthwave84'] .welcome-screen .welcome-new-file {
+   用 `background-image` 换掉渐变，有底色兜着才不至于按下去变成一块透明。
+   批次 3：三条都加了 `:not(.welcome--tab)` —— 主题档选择器 (0,4,0) 稳压标签态那两条
+   (0,2,0)，不排除的话标签里的「新建文件」会重新变成一条满彩粉灯管（实机截图取证）。 */
+:root[data-theme='synthwave84'] .welcome-screen:not(.welcome--tab) .welcome-new-file {
   background-color: var(--neon-cta-from);
   background-image: linear-gradient(96deg, var(--neon-cta-from), var(--neon-cta-to));
   box-shadow:
@@ -1725,7 +1727,7 @@
     0 8px 24px var(--neon-cta-glow);
 }
 
-:root[data-theme='synthwave84'] .welcome-screen .welcome-new-file:hover:not(:disabled) {
+:root[data-theme='synthwave84'] .welcome-screen:not(.welcome--tab) .welcome-new-file:hover:not(:disabled) {
   background-color: var(--neon-cta-from-hover);
   background-image: linear-gradient(96deg, var(--neon-cta-from-hover), var(--neon-cta-to-hover));
   box-shadow:
@@ -1733,7 +1735,7 @@
     0 10px 28px var(--neon-cta-glow);
 }
 
-:root[data-theme='synthwave84'] .welcome-screen .welcome-new-file:active:not(:disabled) {
+:root[data-theme='synthwave84'] .welcome-screen:not(.welcome--tab) .welcome-new-file:active:not(:disabled) {
   background-color: var(--neon-cta-from);
   background-image: linear-gradient(96deg, var(--neon-cta-from), var(--neon-cta-to));
 }
@@ -1786,37 +1788,26 @@
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  /* 单列：标签形态里没有"侧栏"这回事（VSCode 的 Welcome 也是一条竖排文档流）。
+     批次 2 留的 240–300px 辅栏只装得下一条「教程」折行，右侧一大片空白反而把
+      首屏读序拉断——辅栏整块沉到主栏下面，用一条分隔线收口。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
 
 .welcome--tab .welcome-main {
-  padding: 0 24px 0 0;
+  padding: 0;
   overflow: visible;
 }
 
 .welcome--tab .welcome-side {
-  padding: 0 0 0 24px;
-  border-left: 1px solid var(--border-subtle);
+  margin-top: var(--space-6);
+  padding: 12px 0 0;
+  border-left: 0;
+  border-top: 1px solid var(--border-subtle);
   border-radius: 0;
   background: none;
   overflow: visible;
-}
-
-/* 窄口（编辑器被拆成两栏时）：辅栏掉到主栏下面，分隔线改横向 */
-@media (max-width: 860px) {
-  .welcome--tab .welcome-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .welcome--tab .welcome-main {
-    padding: 0;
-  }
-  .welcome--tab .welcome-side {
-    margin-top: var(--space-5);
-    padding: 16px 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--border-subtle);
-  }
 }
 
 /* ---- 标签形态的「开始」区：把按钮摊成 VSCode 的快步行 ----
@@ -1915,6 +1906,44 @@
 /* 品牌头降一档：标签里的标题是「页标题」，不是启动屏的封面字 */
 .welcome--tab .welcome-brand h1 {
   font-size: var(--fs-5);
+}
+
+/* 章节标题：启动屏那枚竖直色条是"盘面"语言，进文档流会读成一个孤零零的 `|`。
+   标签态改纯字重分层（VSCode 的 Start / Recent 同款），分组靠留白与细线。 */
+.welcome--tab .welcome-section-title::before {
+  content: none;
+}
+
+.welcome--tab .welcome-section {
+  margin-top: var(--space-5);
+}
+
+.welcome--tab .welcome-section:first-of-type {
+  margin-top: var(--space-4);
+}
+
+/* 折叠条（最近文件 / 教程）：启动屏里它是一枚圆角卡，进文档流后同样要摊成一行字。
+   只留字号与 caret，悬停走文字提亮而不是整块换底。 */
+.welcome--tab .welcome-fold-summary {
+  min-height: 30px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.welcome--tab .welcome-fold-summary:hover {
+  background: none;
+  color: var(--fg);
+}
+
+.welcome--tab .welcome-fold-box {
+  gap: var(--space-2);
+}
+
+/* 折叠体（最近文件列表）同步让出边距：列表行自己已经有内距 */
+.welcome--tab .welcome-fold-box > .welcome-recent-list {
+  padding: 0;
 }
 
 .welcome--tab .welcome-tagline {
