@@ -74,6 +74,12 @@ const MIRROR_GAPS: Record<string, string> = {
     '接入台账（接入可见性批）是端点运行时内的有界内存表：首条已鉴权请求（含本地作答的 initialize）' +
     '按 clientId 去重记一笔，服务 stop / 轮换即清空。web 模式既没有 listener 也没有授权闸，' +
     '造一份空表会冒充「零接入」、造一份假表会冒充「已连上」，两种都不能要。参数：{ }。',
+  mcp_harness_query:
+    '检测本机 Agent 客户端要定位仓库 tools 目录并 spawn Node CLI（tools/mcp-harness.mjs detect）读真实用户级配置；' +
+    'web 调试宿不读用户磁盘配置，也不该代答「本机装了哪些客户端」。参数：{ }。',
+  mcp_harness_configure:
+    '一键接入会按 adapter 逐个写客户端用户级配置（写前备份 + 原子替换），并把结果原样回传；' +
+    'web 调试宿不写用户磁盘配置，避免浏览器模式改动真实客户端设置。参数：{ ids? }。',
 
   // ---- 更新器（UPD 批）：重启壳进程是桌面壳能力 ----
   updater_relaunch:
