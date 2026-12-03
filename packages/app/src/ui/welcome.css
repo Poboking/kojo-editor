@@ -1754,8 +1754,9 @@
   height: 100%;
   overflow: auto;
   background: var(--bg);
-  /* 文档流的呼吸：上 40 / 下 64，横向 40；窄屏由容器查询式的 100% 上限兜住 */
-  padding: 32px 40px 64px;
+  /* 文档流的呼吸：横沟槽与 VSCode `gettingStarted.css` 同档（`padding: 12px 24px` 的 24），
+     上下留 24 / 56 给品牌头与尾部折叠留余量 */
+  padding: 24px 24px 56px;
 }
 
 /* 底纹与装饰层：编辑器里的欢迎页是"文档"，不铺纸 */
@@ -1813,7 +1814,10 @@
 /* ---- 标签形态的「开始」区：把按钮摊成 VSCode 的快步行 ----
    形态 1 的实心主 CTA 在独立整页里是对的（那一屏只干一件事），但进了编辑器它就是
    一块蓝色大补丁。标签形态只留「图标 + 动作名 + 键位」三件，行间 1px 分隔，
-   悬停才给底——与 VSCode Welcome 的 Start 列表同构。 */
+   悬停才给底——与 VSCode Welcome 的 Start 列表同构。
+   行度量照 `gettingStarted.css` 的 `.getting-started-category`：
+   `padding: 4px 6px`、`margin: 8px 8px 8px 0`、`border-radius: 6px`、字号 `bodyFontSize`(13)。
+   我们的行是整宽列表（没有左侧说明块），所以纵向取 4、横向取 8（给图标与文字留一口气）。 */
 .welcome--tab .welcome-actions {
   display: flex;
   flex-direction: column;
@@ -1828,13 +1832,13 @@
   align-items: center;
   justify-content: flex-start;
   gap: var(--space-2);
-  padding: 7px 8px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: none;
   color: var(--fg);
-  font-size: var(--fs-1);
-  font-weight: 500;
+  font-size: var(--fs-2);
+  font-weight: 400;
   box-shadow: none;
   text-align: left;
 }
@@ -1853,9 +1857,9 @@
 
 .welcome--tab .welcome-new-file {
   min-height: 0;
-  padding: 7px 8px;
-  font-size: var(--fs-1);
-  font-weight: 500;
+  padding: 4px 8px;
+  font-size: var(--fs-2);
+  font-weight: 400;
   background: none;
   box-shadow: none;
   color: var(--fg);
@@ -1890,8 +1894,8 @@
 
 .welcome--tab .welcome-action-title,
 .welcome--tab .welcome-new-file .welcome-action-title {
-  font-size: var(--fs-1);
-  font-weight: 500;
+  font-size: var(--fs-2);
+  font-weight: 400;
   line-height: 1.6;
 }
 
@@ -1909,7 +1913,13 @@
 }
 
 /* 章节标题：启动屏那枚竖直色条是"盘面"语言，进文档流会读成一个孤零零的 `|`。
-   标签态改纯字重分层（VSCode 的 Start / Recent 同款），分组靠留白与细线。 */
+   标签态改纯字重分层（VSCode 的 Start / Recent 同款），分组靠留白与细线。
+   字号取 13（`--fs-2`）：VSCode `gettingStarted.css` 的 `.category-title` 就是
+   `--vscode-bodyFontSize`（13px）+ semibold，我们的启动屏用 14 是盘面语境。 */
+.welcome--tab .welcome-section-title {
+  font-size: var(--fs-2);
+}
+
 .welcome--tab .welcome-section-title::before {
   content: none;
 }
@@ -1950,13 +1960,13 @@
   font-size: var(--fs-1);
 }
 
-/* 继续会话行同款摊平 */
+/* 继续会话行同款摊平（纵向 4px 与上面几条快步行同一节拍） */
 .welcome--tab .welcome-resume {
   background: none;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   box-shadow: none;
-  padding: 7px 8px;
+  padding: 4px 8px;
 }
 
 .welcome--tab .welcome-resume:hover {
