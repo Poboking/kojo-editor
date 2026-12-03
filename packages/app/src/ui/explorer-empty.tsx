@@ -12,7 +12,16 @@
  *  - 「还有 N 个」只是读数，不冒充展开按钮——展开动作这一批没有实现。
  *  - 克隆失败把宿主给的原文上屏（role=alert），不吞错。
  */
-import { createContext, useContext, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { Icon } from './icons';
 import '../explorer-empty.css';
 
@@ -57,6 +66,37 @@ const RECENT_LIMIT = 6;
 const DAY_MS = 86_400_000;
 
 /**
+ * 同组行间移动焦点：不做 roving tabindex（那会打乱屏幕阅读器顺序），
+ * 行本身就是原生按钮，Tab 仍按 DOM 顺序正常离开；这里只接管方向键。
+ * Enter 由按钮原生语义完成（keydown 里拦截一次以防宿主重复触发）。
+ */
+function handleRowNavigation(
+  event: ReactKeyboardEvent<HTMLElement>,
+  rowSelector: string,
+): void {
+  const { key } = event;
+  if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End' && key !== 'Enter') {
+    return;
+  }
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(rowSelector));
+  if (rows.length === 0) return;
+  const current = rows.indexOf(document.activeElement as HTMLElement);
+  if (key === 'Enter') {
+    if (current < 0) return;
+    event.preventDefault();
+    rows[current]?.click();
+    return;
+  }
+  let next = current;
+  if (key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % rows.length;
+  else if (key === 'ArrowUp') next = current <= 0 ? rows.length - 1 : current - 1;
+  else if (key === 'Home') next = 0;
+  else next = rows.length - 1;
+  event.preventDefault();
+  rows[next]?.focus();
+}
+
+/**
  * 「上次打开」口语档（与欢迎页同一口径，但刻意不 import WelcomeView——
  * 那个模块是懒加载大块，不能因为一句话把它拖进项目视图的静态链）。
  */
@@ -95,11 +135,30 @@ export function ExplorerEmpty({
   const [cloneUrl, setCloneUrl] = useState('');
   const [cloning, setCloning] = useState(false);
   const [cloneError, setCloneError] = useState<string | null>(null);
+  // 两个分区都可折叠；折叠态只活在本组件里，不落存储、不跨挂载记忆。
+  const [tabsOpen, setTabsOpen] = useState(true);
+  const [recentOpen, setRecentOpen] = useState(true);
+  // 「显示全部 / 收起」同样只是本地视图开关，不改注入的数据。
+  const [showAllTabs, setShowAllTabs] = useState(false);
+  const [showAllRecent, setShowAllRecent] = useState(false);
+  const cloneInputRef = useRef<HTMLInputElement>(null);
+  const cloneButtonRef = useRef<HTMLButtonElement>(null);
 
-  const visibleTabs = openTabs.slice(0, OPEN_TABS_LIMIT);
-  const hiddenTabs = openTabs.length - visibleTabs.length;
-  const visibleRecent = recent.slice(0, RECENT_LIMIT);
+  const visibleTabs = showAllTabs ? openTabs : openTabs.slice(0, OPEN_TABS_LIMIT);
+  const visibleRecent = showAllRecent ? recent : recent.slice(0, RECENT_LIMIT);
   const clock = now ?? Date.now();
+
+  // 展开克隆行时把焦点交给地址框；Esc / 成功收起后回焦入口按钮。
+  useEffect(() => {
+    if (cloneOpen) cloneInputRef.current?.focus();
+  }, [cloneOpen]);
+
+  const closeClone = (): void => {
+    setCloneOpen(false);
+    setCloneUrl('');
+    setCloneError(null);
+    cloneButtonRef.current?.focus();
+  };
 
   const submitClone = async (): Promise<void> => {
     const url = cloneUrl.trim();
@@ -108,8 +167,7 @@ export function ExplorerEmpty({
     setCloneError(null);
     try {
       await onCloneRepository(url);
-      setCloneOpen(false);
-      setCloneUrl('');
+      closeClone();
     } catch (e: unknown) {
       setCloneError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -120,52 +178,79 @@ export function ExplorerEmpty({
   return (
     <div className="explorer-empty">
       <section className="ex-section" aria-label="打开的编辑器">
-        <h3 className="ex-title">打开的编辑器</h3>
-        {openTabs.length === 0 ? (
-          <div className="ex-quiet">
-            <p className="ex-quiet-text">还没有打开的文件。</p>
-            {onOpenFile !== undefined ? (
-              <button type="button" className="ex-btn" onClick={onOpenFile}>
-                打开文件…
-                {openFileShortcut ? <kbd className="ex-kbd">{openFileShortcut}</kbd> : null}
-              </button>
-            ) : null}
-          </div>
-        ) : (
-          <>
-            <ul className="ex-list">
-              {visibleTabs.map((tab) => (
-                <li key={tab.path}>
-                  <div className={tab.active ? 'ex-row active' : 'ex-row'}>
-                    <button
-                      type="button"
-                      className="ex-row-main"
-                      title={tab.path}
-                      onClick={() => onActivateTab(tab.path)}
-                    >
-                      <Icon name="files" size="md" className="ex-icon" />
-                      <span className="ex-name">{tab.name}</span>
-                      {tab.dir !== '' ? <span className="ex-dir">{tab.dir}</span> : null}
-                      {tab.dirty ? (
-                        <span className="ex-dirty" role="img" aria-label="未保存" title="未保存" />
-                      ) : null}
-                    </button>
-                    <button
-                      type="button"
-                      className="ex-row-close"
-                      title={`关闭 ${tab.name}`}
-                      aria-label={`关闭 ${tab.name}`}
-                      onClick={() => onCloseTab(tab.path)}
-                    >
-                      <Icon name="close" size="sm" />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {hiddenTabs > 0 ? <p className="ex-more">还有 {hiddenTabs} 个</p> : null}
-          </>
-        )}
+        <h3 className="ex-title">
+          <button
+            type="button"
+            className="ex-section-title"
+            aria-expanded={tabsOpen}
+            aria-controls="ex-open-tabs"
+            onClick={() => setTabsOpen((v) => !v)}
+          >
+            <Icon name="chevron-right" size="sm" className="ex-chevron" />
+            <span>打开的编辑器</span>
+          </button>
+        </h3>
+        <div id="ex-open-tabs" hidden={!tabsOpen}>
+          {openTabs.length === 0 ? (
+            <div className="ex-quiet">
+              <p className="ex-quiet-text">还没有打开的文件。</p>
+              {onOpenFile !== undefined ? (
+                <button type="button" className="ex-btn" onClick={onOpenFile}>
+                  打开文件…
+                  {openFileShortcut ? <kbd className="ex-kbd">{openFileShortcut}</kbd> : null}
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <ul
+                id="ex-open-tabs-list"
+                className="ex-list"
+                onKeyDown={(e) => handleRowNavigation(e, '.ex-row-main')}
+              >
+                {visibleTabs.map((tab) => (
+                  <li key={tab.path}>
+                    <div className={tab.active ? 'ex-row active' : 'ex-row'}>
+                      <button
+                        type="button"
+                        className="ex-row-main"
+                        title={tab.path}
+                        onClick={() => onActivateTab(tab.path)}
+                      >
+                        <Icon name="files" size="md" className="ex-icon" />
+                        <span className="ex-name">{tab.name}</span>
+                        {tab.dir !== '' ? <span className="ex-dir">{tab.dir}</span> : null}
+                        {tab.dirty ? (
+                          <span className="ex-dirty" role="img" aria-label="未保存" title="未保存" />
+                        ) : null}
+                      </button>
+                      <button
+                        type="button"
+                        className="ex-row-close"
+                        title={`关闭 ${tab.name}`}
+                        aria-label={`关闭 ${tab.name}`}
+                        onClick={() => onCloseTab(tab.path)}
+                      >
+                        <Icon name="close" size="sm" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {openTabs.length > OPEN_TABS_LIMIT ? (
+                <button
+                  type="button"
+                  className="ex-more-toggle"
+                  aria-expanded={showAllTabs}
+                  aria-controls="ex-open-tabs-list"
+                  onClick={() => setShowAllTabs((v) => !v)}
+                >
+                  {showAllTabs ? '收起' : `显示全部 ${openTabs.length} 个`}
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
       </section>
 
       <section className="ex-section" aria-label="未打开文件夹">
@@ -187,8 +272,11 @@ export function ExplorerEmpty({
               ) : null}
               {onCloneRepository !== undefined ? (
                 <button
+                  ref={cloneButtonRef}
                   type="button"
                   className="ex-btn"
+                  aria-expanded={cloneOpen}
+                  aria-controls="ex-clone-form"
                   onClick={() => {
                     setCloneOpen((v) => !v);
                     setCloneError(null);
@@ -202,13 +290,22 @@ export function ExplorerEmpty({
         </div>
         {cloneOpen && onCloneRepository !== undefined ? (
           <form
+            id="ex-clone-form"
             className="ex-clone"
+            aria-label="克隆仓库"
             onSubmit={(e) => {
               e.preventDefault();
               void submitClone();
             }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                closeClone();
+              }
+            }}
           >
             <input
+              ref={cloneInputRef}
               type="text"
               value={cloneUrl}
               onChange={(e) => setCloneUrl(e.target.value)}
@@ -222,7 +319,7 @@ export function ExplorerEmpty({
           </form>
         ) : null}
         {cloneError !== null ? (
-          <p className="ex-error" role="alert">
+          <p className="ex-error" role="alert" aria-live="polite">
             {cloneError}
           </p>
         ) : null}
@@ -230,18 +327,51 @@ export function ExplorerEmpty({
 
       {visibleRecent.length > 0 ? (
         <section className="ex-section" aria-label="最近项目">
-          <h3 className="ex-title">最近项目</h3>
-          <ul className="ex-list">
-            {visibleRecent.map((item) => (
-              <li key={item.key}>
-                <button type="button" className="ex-recent" title={item.path} onClick={item.onOpen}>
-                  <span className="ex-name">{item.name}</span>
-                  <span className="ex-path">{item.path}</span>
-                  <span className="ex-time">{formatRecentTime(item.openedAt, clock)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <h3 className="ex-title">
+            <button
+              type="button"
+              className="ex-section-title"
+              aria-expanded={recentOpen}
+              aria-controls="ex-recent"
+              onClick={() => setRecentOpen((v) => !v)}
+            >
+              <Icon name="chevron-right" size="sm" className="ex-chevron" />
+              <span>最近项目</span>
+            </button>
+          </h3>
+          <div id="ex-recent" hidden={!recentOpen}>
+            <ul
+              id="ex-recent-list"
+              className="ex-list"
+              onKeyDown={(e) => handleRowNavigation(e, '.ex-recent')}
+            >
+              {visibleRecent.map((item) => (
+                <li key={item.key}>
+                  <button
+                    type="button"
+                    className="ex-recent"
+                    title={item.path}
+                    onClick={item.onOpen}
+                  >
+                    <span className="ex-name">{item.name}</span>
+                    <span className="ex-path">{item.path}</span>
+                    <span className="ex-time">{formatRecentTime(item.openedAt, clock)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {recent.length > RECENT_LIMIT ? (
+              <button
+                type="button"
+                className="ex-more-toggle"
+                aria-expanded={showAllRecent}
+                aria-controls="ex-recent-list"
+                onClick={() => setShowAllRecent((v) => !v)}
+              >
+                {showAllRecent ? '收起' : `显示全部 ${recent.length} 个`}
+              </button>
+            ) : null}
+          </div>
         </section>
       ) : null}
 

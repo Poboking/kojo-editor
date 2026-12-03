@@ -25,11 +25,39 @@
 
 .ex-title {
   margin: 0;
+}
+
+/* 标题即折叠开关：整行可点，chevron 用 transform 表示开合（reduced-motion 下关掉过渡） */
+.ex-section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
   padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--fg-dim);
+  font: inherit;
   font-size: var(--fs-0);
   font-weight: 600;
   letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ex-section-title:hover {
+  color: var(--fg);
+}
+
+.ex-chevron {
+  flex: none;
+  color: var(--fg-dim);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+
+.ex-section-title[aria-expanded='true'] .ex-chevron {
+  transform: rotate(90deg);
 }
 
 .ex-list {
@@ -89,6 +117,8 @@
 .ex-row-close:focus-visible,
 .ex-btn:focus-visible,
 .ex-recent:focus-visible,
+.ex-section-title:focus-visible,
+.ex-more-toggle:focus-visible,
 .ex-clone input:focus-visible {
   outline: none;
   /* 新 :focus-visible 规则必须显式引用 --focus-ring（aesthetic-tokens ⑤ 闸） */
@@ -157,11 +187,27 @@
   color: var(--fg);
 }
 
-.ex-more {
+/* 「显示全部 / 收起」：低调文字按钮，不是死读数 */
+.ex-more-toggle {
+  align-self: flex-start;
   margin: 0;
-  padding: 0 var(--space-2);
+  padding: 1px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--fg-dim);
+  font: inherit;
   font-size: var(--fs-0);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+
+.ex-more-toggle:hover {
+  background: var(--hover-soft);
+  color: var(--fg);
 }
 
 .ex-quiet {
@@ -330,7 +376,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ex-btn,
   .ex-recent,
-  .ex-row-close {
+  .ex-row-close,
+  .ex-chevron,
+  .ex-more-toggle {
     transition: none;
   }
 }

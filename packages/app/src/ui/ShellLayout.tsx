@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type DragEvent as ReactDragEvent,
+  type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -39,6 +40,7 @@ import {
   beginLiveResize,
   beginSplitResize,
   defaultLayout,
+  DEFAULT_CONTAINER_SIZE,
   dockCellIds,
   effectiveLocation,
   filterGameScopedPanels,
@@ -48,7 +50,9 @@ import {
   reducer,
   reconcileLayout,
   resetLayout,
+  resizeByKey,
   saveLayout,
+  SIZE_LIMITS,
   type ContainerKey,
   type LayoutState,
   type OrganizedPanels,
@@ -2714,6 +2718,37 @@ export function ShellLayout(props: Props): ReactElement {
     [],
   );
 
+  /**
+   * 容器分隔条的键盘 / 无障碍面（壳层打磨批）：
+   * - `role="separator"` + `aria-orientation` / `aria-valuenow` / `min` / `max` 完整，
+   *   读屏能读出"这条缝现在多宽、可调范围"；
+   * - ArrowLeft/Right（横向）或 ArrowUp/Down（纵向）按 8px 步进微调，换算在 `layout.ts`；
+   * - 双击回到该容器的缺省尺寸（`DEFAULT_CONTAINER_SIZE`，与初值同源）。
+   */
+  const containerResizerProps = (container: ContainerKey): HTMLAttributes<HTMLDivElement> => {
+    const limits = SIZE_LIMITS[container];
+    const label =
+      container === 'sidebar' ? '调整主侧栏宽度' : container === 'aux' ? '调整副侧栏宽度' : '调整底部区高度';
+    return {
+      role: 'separator' as const,
+      tabIndex: 0,
+      'aria-label': label,
+      'aria-orientation': container === 'bottom' ? 'horizontal' : 'vertical',
+      'aria-valuenow': layout[container].size,
+      'aria-valuemin': limits.min,
+      'aria-valuemax': limits.max,
+      onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>): void => {
+        const next = resizeByKey(container, layout[container].size, e.key);
+        if (next === null) return;
+        e.preventDefault();
+        dispatch({ type: 'resize', container, size: next });
+      },
+      onDoubleClick: (): void => {
+        dispatch({ type: 'resize', container, size: DEFAULT_CONTAINER_SIZE[container] });
+      },
+    };
+  };
+
   /* ---------------- 底栏 dock（VIS-13 · D-2）：逐格高度与摘除 ---------------- */
 
   /** dock 里各格的根元素（id → `<section>`）：拖拽期往它身上写内联 `height` */
@@ -3304,7 +3339,13 @@ export function ShellLayout(props: Props): ReactElement {
           <Icon name="layout-sidebar-right" size={20} />
         </button>
       </div>
-      <button className="ab-item" title="设置" onClick={() => { setSettingsSection('general'); setSettingsOpen(true); }}>
+      <button
+        type="button"
+        className="ab-item"
+        title="设置"
+        aria-label="设置"
+        onClick={() => { setSettingsSection('general'); setSettingsOpen(true); }}
+      >
         <Icon name="settings" size={22} />
       </button>
     </nav>
@@ -3336,7 +3377,10 @@ export function ShellLayout(props: Props): ReactElement {
               }}
               style={isCollapsed ? undefined : { flexGrow: weights[i] ?? 1, flexBasis: 0 }}
             >
-              <button
+              {/* 分区头拆成「整行 + 折叠钮 + 动作钮」三段（壳层打磨批）：
+                  整行仍是拖拽/右键的作用者（data-context-surface 不动），折叠与浮动各是
+                  独立按钮——嵌套 <button> 不合法，也让 hover 才现形的动作钮有自己的焦点位。 */}
+              <div
                 className="sidebar-section-head"
                 title={p.title}
                 // 右键面根（WP3.7 分区头）：data-panel-id 让菜单知道「是哪一节」；
@@ -3346,13 +3390,33 @@ export function ShellLayout(props: Props): ReactElement {
                 draggable
                 onDragStart={(e) => startPanelDrag(e, [p.id])}
                 onDragEnd={dragEnd}
-                onClick={() => toggleCollapse(p.id)}
               >
-                <span className="caret">
-                  <Icon name={isCollapsed ? 'chevron-right' : 'chevron-down'} size={12} />
-                </span>
-                <span>{p.title}</span>
-              </button>
+                <button
+                  type="button"
+                  className="sidebar-section-toggle"
+                  aria-expanded={!isCollapsed}
+                  aria-label={`${isCollapsed ? '展开' : '折叠'} ${p.title}`}
+                  onClick={() => toggleCollapse(p.id)}
+                >
+                  {/* 永远画 chevron-right，展开态交给 CSS 旋 90°（100–140ms 的连续动作，
+                      比在 chevron-right / chevron-down 之间硬换图标更耐看） */}
+                  <span className="caret">
+                    <Icon name="chevron-right" size={12} />
+                  </span>
+                  <span className="sidebar-section-title">{p.title}</span>
+                </button>
+                {isCollapsed ? null : (
+                  <button
+                    type="button"
+                    className="sidebar-section-action"
+                    title="浮动为独立窗口"
+                    aria-label={`浮动 ${p.title}`}
+                    onClick={() => floatPanel(p.id)}
+                  >
+                    <Icon name="popout" size={14} />
+                  </button>
+                )}
+              </div>
               {isCollapsed ? null : (
                 <PanelBody contribution={p} uiPrefs={uiPrefs} hostVersion={panelHostVersions?.[p.id]} />
               )}
@@ -3361,6 +3425,7 @@ export function ShellLayout(props: Props): ReactElement {
               <div
                 className="resizer resizer-y section-splitter"
                 role="separator"
+                aria-orientation="horizontal"
                 aria-label={`调整 ${p.title} 高度`}
                 onPointerDown={(e) => startSectionDrag(e, activeView, i)}
               />
@@ -3979,8 +4044,7 @@ export function ShellLayout(props: Props): ReactElement {
             {sidebarOpen ? (
               <div
                 className="resizer resizer-x"
-                role="separator"
-                aria-label="调整主侧栏宽度"
+                {...containerResizerProps('sidebar')}
                 onPointerDown={(e) => startDrag(e, 'sidebar', true, 1)}
               />
             ) : null}
@@ -3991,8 +4055,7 @@ export function ShellLayout(props: Props): ReactElement {
           <>
             <div
               className="resizer resizer-x"
-              role="separator"
-              aria-label="调整副侧栏宽度"
+              {...containerResizerProps('aux')}
               onPointerDown={(e) => startDrag(e, 'aux', true, -1)}
             />
             <aside
@@ -4044,8 +4107,7 @@ export function ShellLayout(props: Props): ReactElement {
           {bottomOpen ? (
             <div
               className="resizer resizer-y"
-              role="separator"
-              aria-label="调整底部区高度"
+              {...containerResizerProps('bottom')}
               onPointerDown={(e) => startDrag(e, 'bottom', false, -1)}
             />
           ) : null}

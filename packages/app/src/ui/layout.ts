@@ -94,7 +94,55 @@ export const SIZE_LIMITS = {
   bottom: { min: 120, max: 480 },
 } as const;
 
+/** 双击分隔条回落的缺省尺寸（与初值同源，别再抄一份数字） */
+export const DEFAULT_CONTAINER_SIZE = {
+  sidebar: DEFAULT_SIDEBAR_SIZE,
+  aux: DEFAULT_AUX_SIZE,
+  bottom: DEFAULT_BOTTOM_SIZE,
+} as const;
+
 export type ContainerKey = 'sidebar' | 'aux' | 'bottom';
+
+/** 分隔条键盘微调步进（8px）：方向键一次挪一格，按住可重复触发（原生 keydown 连发）。 */
+export const RESIZER_STEP = 8;
+
+/**
+ * 分隔条方向键的换算（纯函数，可单测）：
+ * - 横向把手（sidebar / aux，`resizer-x`）只认 ArrowLeft / ArrowRight；
+ * - 纵向把手（bottom，`resizer-y`）只认 ArrowUp / ArrowDown；
+ * - 方向语义按"把手往哪边挪"算：主侧栏在左，右移 = 变宽；副侧栏在右，左移 = 变宽。
+ * 其它键返回 null（调用方让位给原生行为：Tab / Enter / 快捷键都不该被吞）。
+ */
+export function resizeByKey(
+  container: ContainerKey,
+  size: number,
+  key: string,
+  step: number = RESIZER_STEP,
+): number | null {
+  const horizontal = container !== 'bottom';
+  let delta: number;
+  switch (key) {
+    case 'ArrowLeft':
+      if (!horizontal) return null;
+      delta = container === 'aux' ? step : -step;
+      break;
+    case 'ArrowRight':
+      if (!horizontal) return null;
+      delta = container === 'aux' ? -step : step;
+      break;
+    case 'ArrowUp':
+      if (horizontal) return null;
+      delta = step;
+      break;
+    case 'ArrowDown':
+      if (horizontal) return null;
+      delta = -step;
+      break;
+    default:
+      return null;
+  }
+  return clamp(container, size + delta);
+}
 
 /* ---------------- 底栏 dock（VIS-13 · D-2）的尺寸尺 ---------------- */
 

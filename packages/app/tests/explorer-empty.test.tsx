@@ -96,11 +96,13 @@ describe('ExplorerEmpty · 打开的编辑器', () => {
     expect(html).toContain('ex-row active');
   });
 
-  it('超过 8 条只列 8 条，行下如实说「还有 N 个」', () => {
+  it('超过 8 条只列 8 条，并给「显示全部 N 个」活按钮（不再是死读数）', () => {
     const html = render(base({ openTabs: Array.from({ length: 10 }, (_, i) => tab(i)) }));
     for (let i = 0; i < 8; i++) expect(html).toContain(`chara${i}.erb`);
     expect(html).not.toContain('chara8.erb');
-    expect(html).toContain('还有 2 个');
+    expect(html).toContain('显示全部 10 个');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('还有 2 个');
   });
 });
 
@@ -132,6 +134,7 @@ describe('ExplorerEmpty · 未打开文件夹与最近项目', () => {
     expect(html).toContain('D:/work/作品0');
     expect(html).not.toContain('作品6');
     expect(html).not.toContain('作品7');
+    expect(html).toContain('显示全部 8 个');
     expect(render(base())).not.toContain('最近项目');
   });
 
@@ -192,6 +195,182 @@ describe('ExplorerEmpty · 点击接线（真挂载）', () => {
       );
       await click(cloneButton ?? null);
       expect(view.container.querySelector('.ex-clone input')).not.toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
+const press = async (target: Element | null | undefined, key: string): Promise<void> => {
+  if (target == null) throw new Error('键盘目标不存在');
+  await act(async () => {
+    (target as HTMLElement).focus();
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+};
+
+const setInputValue = async (input: HTMLInputElement, value: string): Promise<void> => {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
+
+describe('ExplorerEmpty · 展开 / 折叠与键盘', () => {
+  it('打开的编辑器超过 8 条：显示全部 ↔ 收起，aria-expanded 同步', async () => {
+    const view = await mount(
+      <ExplorerEmpty {...base({ openTabs: Array.from({ length: 10 }, (_, i) => tab(i)) })} />,
+    );
+    try {
+      const toggle = view.container.querySelector('.ex-more-toggle');
+      expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle?.textContent).toBe('显示全部 10 个');
+      await click(toggle);
+      expect(view.container.querySelectorAll('.ex-row-main')).toHaveLength(10);
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+      expect(toggle?.textContent).toBe('收起');
+      await click(toggle);
+      expect(view.container.querySelectorAll('.ex-row-main')).toHaveLength(8);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('同组行：方向键 / Home / End 移动焦点，Enter 激活焦点行，不破坏 Tab 顺序', async () => {
+    const onActivateTab = vi.fn();
+    const view = await mount(
+      <ExplorerEmpty
+        {...base({ openTabs: [tab(0), tab(1), tab(2)], onActivateTab })}
+      />,
+    );
+    try {
+      const rows = (): HTMLElement[] =>
+        [...view.container.querySelectorAll<HTMLElement>('.ex-row-main')];
+      await press(rows()[0], 'ArrowDown');
+      expect(document.activeElement).toBe(rows()[1]);
+      await press(rows()[1], 'ArrowDown');
+      expect(document.activeElement).toBe(rows()[2]);
+      await press(rows()[2], 'ArrowDown');
+      expect(document.activeElement).toBe(rows()[0]);
+      await press(rows()[0], 'ArrowUp');
+      expect(document.activeElement).toBe(rows()[2]);
+      await press(rows()[2], 'Home');
+      expect(document.activeElement).toBe(rows()[0]);
+      await press(rows()[0], 'End');
+      expect(document.activeElement).toBe(rows()[2]);
+      await press(rows()[2], 'Enter');
+      expect(onActivateTab).toHaveBeenCalledWith('D:/work/kojo/chara2.erb');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('最近项目同组行也走同一套键盘移动', async () => {
+    const recent = Array.from({ length: 3 }, (_, i) => recentItem(i, NOW - i * 3600_000));
+    const view = await mount(<ExplorerEmpty {...base({ recent })} />);
+    try {
+      const rows = (): HTMLElement[] =>
+        [...view.container.querySelectorAll<HTMLElement>('.ex-recent')];
+      await press(rows()[0], 'ArrowDown');
+      expect(document.activeElement).toBe(rows()[1]);
+      await press(rows()[1], 'End');
+      expect(document.activeElement).toBe(rows()[2]);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('分区标题是折叠开关：aria-expanded / aria-controls 成对，点击后内容 hidden', async () => {
+    const view = await mount(<ExplorerEmpty {...base({ openTabs: [tab(0)] })} />);
+    try {
+      const title = view.container.querySelector('.ex-section-title');
+      expect(title?.getAttribute('aria-expanded')).toBe('true');
+      expect(title?.getAttribute('aria-controls')).toBe('ex-open-tabs');
+      const panel = view.container.querySelector('#ex-open-tabs');
+      expect(panel?.hasAttribute('hidden')).toBe(false);
+      await click(title);
+      expect(title?.getAttribute('aria-expanded')).toBe('false');
+      expect(panel?.hasAttribute('hidden')).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
+describe('ExplorerEmpty · 克隆仓库表单', () => {
+  const cloneButtonOf = (container: HTMLElement): HTMLButtonElement => {
+    const button = [...container.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('克隆仓库…'),
+    );
+    expect(button).toBeDefined();
+    return button as HTMLButtonElement;
+  };
+
+  it('打开即聚焦输入框；空地址时提交禁用；Esc 关闭并回焦入口', async () => {
+    const view = await mount(
+      <ExplorerEmpty {...base({ onCloneRepository: async () => undefined })} />,
+    );
+    try {
+      const cloneButton = cloneButtonOf(view.container);
+      await click(cloneButton);
+      const input = view.container.querySelector<HTMLInputElement>('.ex-clone input');
+      expect(input).not.toBeNull();
+      expect(document.activeElement).toBe(input);
+      const submit = view.container.querySelector<HTMLButtonElement>(
+        '.ex-clone button[type="submit"]',
+      );
+      expect(submit?.disabled).toBe(true);
+      await press(input, 'Escape');
+      expect(view.container.querySelector('.ex-clone')).toBeNull();
+      expect(document.activeElement).toBe(cloneButton);
+      expect(cloneButton.getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('提交失败：role=alert + aria-live=polite 上屏原文，表单不收起', async () => {
+    const onCloneRepository = vi.fn(async () => {
+      throw new Error('无法访问仓库');
+    });
+    const view = await mount(<ExplorerEmpty {...base({ onCloneRepository })} />);
+    try {
+      await click(cloneButtonOf(view.container));
+      const input = view.container.querySelector<HTMLInputElement>('.ex-clone input')!;
+      await setInputValue(input, 'https://example.com/repo.git');
+      expect(view.container.querySelector<HTMLButtonElement>('.ex-clone button[type="submit"]')?.disabled).toBe(false);
+      const form = view.container.querySelector('.ex-clone')!;
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      const error = view.container.querySelector('.ex-error');
+      expect(error?.getAttribute('role')).toBe('alert');
+      expect(error?.getAttribute('aria-live')).toBe('polite');
+      expect(error?.textContent).toContain('无法访问仓库');
+      expect(view.container.querySelector('.ex-clone')).not.toBeNull();
+      expect(onCloneRepository).toHaveBeenCalledWith('https://example.com/repo.git');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('提交成功：表单收起并回焦「克隆仓库…」入口', async () => {
+    const onCloneRepository = vi.fn(async () => undefined);
+    const view = await mount(<ExplorerEmpty {...base({ onCloneRepository })} />);
+    try {
+      const cloneButton = cloneButtonOf(view.container);
+      await click(cloneButton);
+      const input = view.container.querySelector<HTMLInputElement>('.ex-clone input')!;
+      await setInputValue(input, 'https://example.com/repo.git');
+      const form = view.container.querySelector('.ex-clone')!;
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      expect(view.container.querySelector('.ex-clone')).toBeNull();
+      expect(document.activeElement).toBe(cloneButton);
     } finally {
       await view.unmount();
     }

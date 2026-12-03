@@ -16,6 +16,41 @@
 
 /* ------------------------- 身份带里的活动栏容器开关（D-1） ------------------------- */
 
+/* 活动栏（壳层打磨批）：对标 VS Code——图标 20–22px、hover 整块、active 左侧 2px
+   指示条（颜色只吃 `--accent`）、切换组与视图项之间一条 1px 发丝线且**悬停才显现**。
+   尺寸沿用既有 40px 方格（窄档另有 34px 降级），这里只补节奏与状态，不动格子节拍。 */
+.shell .activitybar .ab-item {
+  border-radius: var(--radius-sm);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+/* 指示条：常驻渲染、scaleY 生长（switching 不硬闪）；`left: -4px` 让它贴到 48px 活动栏
+   的左缘，而不是 40px 方格的内侧。 */
+.shell .activitybar .ab-item::before {
+  background: var(--accent);
+  border-radius: var(--radius-xs);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+/* badge：有数据才长（当前无消费方）；10px 圆角 chip + 元信息字号，不抢图标 */
+.shell .activitybar .ab-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-0);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+
 /* 底部面板 / 副侧栏两枚收到活动栏下缘，与设置钮同族：40px 方格、图标 20px（视图项是 22，
    低半档表示"这是容器开关，不是视图项"）。 */
 .shell .ab-containers {
@@ -39,7 +74,8 @@
   color: var(--fg);
   background: rgb(var(--accent-rgb) / 0.14);
 }
-/* 开关组与上面的视图项之间那道分隔：一条发丝线，不加边框件 */
+/* 开关组与上面的视图项之间那道分隔：一条发丝线，不加边框件。
+   壳层打磨批：静息透明度 0，**悬停到这一组才显现**——常态不抢视图项的注意力。 */
 .shell .activitybar .ab-containers {
   position: relative;
   /* 发丝线上下各留一口气，组本身也离上方视图项一步（用户反馈 2）：改前 6px 顶内衬、
@@ -56,10 +92,173 @@
   right: 10px;
   height: 1px;
   background: var(--border);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out);
 }
-/* 设置钮收在整列最末：与开关组之间留出与"组间距"同档的一口气（改前是 nav 的 2px 缝）。 */
+.shell .activitybar .ab-containers:hover::before,
+.shell .activitybar .ab-containers:focus-within::before {
+  opacity: 1;
+}
+/* 设置钮收在整列最末（固定在底部）：与开关组之间留出与"组间距"同档的一口气。 */
 .shell .activitybar > .ab-item:last-child {
   margin-top: var(--space-6);
+}
+
+/* ------------------------- 侧栏分区头（壳层打磨批） ------------------------- */
+
+/* 与 `explorer-empty` 的 `.ex-title` 同一把尺：22px 行高、11px/600、字距 0.04em、
+   吃 `--fg-dim`。多节之间的缺口沿用 splitter 那 4px，不再叠外边距（叠了会让节高不守恒）。 */
+.shell .sidebar-views.split .sidebar-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 22px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  background: transparent;
+  color: var(--fg-dim);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.shell .sidebar-views.split .sidebar-section-head:hover {
+  color: var(--fg);
+  background: var(--hover-soft);
+}
+.shell .sidebar-views.split .sidebar-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-0);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  text-align: left;
+  cursor: pointer;
+}
+.shell .sidebar-views.split .sidebar-section-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell .sidebar-views.split .sidebar-section-head .caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--fg-dim);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.shell .sidebar-views.split .sidebar-section-head:hover .caret {
+  color: var(--fg);
+}
+/* 展开态旋 90°：箭头只在 120ms 里转，不在两枚图标之间硬换 */
+.shell .sidebar-views.split .sidebar-section-toggle[aria-expanded='true'] .caret {
+  transform: rotate(90deg);
+}
+.shell .sidebar-views.split .sidebar-section-toggle:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+/* 右侧动作钮：常态隐形但保留焦点位；悬停整行或键盘进入时才浮现 */
+.shell .sidebar-views.split .sidebar-section-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.shell .sidebar-views.split .sidebar-section-head:hover .sidebar-section-action,
+.shell .sidebar-views.split .sidebar-section-head:focus-within .sidebar-section-action {
+  opacity: 1;
+  pointer-events: auto;
+}
+.shell .sidebar-views.split .sidebar-section-action:hover {
+  background: var(--hover-strong);
+  color: var(--fg);
+}
+.shell .sidebar-views.split .sidebar-section-action:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ------------------------- 分隔条：静息 1px → hover accent → 拖拽 2px ------------------------- */
+
+/* 命中区仍是 4px 宽/高（负 margin 居中，不改布局），**可见线**走 ::before 的 1px：
+   静息透明（不画常驻分隔），hover 吃 `--accent`，按住拖拽加粗到 2px。
+   既有的 `.resizer:hover/active` 是 4px 实色 + opacity .6，这里按更高特异性覆盖回透明底。 */
+.shell .resizer {
+  position: relative;
+  background: transparent;
+  opacity: 1;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.shell .resizer::before {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  opacity: 0;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    width var(--dur-1) var(--ease-out),
+    height var(--dur-1) var(--ease-out);
+}
+.shell .resizer-x::before {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+.shell .resizer-y::before {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+.shell .resizer:hover::before,
+.shell .resizer:focus-visible::before {
+  opacity: 0.85;
+}
+.shell .resizer-x:active::before {
+  width: 2px;
+}
+.shell .resizer-y:active::before {
+  height: 2px;
+}
+.shell .resizer:hover,
+.shell .resizer:active {
+  background: transparent;
+  opacity: 1;
+}
+.shell .resizer:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
 }
 
 /* ------------------------- 状态栏：档位格不再最亮、不再折行（D-5 续 · 用户 1027 反馈 4） --- */
@@ -259,4 +458,30 @@
     width: 0;
     margin: 0;
   }
+}
+
+/* ------------------------- 减弱动效（应用内开关 + 系统偏好两道闸） ------------------------- */
+/* 全局压平规则（styles-project 的 `animation-duration: 0.01ms !important`）已经覆盖本片，
+   这里把新增的过渡逐条列出来，判据与消费点同处一页，改选择器时不会漏。 */
+@media (prefers-reduced-motion: reduce) {
+  .shell .activitybar .ab-item,
+  .shell .activitybar .ab-item::before,
+  .shell .activitybar .ab-containers::before,
+  .shell .sidebar-views.split .sidebar-section-head,
+  .shell .sidebar-views.split .sidebar-section-head .caret,
+  .shell .sidebar-views.split .sidebar-section-action,
+  .shell .resizer,
+  .shell .resizer::before {
+    transition: none;
+  }
+}
+:root[data-motion='reduced'] .shell .activitybar .ab-item,
+:root[data-motion='reduced'] .shell .activitybar .ab-item::before,
+:root[data-motion='reduced'] .shell .activitybar .ab-containers::before,
+:root[data-motion='reduced'] .shell .sidebar-views.split .sidebar-section-head,
+:root[data-motion='reduced'] .shell .sidebar-views.split .sidebar-section-head .caret,
+:root[data-motion='reduced'] .shell .sidebar-views.split .sidebar-section-action,
+:root[data-motion='reduced'] .shell .resizer,
+:root[data-motion='reduced'] .shell .resizer::before {
+  transition: none;
 }

@@ -354,3 +354,79 @@ li > .tree-files.nested:has(.tree-file.active)::before {
 :root[data-motion='reduced'] .file-tree .tree-root-remove {
   transition: none;
 }
+
+/* ============================================================================
+ * Wave2 · 结构感与可访问性（分组头吸顶 / 空目录提示 / 落点反馈 / 骨架压平）
+ * ----------------------------------------------------------------------------
+ * ① 分组头吸顶：树在 `.tree-groups` 这个滚动面里滚，组头（「我的口上项目 / 游戏语料」
+ *    这一层以及作者包上面的分组头）跟着停顶。吸顶只在**本组范围内**有效（头跨两行，
+ *    sticky 的包含块是整组的网格区域；下一组顶上来时它自然被推走），不会浮在整棵树上方。
+ *    背景取侧栏表面 token `--bg-2`（`.sidebar` 同一枚），否则行会从组头底下透出来。
+ *    分隔不用 border —— `li.tree-group` 的行高参与了虚拟化高度账（TREE_ROW_H），
+ *    多一条 1px 边框会让滚动高度与行模型差一像素；`inset` 阴影不占布局。
+ *    `z-index: var(--z-base)` 是树内部的局部层，且整块被 `.tree-groups` 的
+ *    `mask-image: var(--scroll-fade)` 蒙版罩着——吸顶头同样吃渐隐，不会盖在遮罩之上。
+ * ② 合法落点整行提一档：底色 `--accent-soft` + 1px `--accent` 描边（复用既有落点语言，
+ *    只把"整行"再说明一遍）；非法落点只走 `--danger`，`not(.kojo-drop-nocopy)` 保证
+ *    两枚类同时在身上时绝不会亮成合法态。树内的落点类是唯一来源（`file-tree-drag`）。
+ * ③ 空文件夹提示 11px（`--fs-0`）弱化，挂在既有 `.tree-note` 行上，不造假子节点。
+ * ④ 冷开骨架再压低一档；`prefers-reduced-motion` / 应用内 reduced 两条口径都把
+ *    `.skeleton::after` 的扫光停表（行入场由 `motion-surface.css` 那条压平）。
+ * ========================================================================= */
+
+/* --- ① 分组头吸顶 --- */
+.file-tree .tree-group > .tree-group-btn,
+.file-tree .tree-group > .tree-group-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-base);
+  background: var(--bg-2);
+  box-shadow: inset 0 -1px 0 var(--border-subtle);
+  /* sticky 的包含块是 grid 区域：组头只占第 1 行时那块只有 22px，根本没有可滑动的
+     余量。让它跨两行（行高仍由 auto/1fr 决定，不改变折叠账），再 align-self: start
+     保持自身 22px ⇒ 包含块变成整组高度，滚动时才有地方粘。 */
+  grid-row: 1 / -1;
+  grid-column: 1;
+  align-self: start;
+}
+/* 折叠体与组头同列、显式落在第 2 行：跨行头与内容重叠是 CSS Grid 允许的，
+   折叠动画仍由第 2 行的 0fr→1fr 驱动（`motion-surface` 那两条判据一字不动）。 */
+.file-tree .tree-group > .tree-files {
+  grid-row: 2;
+  grid-column: 1;
+}
+/* 组头自己也是按钮（角色组 / fs 根组）：悬停底必须高过吸顶那层 background，
+   否则 `styles-project.css` 里同元素更低特异性的 hover 规则会被压掉。 */
+.file-tree .tree-group > .tree-group-btn:hover:not(.kojo-drop-hover):not(.kojo-drop-nocopy) {
+  background: var(--hover-soft);
+}
+
+/* --- ② 拖放落点：合法整行提一档 / 非法不亮合法色 --- */
+.file-tree :is(.tree-file, .tree-dir, .tree-package, .tree-group-btn).kojo-drop-hover:not(.kojo-drop-nocopy) {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.file-tree :is(.tree-file, .tree-dir, .tree-package, .tree-group-btn).kojo-drop-nocopy {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  box-shadow: inset 0 0 0 1px var(--danger);
+  cursor: not-allowed;
+}
+
+/* --- ③ 空文件夹：11px 弱化，仍是既有说明行，不新增假子节点 --- */
+.file-tree .tree-note.tree-empty-folder {
+  font-size: var(--fs-0);
+  color: var(--fg-dim);
+}
+
+/* --- ④ 骨架保持低对比（排布规则在上面的 `.tree-loading .ov-skeleton` 里） --- */
+.tree-loading .ov-skeleton {
+  opacity: 0.72;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-loading .skeleton::after {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .tree-loading .skeleton::after {
+  animation: none;
+}
