@@ -113,8 +113,10 @@ describe('③ 分隔条：视觉三态 + 键盘 / 双击 / 无障碍', () => {
     expect(line).toContain('opacity: 0');
     expect(ruleBody(band, '.shell .resizer-x:active::before')).toContain('width: 2px');
     expect(ruleBody(band, '.shell .resizer-y:active::before')).toContain('height: 2px');
-    expect(band).toContain('.shell .resizer:hover::before,');
-    expect(band).toContain('.shell .resizer:focus-visible::before {');
+    expect(ruleBody(band, '.shell .resizer:hover::before')).toContain('opacity: 0.85');
+    expect(ruleBody(band, '.shell .resizer:focus-visible::before')).toContain('opacity: 0.85');
+    // 键盘聚焦与鼠标 hover 分色：焦点态显式吃 --focus-ring（aesthetic-tokens ⑤ 闸同判据）
+    expect(ruleBody(band, '.shell .resizer:focus-visible::before')).toContain('background: var(--focus-ring)');
   });
 
   it('四个容器把手都带完整 separator 语义（orientation / now / min / max）', () => {

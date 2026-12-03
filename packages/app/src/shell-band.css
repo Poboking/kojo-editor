@@ -241,9 +241,13 @@
   height: 1px;
   transform: translateY(-50%);
 }
-.shell .resizer:hover::before,
+.shell .resizer:hover::before {
+  opacity: 0.85;
+}
 .shell .resizer:focus-visible::before {
   opacity: 0.85;
+  /* 键盘聚焦时用焦点环色，与鼠标 hover 的 accent 区分（aesthetic-tokens ⑤ 闸要求显式引用） */
+  background: var(--focus-ring);
 }
 .shell .resizer-x:active::before {
   width: 2px;
