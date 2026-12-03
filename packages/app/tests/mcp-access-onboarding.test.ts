@@ -16,6 +16,8 @@
  *
  * 所有 UI 判据走 happy-dom + 注入 `McpCommandRunner` / 动作 seam，不启 Tauri / HTTP / 真端点。
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement as h, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -31,6 +33,7 @@ import {
   splitClientId,
   queryMcpConnections,
   toAuditEntryView,
+  type HarnessView,
   type McpClientConnection,
   type McpCommandRunner,
   type McpScopeState,
@@ -66,7 +69,13 @@ async function flush(): Promise<void> {
   });
 }
 
-async function mount(el: ReactElement): Promise<Harness> {
+/**
+ * 精简版主面板把详细面板全部折叠了：既有判据要读详细面板，就先按用户路径把两层折叠
+ * 展开（一次一层）。`expand:false` 留给新判据验证默认折叠态；展开只是「把既有定位器
+ * 改成新结构」，判据一条没删、一条没放水。
+ */
+async function mount(el: ReactElement, opts: { expand?: boolean } = {}): Promise<Harness> {
+  const { expand = true } = opts;
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -75,6 +84,22 @@ async function mount(el: ReactElement): Promise<Harness> {
     root.render(el);
   });
   await flush();
+  if (expand) {
+    const more = container.querySelector<HTMLElement>('.settings-ai-more-toggle');
+    if (more) {
+      await act(async () => {
+        more.click();
+      });
+      await flush();
+    }
+    const sub = container.querySelector<HTMLElement>('.settings-ai-sub-toggle');
+    if (sub) {
+      await act(async () => {
+        sub.click();
+      });
+      await flush();
+    }
+  }
   return {
     text: () => container.textContent ?? '',
     find: (sel) => container.querySelector(sel),
@@ -146,6 +171,24 @@ function makeRuntime(opts: { connections?: McpClientConnection[]; enabled?: bool
         return connections;
       case 'workspace_roots':
         return [];
+      // 新增两命令的宿主回执（客户端名一律中性假数据；生产不写死任何具体名字）。
+      case 'mcp_harness_query':
+        return {
+          ok: true,
+          shimPath: 'C:\\repo\\tools\\kojo-mcp.mjs',
+          nodeCommand: 'node',
+          harnesses: [
+            { id: 'host-1', name: 'client-alpha', configPath: '/a/mcp.json', format: 'json', detected: true, configured: false },
+            { id: 'host-2', name: 'client-beta', configPath: '/b/mcp.json', format: 'json', detected: true, configured: true },
+          ],
+        };
+      case 'mcp_harness_configure':
+        return {
+          ok: true,
+          written: [{ id: 'host-1', name: 'client-alpha', configPath: '/a/mcp.json' }],
+          skipped: [],
+          errors: [],
+        };
       default:
         return null;
     }
@@ -588,5 +631,210 @@ describe('收口批（UI-10 / UI-11 / UI-22 / UI-23）', () => {
       runner: makeRuntime().runner, pollMs: 0, onCopy: vi.fn(), onReveal: vi.fn(),
     }));
     expect(outer.find('.mcp-btn-danger'), '撤销会话走危险档').not.toBeNull();
+  });
+});
+
+/* ------------- ⑦ 精简版主面板：折叠 / 数据驱动 / 一键接入（2026-11-07） ------------- */
+
+/** 客户端名一律中性假数据：验证「名字与数量随宿主数据变化」，界面零具体名字面量。 */
+const HARNESS_GROUP_A: readonly HarnessView[] = [
+  { id: 'h-a1', name: 'alpha-agent', configPath: '/a/mcp.json', detected: true, configured: false },
+  { id: 'h-a2', name: 'beta-agent', configPath: '/b/mcp.json', detected: true, configured: true },
+];
+const HARNESS_GROUP_B: readonly HarnessView[] = [
+  { id: 'h-b1', name: 'solo-agent', configPath: '/c/mcp.json', detected: true, configured: false },
+];
+const HARNESS_NAMES_FORBIDDEN = [
+  'Codex', 'Claude', 'Cursor', 'Windsurf', 'Zed', 'Gemini', 'Antigravity', 'DeepSeek Harness',
+];
+
+describe('精简版主面板（UI 美化落地）', () => {
+  it('① 默认态：详细面板折叠不可见，首屏只剩三块 + 唯一 live region（折叠 ≠ 删除）', async () => {
+    const rt = makeRuntime();
+    const hz = await mount(
+      h(AiAccessSection, { runner: rt.runner, pollMs: 0, onCopy: vi.fn(), onReveal: vi.fn() }),
+      { expand: false },
+    );
+    // 一层 / 二层 / advanced 三处折叠容器都带 hidden
+    expect(hz.find('.settings-ai-more-body')!.hasAttribute('hidden')).toBe(true);
+    expect(hz.find('.settings-ai-sub-body')!.hasAttribute('hidden')).toBe(true);
+    expect(hz.find('.settings-mcp-advanced')!.hasAttribute('hidden')).toBe(true);
+    // 详细面板仍在 DOM，但都收在 hidden 容器内（不是删除）
+    for (const sel of [
+      '.settings-ai-metric', '.settings-ai-token', '.settings-ai-onboard', '.mcp-subnav',
+    ]) {
+      const el = hz.find(sel);
+      expect(el, `${sel} 仍在 DOM（只是折叠，不是删除）`).not.toBeNull();
+      expect(el!.closest('[hidden]'), `${sel} 应处于折叠容器内`).not.toBeNull();
+    }
+    expect(hz.find('section[aria-label="MCP 会话授权"]')!.closest('[hidden]')).not.toBeNull();
+    expect(hz.find('section[aria-label="MCP 审计"]')!.closest('[hidden]')).not.toBeNull();
+    // 首屏三块 + 唯一 live region
+    expect(hz.find('.settings-ai-hero')).not.toBeNull();
+    expect(hz.find('.settings-ai-master')).not.toBeNull();
+    expect(hz.find('.settings-ai-connect-sec')).not.toBeNull();
+    // 主面板组件内唯一 live region（状态条）；advanced 里既有的空态组件自带播报，
+    // 不属于本面板，按「全页唯一」的既有口径只认 settings-ai section 内这一枚。
+    expect(hz.find('.settings-ai-status[role="status"]')).not.toBeNull();
+    expect(hz.findAll('.settings-ai [role="status"]')).toHaveLength(1);
+  });
+
+  it('② 点「更多设置」开一层、再点二级入口 → 详细面板可见可用', async () => {
+    const rt = makeRuntime();
+    const onCopy = vi.fn();
+    const hz = await mount(
+      h(AiAccessSection, { runner: rt.runner, pollMs: 0, onCopy, onReveal: vi.fn() }),
+      { expand: false },
+    );
+    await hz.click(buttonByText(hz, '更多设置'));
+    expect(hz.find('.settings-ai-more-body')!.hasAttribute('hidden')).toBe(false);
+    expect(hz.text()).toContain('能力档位');
+    expect(hz.text()).toContain('可写工作区');
+    expect(hz.text()).toContain('默认能力');
+    // 二层此时仍关
+    expect(hz.find('.settings-ai-sub-body')!.hasAttribute('hidden')).toBe(true);
+    await hz.click(hz.find('.settings-ai-sub-toggle')!);
+    expect(hz.find('.settings-ai-sub-body')!.hasAttribute('hidden')).toBe(false);
+    expect(hz.find('.settings-mcp-advanced')!.hasAttribute('hidden')).toBe(false);
+    // 详细面板可见可用：读数卡 / 审批面板 / 复制配置按钮
+    expect(hz.find('.settings-ai-metric')).not.toBeNull();
+    expect(hz.find('section[aria-label="MCP 会话授权"]')).not.toBeNull();
+    expect(hz.find('section[aria-label="MCP 审计"]')).not.toBeNull();
+    await hz.click(buttonByText(hz, '复制客户端配置'));
+    expect(onCopy).toHaveBeenCalledWith(clientConfigSnippet());
+  });
+
+  it('③ 注入两组不同 harnesses ⇒ 名字与计数随数据变化；源码 / 渲染零具体名字面量', async () => {
+    const h1 = await mount(
+      h(SettingsAi, { runner: makeRuntime().runner, pollMs: 0, harnesses: HARNESS_GROUP_A }),
+    );
+    expect(h1.text()).toContain('alpha-agent');
+    expect(h1.text()).toContain('beta-agent');
+    expect(h1.text()).toContain('检测到本机 2 个客户端');
+
+    const h2 = await mount(
+      h(SettingsAi, { runner: makeRuntime().runner, pollMs: 0, harnesses: HARNESS_GROUP_B }),
+    );
+    expect(h2.text()).toContain('solo-agent');
+    expect(h2.text()).not.toContain('alpha-agent');
+    expect(h2.text()).toContain('检测到本机 1 个客户端');
+
+    // 源码零硬编码；渲染结果也不凭空冒出任何具体客户端名。
+    // happy-dom 环境下 import.meta.url 不是 file: scheme，按 vitest 的工作目录拼绝对路径。
+    const src = readFileSync(
+      join(process.cwd(), 'packages/app/src/mcp/settings-ai.tsx'),
+      'utf8',
+    );
+    for (const name of HARNESS_NAMES_FORBIDDEN) {
+      expect(src, `settings-ai.tsx 不得写死 ${name}`).not.toContain(name);
+      expect(h1.text(), `A 组渲染不得凭空出现 ${name}`).not.toContain(name);
+      expect(h2.text(), `B 组渲染不得凭空出现 ${name}`).not.toContain(name);
+    }
+  });
+
+  it('④a 「一键接入」命中 mcp_harness_configure 并回显写入的客户端名', async () => {
+    const rt = makeRuntime();
+    const hz = await mount(
+      h(AiAccessSection, { runner: rt.runner, pollMs: 0, onCopy: vi.fn(), onReveal: vi.fn() }),
+      { expand: false },
+    );
+    await hz.click(buttonByText(hz, '一键接入'));
+    expect(rt.calls.some((c) => c.cmd === 'mcp_harness_configure')).toBe(true);
+    expect(hz.text()).toContain('已写入');
+    expect(hz.text()).toContain('client-alpha');
+  });
+
+  it('④b 一键接入失败（invoke reject）显式上屏、不静默', async () => {
+    const fallback = makeRuntime().runner;
+    const runner: McpCommandRunner = async (cmd, args) => {
+      if (cmd === 'mcp_harness_configure') throw new Error('write denied');
+      return fallback(cmd, args);
+    };
+    const hz = await mount(
+      h(AiAccessSection, { runner, pollMs: 0, onCopy: vi.fn(), onReveal: vi.fn() }),
+      { expand: false },
+    );
+    await hz.click(buttonByText(hz, '一键接入'));
+    expect(hz.text()).toContain('一键接入失败');
+    expect(hz.text()).toContain('write denied');
+  });
+
+  it('④c configure 回 ok:false 对象（非 reject）也显式上屏，且带上 CLI 错误原文', async () => {
+    const fallback = makeRuntime().runner;
+    const runner: McpCommandRunner = async (cmd, args) => {
+      if (cmd === 'mcp_harness_configure') {
+        return { ok: false, written: [], skipped: [], errors: [{ id: 'h1', message: 'shim not found' }] };
+      }
+      return fallback(cmd, args);
+    };
+    const hz = await mount(
+      h(AiAccessSection, { runner, pollMs: 0, onCopy: vi.fn(), onReveal: vi.fn() }),
+      { expand: false },
+    );
+    await hz.click(buttonByText(hz, '一键接入'));
+    expect(hz.text()).toContain('一键接入失败');
+    expect(hz.text()).toContain('shim not found');
+  });
+
+  it('④d 部分成功（ok:true 且 written / errors 同非空）两列都上屏', async () => {
+    const fallback = makeRuntime().runner;
+    const runner: McpCommandRunner = async (cmd, args) => {
+      if (cmd === 'mcp_harness_configure') {
+        return {
+          ok: true,
+          written: [{ id: 'host-1', name: 'client-alpha', configPath: '/a/mcp.json' }],
+          skipped: [],
+          errors: [{ id: 'host-2', message: 'config locked' }],
+        };
+      }
+      return fallback(cmd, args);
+    };
+    const hz = await mount(
+      h(AiAccessSection, { runner, pollMs: 0, onCopy: vi.fn(), onReveal: vi.fn() }),
+      { expand: false },
+    );
+    await hz.click(buttonByText(hz, '一键接入'));
+    // 已成功的客户端名与失败原文都要看得见，不能只报半句「未完成」。
+    expect(hz.text()).toContain('已写入');
+    expect(hz.text()).toContain('client-alpha');
+    expect(hz.text()).toContain('config locked');
+    expect(hz.text()).not.toContain('一键接入未完成');
+  });
+
+  it('④e 回执 ok:false 但 written 非空：仍按部分成功双显，不丢已写入名', async () => {
+    // CLI 逐客户端写入失败时可能把顶层 ok 置 false；只要 written 有内容就还有
+    // 成功的一半，解析器不能一见 ok!==true 就整包丢掉（铁律 4）。
+    const fallback = makeRuntime().runner;
+    const runner: McpCommandRunner = async (cmd, args) => {
+      if (cmd === 'mcp_harness_configure') {
+        return {
+          ok: false,
+          written: [{ id: 'host-1', name: 'client-alpha', configPath: '/a/mcp.json' }],
+          skipped: [],
+          errors: [{ id: 'host-2', message: 'config locked' }],
+        };
+      }
+      return fallback(cmd, args);
+    };
+    const hz = await mount(
+      h(AiAccessSection, { runner, pollMs: 0, onCopy: vi.fn(), onReveal: vi.fn() }),
+      { expand: false },
+    );
+    await hz.click(buttonByText(hz, '一键接入'));
+    expect(hz.text()).toContain('已写入');
+    expect(hz.text()).toContain('client-alpha');
+    expect(hz.text()).toContain('config locked');
+  });
+
+  it('⑤ 宿主客户端发现失败：独立 note 上屏，绝不静默装作「没有客户端」', async () => {
+    const fallback = makeRuntime().runner;
+    const runner: McpCommandRunner = async (cmd, args) => {
+      if (cmd === 'mcp_harness_query') throw new Error('discovery down');
+      return fallback(cmd, args);
+    };
+    const hz = await mount(h(AiAccessSection, { runner, pollMs: 0 }), { expand: false });
+    expect(hz.text()).toContain('本机客户端发现失败');
+    expect(hz.text()).toContain('discovery down');
+    expect(hz.text()).not.toContain('检测到本机 0 个客户端');
   });
 });

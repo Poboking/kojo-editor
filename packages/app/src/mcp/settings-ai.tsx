@@ -79,6 +79,25 @@ function defaultReveal(path: string): void {
 
 export type McpClientTier = 'read' | 'edit' | 'privileged';
 
+/**
+ * 宿主回传的本机客户端发现项（`mcp_harness_query` 的 `harnesses[]` 投影）。
+ * 客户端名、检测数量、连接数量一律由这份数据驱动；界面不写死任何具体客户端名。
+ */
+export interface HarnessView {
+  readonly id: string;
+  readonly name: string;
+  readonly configPath: string;
+  readonly format?: string;
+  readonly detected?: boolean;
+  readonly configured?: boolean;
+}
+
+/** 「一键接入」回执投影：`mcp_harness_configure` 的 written / errors 只取这两列。 */
+export interface HarnessConfigureResult {
+  readonly written: readonly { readonly name: string }[];
+  readonly errors: readonly { readonly message: string }[];
+}
+
 /** 逐客户端明细（来自第四张授权表 `mcp_approvals.json`，由集成层注入）。 */
 export interface McpClientInfo {
   readonly clientId: string;
@@ -114,6 +133,21 @@ export interface SettingsAiProps {
    * 旧消费方只传 clients / pollMs 时形状零变化；类型定义在下方「可注入动作」区。
    */
   readonly runner?: McpCommandRunner;
+  /**
+   * 主面板「接入状态条」的客户端数据（additive，2026-11-07）：由 `AiAccessSection`
+   * 用宿主查询结果注入；单测直接注入假数据即可验证名字 / 计数随数据变化而不起 IPC。
+   * 未注入时界面如实显示「客户端信息暂不可用」，绝不编造客户端列表（铁律 4）。
+   */
+  readonly harnesses?: readonly HarnessView[];
+  /** 「一键接入」动作：生产由编排层注入（内部走 `mcp_harness_configure`）；单测注入 spy。 */
+  readonly onConfigure?: () => Promise<HarnessConfigureResult>;
+  /** 宿主客户端发现失败的独立回执（铁律 4：单独上屏，不静默装作零客户端）。 */
+  readonly harnessNote?: string;
+  /** 折叠状态注入 seam：编排层统一门控（advanced 面板随之同步）；缺省本地自管。 */
+  readonly moreOpen?: boolean;
+  readonly subOpen?: boolean;
+  readonly onToggleMore?: () => void;
+  readonly onToggleSub?: () => void;
 }
 
 interface McpStartResult {
@@ -286,6 +320,13 @@ export function SettingsAi({
   onRevoke,
   revokeDisabled = false,
   onNotify,
+  harnesses,
+  onConfigure,
+  harnessNote,
+  moreOpen: moreOpenProp,
+  subOpen: subOpenProp,
+  onToggleMore,
+  onToggleSub,
 }: SettingsAiProps) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [status, setStatus] = useState<McpStatus | null>(null);
@@ -303,6 +344,18 @@ export function SettingsAi({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   // 页内分段当前段（UI-19）：点击态高亮，不做 scroll spy。
   const [subnavActive, setSubnavActive] = useState<string>(MCP_SUBNAV_SECTIONS[0].id);
+  // 主面板两层折叠（默认全关）：编排层注入状态时用它，独立挂载时本地自管。
+  const [localMore, setLocalMore] = useState(false);
+  const [localSub, setLocalSub] = useState(false);
+  // 「一键接入」回执与进行态：成功回显写入的客户端名，失败显式上屏（铁律 4）。
+  const [configureReceipt, setConfigureReceipt] = useState<string>('');
+  const [configuring, setConfiguring] = useState(false);
+  // 已接入后的「重新配置」：临时切回接入状态条，让复制 / 一键接入重新可用。
+  const [reconfiguring, setReconfiguring] = useState(false);
+  const moreOpen = moreOpenProp ?? localMore;
+  const subOpen = subOpenProp ?? localSub;
+  const toggleMore = onToggleMore ?? (() => setLocalMore((v) => !v));
+  const toggleSub = onToggleSub ?? (() => setLocalSub((v) => !v));
   const mounted = useRef(true);
   const receiptTimerRef = useRef<number | undefined>(undefined);
   const copyTimerRef = useRef<number | undefined>(undefined);
@@ -383,6 +436,37 @@ export function SettingsAi({
     },
     [notify],
   );
+
+  /** 一键接入：成功回显写入的客户端名，失败 / 无通道都显式上屏，绝不静默（铁律 4）。 */
+  const handleConfigure = useCallback(async (): Promise<void> => {
+    if (onConfigure === undefined) {
+      if (mounted.current) setConfigureReceipt('一键接入不可用：当前宿主未提供配置通道。');
+      return;
+    }
+    setConfiguring(true);
+    try {
+      const r = await onConfigure();
+      if (!mounted.current) return;
+      // CLI 业务失败按契约走 ok:true + errors[]，故 written 与 errors 同时非空是常态：
+      // 两列都上屏，别把已写入的客户端名吞成一句笼统的「未完成」。
+      if (r.written.length > 0 && r.errors.length > 0) {
+        setConfigureReceipt(
+          `已写入 ${r.written.map((w) => w.name).join('、')} 的配置；其余未完成：${r.errors.map((e) => e.message).join('；')}`,
+        );
+      } else if (r.errors.length > 0) {
+        setConfigureReceipt(`一键接入未完成：${r.errors.map((e) => e.message).join('；')}`);
+      } else if (r.written.length > 0) {
+        setConfigureReceipt(`已写入 ${r.written.map((w) => w.name).join('、')} 的配置`);
+        setReconfiguring(false);
+      } else {
+        setConfigureReceipt('未写入任何客户端配置：没有检测到可写入的客户端。');
+      }
+    } catch (err) {
+      if (mounted.current) setConfigureReceipt(`一键接入失败：${errText(err)}`);
+    } finally {
+      if (mounted.current) setConfiguring(false);
+    }
+  }, [onConfigure]);
 
   const classify = useCallback((s: McpStatus): Phase => classifyMcpPhase(s), []);
 
@@ -504,6 +588,32 @@ export function SettingsAi({
         ? `http://127.0.0.1:${status.port}/mcp`
         : '';
 
+  // 主面板三态：未启用 / 等待首次连接 / 已接入。已接入只认接入台账命中（真源＝connections）。
+  const connectedNames = connections.map((c) => splitClientId(c.clientId).name);
+  const live = enabled && connectedNames.length > 0 && !reconfiguring;
+  const lampState: 'off' | 'wait' | 'live' = !enabled ? 'off' : live ? 'live' : 'wait';
+  const lampText =
+    lampState === 'off'
+      ? '未启用'
+      : lampState === 'wait'
+        ? '等待首次连接'
+        : connectedNames.length === 1
+          ? `已接入 · ${connectedNames[0]}`
+          : `已接入 · ${connectedNames.length} 个客户端`;
+  // 客户端 chips 与计数一律取自宿主回传的 harnesses[].name（零硬编码）。
+  const detected = harnesses?.filter((h) => h.detected === true) ?? [];
+  const discoveredText =
+    harnesses === undefined
+      ? '客户端信息暂不可用'
+      : detected.length > 0
+        ? `检测到本机 ${detected.length} 个客户端`
+        : '暂未检测到客户端';
+  const liveTitle =
+    connectedNames.length === 1
+      ? `${connectedNames[0]} 已连上`
+      : `${connectedNames.length} 个客户端已连上`;
+  const latestTs = connections[0]?.ts;
+
   /** 读数卡（UI-11）：一主两辅——「已握手客户端」是唯一大数（hero），另外两枚收成右侧
       紧凑 chip。DOM 顺序保持「并发 → 授权 → 握手」不变（读屏顺序与既有判据都钉它），
       主次靠 CSS grid 的显式落位表达，不靠重排 DOM。未知（null）显「—」并弱化（UI-02）。 */
@@ -527,6 +637,178 @@ export function SettingsAi({
 
   return (
     <section className="settings-ai" aria-label="AI 接入" id="mcp-sec-overview">
+      {/* ===== 主面板：默认态只显示下面三块，其余细节全部折叠（约 490px 首屏） ===== */}
+      <div className="settings-ai-hero">
+        <div className="settings-ai-hero-copy">
+          <div className="settings-ai-eyebrow">Agent workspace</div>
+          <h2 className="settings-ai-hero-title">让 Agent 用上这台编辑器</h2>
+          <p className="settings-ai-hero-sub">
+            把检索、诊断、编辑与运行能力接进你的 Agent。开一次，之后不用再管。
+          </p>
+        </div>
+        <div className="settings-ai-lamp-wrap">
+          <div className={`settings-ai-lamp settings-ai-lamp--${lampState}`} aria-hidden="true" />
+          <div className={`settings-ai-lamp-txt settings-ai-lamp-txt--${lampState}`}>{lampText}</div>
+        </div>
+      </div>
+
+      {/* 启用开关行：复用现有 Switch；本行同时是设置搜索「启用 MCP 服务」行锚点（UI-36） */}
+      <div className="settings-ai-master" data-settings-key="ai.service">
+        <label className="settings-ai-toggle">
+          <Switch
+            checked={enabled}
+            disabled={phase === 'busy' || phase === 'loading'}
+            onChange={(next) => void (next ? start() : stop())}
+            label="启用 MCP 服务"
+          />
+        </label>
+        <div className="settings-ai-master-copy">
+          <div className="settings-ai-master-label">启用 Agent 接入</div>
+          <div className="settings-ai-master-note">
+            {enabled ? '仅监听本机回环；凭据每次启动自动轮换' : '打开后会自动发现本机客户端'}
+          </div>
+        </div>
+        <span className={`settings-ai-pill${enabled ? ' settings-ai-pill--ok' : ''}`}>
+          {enabled ? '服务运行中' : '服务未启动'}
+        </span>
+      </div>
+
+      {/* 接入状态条：未接入＝客户端 chips + 复制 / 一键接入；已接入＝成功条（两态互斥） */}
+      <div className="settings-ai-connect-sec">
+        <div className="settings-ai-connect-head">
+          <span className="settings-ai-connect-title">接入你的 Agent</span>
+          <span className="settings-ai-connect-note">{discoveredText}</span>
+        </div>
+        {live ? (
+          <div className="settings-ai-live">
+            <div className="settings-ai-live-copy">
+              <div className="settings-ai-live-big"><em>{liveTitle}</em> · 可以开始干活了</div>
+              <div className="settings-ai-live-sub">
+                {[
+                  connectedNames.length > 1 ? connectedNames.join('、') : '',
+                  latestTs !== undefined ? `最近一次调用 ${formatRelativeTime(latestTs)}` : '',
+                  '自动重连已开启',
+                ].filter((s) => s !== '').join(' · ')}
+              </div>
+            </div>
+            <div className="settings-ai-live-stats">
+              <div className="settings-ai-live-stat">
+                <b>{connectedNames.length}</b><span>已连客户端</span>
+              </div>
+              <div className="settings-ai-live-stat">
+                <b>{harnesses === undefined ? '—' : detected.length}</b><span>本机客户端</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="settings-ai-btn"
+              onClick={() => {
+                setReconfiguring(true);
+                setConfigureReceipt('');
+              }}
+            >
+              重新配置
+            </button>
+          </div>
+        ) : (
+          <div className="settings-ai-connect">
+            <div className="settings-ai-connect-top">
+              <div className="settings-ai-clients-chips">
+                {harnesses === undefined ? (
+                  <span className="settings-ai-client-empty">正在获取本机客户端信息…</span>
+                ) : detected.length > 0 ? (
+                  detected.map((h) => (
+                    <span
+                      key={h.id}
+                      className={`settings-ai-client-chip${h.configured === true ? ' settings-ai-client-chip--done' : ''}`}
+                    >
+                      <span className="settings-ai-client-dot" />{h.name}
+                    </span>
+                  ))
+                ) : (
+                  <span className="settings-ai-client-empty">未检测到客户端，可复制配置手动接入</span>
+                )}
+              </div>
+              <div className="settings-ai-connect-actions">
+                <button
+                  type="button"
+                  className="settings-ai-btn"
+                  onClick={() => void copyWithFeedback('config', clientConfigSnippet())}
+                >
+                  {copiedKey === 'config' ? '已复制 ✓' : '复制配置'}
+                </button>
+                <button
+                  type="button"
+                  className="settings-ai-btn settings-ai-btn--primary"
+                  disabled={configuring}
+                  onClick={() => void handleConfigure()}
+                >
+                  {configuring ? '接入中…' : '一键接入'}
+                </button>
+              </div>
+            </div>
+            <div className="settings-ai-connect-foot">
+              {configureReceipt !== '' ? (
+                <span className="settings-ai-connect-receipt">
+                  <span className="settings-ai-tick">✓</span>{configureReceipt}
+                </span>
+              ) : (
+                <span>配置用绝对路径写入，凭据与端口不进任何配置文件。</span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 宿主客户端发现失败：独立回执上屏，不静默装作零客户端（铁律 4） */}
+      {harnessNote !== undefined && harnessNote !== '' && (
+        <p className="settings-ai-harness-note" aria-live="polite">{harnessNote}</p>
+      )}
+
+      {/* ===== 一层折叠：更多设置（默认关闭） ===== */}
+      <div className="settings-ai-more">
+        <div className="settings-ai-more-row">
+          <button
+            type="button"
+            className={`settings-ai-more-toggle${moreOpen ? ' open' : ''}`}
+            aria-expanded={moreOpen}
+            onClick={toggleMore}
+          >
+            <span className="settings-ai-chev" aria-hidden="true" />更多设置
+          </button>
+          <span className="settings-ai-more-hint">能力面 · 工作区 · 高级</span>
+        </div>
+        <div className="settings-ai-more-body" hidden={!moreOpen}>
+          {/* 第一层：能力面概览（静态信息，不放假交互、不编造读数） */}
+          <div className="settings-ai-frow">
+            <div className="settings-ai-frow-k">能力档位</div>
+            <div className="settings-ai-frow-v">完整档 · 检索、诊断、编辑与运行</div>
+          </div>
+          <div className="settings-ai-frow">
+            <div className="settings-ai-frow-k">可写工作区</div>
+            <div className="settings-ai-frow-v">写操作只落在当前工作区，由编辑器自身约束</div>
+          </div>
+          <div className="settings-ai-chips">
+            <span className="settings-ai-chips-lead">默认能力</span>
+            {['读项目与语义检索', '改文档与快速修复', '文件树与任务', '无头工作台'].map((c) => (
+              <span key={c} className="settings-ai-chip">{c}</span>
+            ))}
+          </div>
+          <div className="settings-ai-promise">
+            游戏目录始终只读、写操作留在工作区，<strong>由编辑器自身保证</strong>。这是边界，不需要你逐项放行。
+          </div>
+
+          {/* 二级折叠：现有全部详细面板只是默认藏起来，一个都没删 */}
+          <button
+            type="button"
+            className={`settings-ai-sub-toggle${subOpen ? ' open' : ''}`}
+            aria-expanded={subOpen}
+            onClick={toggleSub}
+          >
+            <span className="settings-ai-chev" aria-hidden="true" />
+            逐工具审批 · 会话与撤销 · 凭据与端点 · 调用审计
+          </button>
+          <div className="settings-ai-sub-body" hidden={!moreOpen || !subOpen}>
       {/* 页内分段导航（UI-19）：3101px 长卷收成三段可点；样式类见 settings-ai.css `mcp-subnav` */}
       <nav className="mcp-subnav" aria-label="AI 接入页内分段">
         {MCP_SUBNAV_SECTIONS.map((item) => (
@@ -544,8 +826,7 @@ export function SettingsAi({
         <div className="settings-ai-head-copy">
           <h2>AI 接入（MCP Server）</h2>
           <p className="settings-ai-hint">
-            把编辑器能力开放给 Codex / DeepSeek Harness 等外部 AI。服务仅监听回环，
-            需 Bearer token 与逐会话授权；危险工具逐项批准。
+            把检索、诊断、编辑与运行能力接进你的 Agent。开一次，之后不用再管。
           </p>
         </div>
         {/* 徽标只留短态（UI-27）：完整状态句在下方状态条 */}
@@ -570,20 +851,6 @@ export function SettingsAi({
             <Icon name="refresh" size="xs" />更新于 {formatAgeSeconds(Math.max(0, Math.floor((nowMs - lastUpdated) / 1000)))}
           </button>
         )}
-      </div>
-
-      {/* 主操作前置（UI-13）：开关挪到状态头之后、读数卡之前，首屏就能完成「开启」这一步；
-          本行同时是设置搜索「启用 MCP 服务」的行锚点（UI-36，键与索引条目逐字一致） */}
-      <div className="settings-ai-row settings-ai-controls" data-settings-key="ai.service">
-        <label className="settings-ai-toggle">
-          <Switch
-            checked={enabled}
-            disabled={phase === 'busy' || phase === 'loading'}
-            onChange={(next) => void (next ? start() : stop())}
-            label="启用 MCP 服务"
-          />
-          <span>启用 MCP 服务</span>
-        </label>
       </div>
 
       {/* 三个读数拆开：并发连接 ≠ 已授权会话 ≠ 已握手客户端（旧实现把三者混成 clients）；
@@ -794,6 +1061,9 @@ export function SettingsAi({
           <p>当前没有已授权会话。客户端首次握手后仍需在此逐项批准工具。</p>
         )}
       </div>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
@@ -832,6 +1102,10 @@ export const MCP_SETTINGS_COMMANDS = {
   stop: 'mcp_stop',
   /** additive：端点内存接入台账（只读，服务未启动时显式报错）。 */
   connectionsQuery: 'mcp_connections_query',
+  /** additive：本机客户端发现（只读；失败须单独上屏，绝不兜底假数据）。 */
+  harnessQuery: 'mcp_harness_query',
+  /** additive：一键写入各客户端配置（原子替换 + 逐项回执）。 */
+  harnessConfigure: 'mcp_harness_configure',
 } as const;
 
 /** Rust `mcp/scope.rs::McpScopeState`（serde camelCase 已保证字段名）。 */
@@ -864,6 +1138,73 @@ export interface McpAuditEntryRaw {
   readonly note?: string;
   /** 宿主侧真读数（B5）；缺真源就整格缺席，不拿估算冒充实测。 */
   readonly elapsedMs?: number;
+}
+
+/**
+ * `mcp_harness_query` 回执形状闸：只认 `{ok:true, harnesses:[{id,name,configPath}…]}`。
+ * 脏数据 / 缺字段如实返回 null ⇒ 编排层走独立 note 分支，**绝不兜底空数组冒充「零客户端」**
+ * （铁律 4）。客户端名一律由数据带进来，界面不含任何具体名字面量。
+ */
+function parseHarnesses(raw: unknown): readonly HarnessView[] | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const box = raw as { ok?: unknown; harnesses?: unknown };
+  if (box.ok !== true || !Array.isArray(box.harnesses)) return null;
+  const out: HarnessView[] = [];
+  for (const h of box.harnesses) {
+    if (typeof h !== 'object' || h === null) return null;
+    const e = h as Record<string, unknown>;
+    if (
+      typeof e.id !== 'string' ||
+      typeof e.name !== 'string' ||
+      typeof e.configPath !== 'string'
+    ) {
+      return null;
+    }
+    out.push({
+      id: e.id,
+      name: e.name,
+      configPath: e.configPath,
+      ...(typeof e.format === 'string' ? { format: e.format } : {}),
+      ...(typeof e.detected === 'boolean' ? { detected: e.detected } : {}),
+      ...(typeof e.configured === 'boolean' ? { configured: e.configured } : {}),
+    });
+  }
+  return out;
+}
+
+/** `mcp_harness_configure` 回执 → 只投影 written / errors 两列（脏码不进界面）。 */
+function parseConfigureResult(raw: unknown): HarnessConfigureResult {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('配置命令返回了无法识别的数据');
+  }
+  const box = raw as { ok?: unknown; written?: unknown; errors?: unknown; message?: unknown };
+  const messages = Array.isArray(box.errors)
+    ? box.errors.map((e) =>
+        typeof e === 'object' && e !== null && typeof (e as { message?: unknown }).message === 'string'
+          ? (e as { message: string }).message
+          : String(e),
+      )
+    : [];
+  const written = Array.isArray(box.written)
+    ? box.written
+        .filter(
+          (w): w is { name: string } =>
+            typeof w === 'object' && w !== null && typeof (w as { name?: unknown }).name === 'string',
+        )
+        .map((w) => ({ name: w.name }))
+    : [];
+  const errors = messages.map((message) => ({ message }));
+  // 失败有两条通路：Rust Err(String) 让 invoke reject（调用方 catch 上屏）；CLI 回
+  // ok:false 对象时，只要 written 非空就是部分成功——两列都带回，别把已写入的客户端名
+  // 吞成一句失败。只有 written 也空才当整体失败把原文抛出（铁律 4）。
+  if (box.ok !== true && written.length === 0) {
+    const detail =
+      typeof box.message === 'string' && box.message !== ''
+        ? box.message
+        : messages.filter((m) => m !== '').join('；') || '配置命令未成功';
+    throw new Error(detail);
+  }
+  return { written, errors };
 }
 
 /** 仍有效的会话（撤销过的不算已连接；不编造）。 */
@@ -1071,6 +1412,11 @@ export interface AiAccessSectionProps {
    * 命令面板动作；不传则退回两枚具名特权工具（旧消费方零改动）。
    */
   readonly candidateTools?: readonly string[];
+  /**
+   * 本机客户端发现结果（additive，2026-11-07）：注入后**跳过**宿主查询，单测可直接给两组
+   * 不同假数据验证名字 / 计数随数据变化。生产由本组件用 `mcp_harness_query` 拉取。
+   */
+  readonly harnesses?: readonly HarnessView[];
 }
 
 /**
@@ -1085,6 +1431,7 @@ export function AiAccessSection({
   onCopy,
   onReveal,
   onNotify,
+  harnesses: harnessesProp,
 }: AiAccessSectionProps): ReactElement {
   // runner 每次渲染可能是新引用 ⇒ 收进 ref，再包一层恒定的 `run`，避免 refresh 的
   // useCallback 依赖抖动导致 useEffect 反复刷新（铁律：不静默地刷爆 IPC）。
@@ -1102,6 +1449,12 @@ export function AiAccessSection({
   // additive（接入可见性）：端点内存接入台账；读失败单独上屏，不连累既有三块面板。
   const [connections, setConnections] = useState<readonly McpClientConnection[]>([]);
   const [connectionNote, setConnectionNote] = useState<string>('');
+  // 主面板两层折叠：统一门控 SettingsAi 与下方 advanced 面板（ApprovalUi / AuditPanel）。
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [subOpen, setSubOpen] = useState(false);
+  // 本机客户端发现（additive）：注入 seam 优先；生产查询失败单独上屏，绝不兜底假数据。
+  const [harnesses, setHarnesses] = useState<readonly HarnessView[] | undefined>(harnessesProp);
+  const [harnessNote, setHarnessNote] = useState<string>('');
   // UI-01：SettingsAi 每次读数经 onStatus 回传；仅 enabled 时才查台账——服务未启动不查、
   // 不报「读取失败」，disabled 时清空台账与警告。
   const [mcpStatus, setMcpStatus] = useState<McpStatus | null>(null);
@@ -1124,6 +1477,41 @@ export function AiAccessSection({
   const onStatus = useCallback((s: McpStatus | null): void => {
     if (mounted.current) setMcpStatus(s);
   }, []);
+
+  /**
+   * 生产路径：拉取本机客户端发现。注入 seam 优先（单测不发这条 IPC）；查询失败或回执脏
+   * ⇒ 单独上屏 note，且 `harnesses` 保持 undefined（＝信息不可用），**绝不兜底空数组装作
+   * 「没有客户端」**（铁律 4），也不连累既有 scope / audit 面板。
+   */
+  useEffect(() => {
+    if (harnessesProp !== undefined) return;
+    let cancelled = false;
+    run(MCP_SETTINGS_COMMANDS.harnessQuery)
+      .then((raw) => {
+        if (cancelled || !mounted.current) return;
+        const list = parseHarnesses(raw);
+        if (list === null) {
+          setHarnessNote('本机客户端发现返回了无法识别的数据；未据此编造客户端列表。');
+          return;
+        }
+        setHarnesses(list);
+        setHarnessNote('');
+      })
+      .catch((err) => {
+        if (!cancelled && mounted.current) {
+          setHarnessNote(`本机客户端发现失败：${errText(err)}`);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [run, harnessesProp]);
+
+  /** 「一键接入」生产实现：调 `mcp_harness_configure`，投影 written / errors，失败显式上抛。 */
+  const onConfigure = useCallback(async (): Promise<HarnessConfigureResult> => {
+    const raw = await run(MCP_SETTINGS_COMMANDS.harnessConfigure, {});
+    return parseConfigureResult(raw);
+  }, [run]);
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -1261,48 +1649,60 @@ export function AiAccessSection({
         onRevoke={(id) => void onRevoke(id)}
         revokeDisabled={busy}
         onNotify={notify}
+        harnesses={harnesses}
+        harnessNote={harnessNote}
+        onConfigure={onConfigure}
+        moreOpen={moreOpen}
+        subOpen={subOpen}
+        onToggleMore={() => setMoreOpen((v) => !v)}
+        onToggleSub={() => setSubOpen((v) => !v)}
         {...(onCopy !== undefined ? { onCopy } : {})}
         {...(onReveal !== undefined ? { onReveal } : {})}
       />
-      {/* UI-35：提示行不是 live region（全页唯一 role="status" 在状态条），
-          动态出现的警告用 aria-live="polite" 保持可感知但不抢播报 */}
-      {connectionNote !== '' && (
-        <p className="settings-mcp-note settings-mcp-note--warn" aria-live="polite">
-          {connectionNote}
-        </p>
-      )}
+      {/* 二级折叠的 advanced 面板：与 SettingsAi 的 sub-body 同一门控（一层 + 二层都展开
+          才可见）。DOM 仍是 `.settings-mcp` 的直接子 section 语义（CSS 已并列选择器），
+          默认态只是隐藏，现有功能一个都没删、展开后照常操作。 */}
+      <div className="settings-mcp-advanced" hidden={!moreOpen || !subOpen}>
+        {/* UI-35：提示行不是 live region（全页唯一 role="status" 在状态条），
+            动态出现的警告用 aria-live="polite" 保持可感知但不抢播报 */}
+        {connectionNote !== '' && (
+          <p className="settings-mcp-note settings-mcp-note--warn" aria-live="polite">
+            {connectionNote}
+          </p>
+        )}
 
-      {/* 页内导航与搜索的「授权」段锚（UI-19 / UI-36）：授权 / 审计两段的 DOM 住在
-          并发车道的组件里，锚挂在本编排层；零高空锚不占语义，滚动与搜索跳转都认它 */}
-      <div id="mcp-sec-approval" data-settings-key="ai.approval" aria-hidden="true" />
+        {/* 页内导航与搜索的「授权」段锚（UI-19 / UI-36）：授权 / 审计两段的 DOM 住在
+            并发车道的组件里，锚挂在本编排层；零高空锚不占语义，滚动与搜索跳转都认它 */}
+        <div id="mcp-sec-approval" data-settings-key="ai.approval" aria-hidden="true" />
 
-      {/* 写前 diff：当前没有挂起的写请求，故 before/after 如实为空（不编造文件内容）。
-          approvedTools：授权台账里本会话已批准的工具，批准 / 撤销后随刷新在面板翻转（不静默）。 */}
-      <ApprovalUi
-        clientId={clientId}
-        pending={pending}
-        roots={roots}
-        before=""
-        after=""
-        approvedTools={approvedTools}
-        candidateRootIds={rootCandidates}
-        approvedRootIds={approvedRootIds}
-        {...(rootEnumerationNote !== undefined ? { rootEnumerationNote } : {})}
-        onApprove={(batch) => void onApprove(batch)}
-      />
+        {/* 写前 diff：当前没有挂起的写请求，故 before/after 如实为空（不编造文件内容）。
+            approvedTools：授权台账里本会话已批准的工具，批准 / 撤销后随刷新在面板翻转（不静默）。 */}
+        <ApprovalUi
+          clientId={clientId}
+          pending={pending}
+          roots={roots}
+          before=""
+          after=""
+          approvedTools={approvedTools}
+          candidateRootIds={rootCandidates}
+          approvedRootIds={approvedRootIds}
+          {...(rootEnumerationNote !== undefined ? { rootEnumerationNote } : {})}
+          onApprove={(batch) => void onApprove(batch)}
+        />
 
-      {/* UI-14：撤销入口已并入上方「已授权会话」行内，独立撤销卡删除——
-          页面只出现一次 clientId 列表 */}
+        {/* UI-14：撤销入口已并入上方「已授权会话」行内，独立撤销卡删除——
+            页面只出现一次 clientId 列表 */}
 
-      {/* 页内导航与搜索的「审计」段锚（UI-19 / UI-36） */}
-      <div id="mcp-sec-audit" data-settings-key="ai.audit" aria-hidden="true" />
-      <AuditPanel entries={audit} />
+        {/* 页内导航与搜索的「审计」段锚（UI-19 / UI-36） */}
+        <div id="mcp-sec-audit" data-settings-key="ai.audit" aria-hidden="true" />
+        <AuditPanel entries={audit} />
 
-      {note !== '' && (
-        <p className="settings-mcp-note" aria-live="polite">
-          {note}
-        </p>
-      )}
+        {note !== '' && (
+          <p className="settings-mcp-note" aria-live="polite">
+            {note}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

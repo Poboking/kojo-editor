@@ -1,6 +1,6 @@
 # kojo-editor · MCP 外部客户端接入指南
 
-> 面向：Codex CLI / DeepSeek Harness / 通用 MCP 客户端。
+> 面向：**任意支持 MCP 的 Agent Harness**（见 §4 适配表；客户端名不写死在产品里）。
 > 协议：MCP 2026-07-28。设计决策真源：`docs/adr/0013-mcp-transport-and-session-scope.md`。
 > 能力注册表唯一真源：`packages/mcp-host/src/index.ts`（冻结契约 v1）。
 
@@ -16,10 +16,10 @@ kojo-editor 把编辑器能力以 MCP 暴露给本机 AI 客户端。客户端**
 
 ## 1. 启用（编辑器侧：「设置 › AI 接入」）
 
-1. 打开编辑器「**设置 › AI 接入**」。首屏自上而下：**状态徽标 + 状态条 + 「启用 MCP 服务」开关**，再往下才是读数与接入向导——开服务这一步在第一屏就能完成。
-   - **状态徽标**只给短态词：`读取中` / `未启动` / `未授权` / `待握手` / `已接入` / `失败` / `处理中`；长解释放给状态行，不把头部顶满。
-   - **状态条**是全页唯一的状态陈述：一句短状态句 + 端口与下一步（不再复读下方读数），右侧「更新于 N 秒前」胶囊可点手动刷新；操作回执（「token 已轮换」「启动失败：…」）优先显示，且保留到下一次操作，不会被周期刷新冲掉。已接入的正面回执（客户端名 + 相对时间）在下方「接入确认」卡，两处不重复。
-   - **读数一主两辅**：「已握手客户端」是唯一大数，另两枚（瞬时并发连接 / 已授权会话）收成紧凑 chip。拿到真值才显示数字；读不到（读取中、读取失败）一律显示 `—` 并弱化，绝不把「不知道」画成 `0`；服务未启动时整块隐藏，首屏不铺 `0 / 0 / 0`。
+1. 打开编辑器「**设置 › AI 接入**」。主面板一屏只讲三件事：**① 一句承诺 + 状态灯**（这台编辑器是 Agent 的工作台，不是授权台）、**② 启用开关**（开一次，之后不用再管）、**③ 接入状态条**（本机检测到哪些 Agent 客户端、一键接入、是否已连上）。客户端名与数量来自宿主发现结果，界面不写死任何产品名。
+   - **状态灯**三态：未启用 / 等待首次连接 / 已接入；已接入时显示回传的客户端名或「N 个客户端」。
+   - **接入状态条**是全页唯一的状态陈述；操作回执（「token 已轮换」「启动失败：…」）优先显示，且保留到下一次操作，不会被周期刷新冲掉。
+   - **详细设置默认全部折叠**在底部一行「更多设置」里，内部再收一层：读数一主两辅（读不到一律 `—`，绝不把「不知道」画成 `0`）、逐工具审批、会话与撤销、凭据与端点、调用审计。功能一个不删，只是不占首屏——绝大多数用户不需要看见它们。
 2. 打开「**启用 MCP 服务**」开关（Rust `mcp_start(enabled=true)`）。开启后，编辑器在 `app_data_dir` 写入**发现文件** `mcp-endpoint.json`，形如：
 
    ```json
@@ -38,7 +38,9 @@ kojo-editor 把编辑器能力以 MCP 暴露给本机 AI 客户端。客户端**
 
 「接入确认」区按连接状态**二选一**显示，不再同时出现引导与回执：
 
-**未接入：三步向导。** ① 开启 MCP 服务 → ② 复制客户端配置 → ③ 等待首次握手。
+**未接入：一键接入。** 主面板列出宿主发现的本机 Agent 客户端，点「一键接入」即按 §4 的
+adapter 逐个写入用户级配置（绝对路径 shim），重启客户端后首次调用自动连上；
+不希望编辑器写配置时可用「复制配置」手工粘贴。
 配置只指向 `node tools/kojo-mcp.mjs`，**不含 token / 端口 / 主机地址**
 （token 由 shim 运行时从发现文件读），可安全粘进任何客户端配置。
 
@@ -69,7 +71,9 @@ id 收进悬浮提示），加一条**发现文件路径胶囊**（中间省略�
 `mcp_audit.jsonl`；`mcp_stop` / token 轮换即清空，旧读数不会冒充「还连着」。
 接入事件是宿主 → WebView 的 UI 通知，**不是** MCP server→client 协议通知，线协议一字未改。
 
-页面上其余两块也按同一目标态呈现：
+页面上其余详细面板**全部收在底部「更多设置」折叠里，默认不占首屏**（内部再收一层高级项）。
+游戏目录只读、写域限常驻可写根、`exportFile` 唯一域外通道这些边界由编辑器内核保证，
+**不是需要用户在界面上逐项批准的开关**；权限决策交给 Agent 客户端自己。展开后各面板仍按同一目标态呈现：
 
 - **已授权会话是一张表**：客户端 / 档位 / 连接态（已接入 / 未接入）/ 最近握手 / 行内撤销，
   全页只出现这一次客户端列表；撤销动作走宿主命令 `mcp_revoke`，语义不变。
@@ -121,7 +125,8 @@ shim 按**当前平台**自动定位 Tauri `app_data_dir()`（应用标识 `dev.
 
 - 设置页「轮换 token」→ 编辑器重写 `mcp-endpoint.json` 与 Bearer 校验用 token → 旧 token 立即失效（HTTP 401）。
 - shim **每次启动**都重新读发现文件，因此轮换后**重启客户端 / shim 即可**，无需改配置。
-- **绝不**把 token 写进 `codex.toml` / `*.json` 示例、环境变量提交物、日志或 stdout：
+- **绝不**把 token 写进任何客户端配置（TOML / JSON / JSONC / YAML，含 §4 自动写入的产物）、
+  示例文件、环境变量提交物、日志或 stdout：
   - 示例配置里没有 token 字段；token 一律运行时从发现文件读；
   - shim 的所有失败提示只描述失败类型与处置，从不回显 token 值；
   - 仅 CI / 端口转发场景才用 `KOJO_MCP_TOKEN` 覆盖，且只经进程环境注入，不落盘。
@@ -167,19 +172,106 @@ node tools/kojo-mcp.mjs
 不装载 kernel、不读写项目文件、不新增外部 npm 依赖、不打包 Node sidecar、不自动拉起编辑器、
 不缓存 token。真正的会话、能力注册表与授权都在已运行的编辑器进程内。
 
-## 4. 客户端配置示例
+## 4. 常见 Agent Harness 的 MCP 接入适配
+
+### 4.1 为什么要适配
+
+MCP 的传输是一致的（stdio 换行帧），但**各家配置文件落点、文件格式与字段形状互不相同**：
+顶层键有 `mcpServers` / `servers` / `context_servers` / `mcp` / `mcp_servers` / `extensions`；
+格式有 JSON、JSONC、TOML、YAML；stdio entry 有 `command+args`、`command:[...]`、`cmd+args`，
+环境变量名有 `env` / `environment` / `envs` 三种；部分客户端还要求显式 `type` 或 `source`。
+照抄一份「通用 JSON」到所有客户端会静默写坏配置——所以适配必须是**逐项的**。
+
+本项目的做法是：**一个 adapter 注册表 = 一条真源**。
+
+- `tools/mcp-harness.mjs`：26 个 adapter 的路径解析、发现、配置生成、合并写入、卸载、`doctor` 自检；
+  同时是 CLI（`detect` / `connect` / `disconnect` / `doctor`，`--json` 输出机器可读结果）。
+- Tauri 宿主侧 `mcp_harness_query` / `mcp_harness_configure`：把 CLI 桥给 WebView，**只读 JSON、透传结果**，
+  不自己解析任何客户端配置，也不硬编码任何 Harness 名。
+- 设置页「AI 接入」只消费宿主回传的 `harnesses[]`，客户端名、检测数量、已连数量全部由数据驱动，
+  **界面里没有任何具体 Harness 名字面量**。换一个 Harness 生态，不需要改 UI 文案。
+
+### 4.2 一键接入（默认路径）
+
+主面板「一键接入」→ `mcp_harness_configure` → 对所有 `detected` 的 adapter 逐个写入**用户级**配置：
+
+1. 只 upsert 名为 `kojo` 的那一项，完整保留用户已有的其它 server、注释与键顺序；
+2. 写盘走「临时文件 → rename」原子替换，写前留一份 `<file>.kojo-bak`；任一项失败写进 `errors` 并上屏，
+   **不静默跳过、不伪造成功、不拖累其它客户端**；
+3. 重复接入幂等；断开接入只删自己那一项，可撤销；
+4. 重启对应客户端（或在 MCP 面板刷新）后首次调用即自动连上。
+
+未检测到任何客户端、或不想让编辑器写配置文件时，仍可用「复制配置」手工粘贴，或直接用 §4.5 的样例。
+
+**当前边界（如实）**：宿主按 `KOJO_TOOLS_DIR` → 从可执行文件路径逐级向上找 `tools/mcp-harness.mjs`
+→ 编译期仓库根 的顺序定位 CLI，因此一键接入面向**从源码运行的编辑器**；
+`node` 是外部运行时，不打包 sidecar。将来做安装包分发时，需要把 `tools/kojo-mcp.mjs` 与
+`tools/mcp-harness.mjs` 注册为 Tauri resource 并让宿主从 `resource_dir()` 解析——届时才算覆盖打包形态。
+定位失败会显式报错并列出尝试过的路径，不静默降级、不写假配置。
+
+### 4.3 适配规范总表（26 项）
+
+路径中 `~` = 用户主目录；Windows 的 `<APPDATA>` = `%APPDATA%`，`<VSCODE_USER>` = `<APPDATA>/Code/User`（macOS
+为 `~/Library/Application Support/Code/User`，Linux 为 `$XDG_CONFIG_HOME/Code/User`）。默认只写**用户级**路径，
+项目级路径仅作元数据保留，避免污染用户仓库。
+
+| id | 显示名 | 用户级配置路径 | 格式 | 顶层键 | stdio entry 形状 |
+| --- | --- | --- | --- | --- | --- |
+| `claude-code` | Claude Code | `~/.claude.json` | JSON | `mcpServers` | `{command,args}` |
+| `claude-desktop` | Claude Desktop | `<APPDATA>/Claude/claude_desktop_config.json` | JSON | `mcpServers` | `{command,args}` |
+| `cursor` | Cursor | `~/.cursor/mcp.json` | JSON | `mcpServers` | `{command,args}` |
+| `windsurf` | Windsurf | `~/.codeium/windsurf/mcp_config.json` | JSON | `mcpServers` | `{command,args}` |
+| `vscode` | VS Code | `<VSCODE_USER>/mcp.json` | JSON | **`servers`** | `{type:"stdio",command,args}` |
+| `cline` | Cline | `<VSCODE_USER>/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` | JSON | `mcpServers` | `{command,args,disabled:false}` |
+| `cline-cli` | Cline CLI | `$CLINE_DIR` 或 `~/.cline` → `data/settings/cline_mcp_settings.json` | JSON | `mcpServers` | `{command,args,disabled:false}` |
+| `codex` | Codex | `$CODEX_HOME` 或 `~/.codex/config.toml` | **TOML** | `[mcp_servers.kojo]` | `command` / `args` |
+| `gemini-cli` | Gemini CLI | `~/.gemini/settings.json` | JSON | `mcpServers` | `{command,args}` |
+| `zed` | Zed | `<APPDATA>/Zed/settings.json`；Linux `$XDG_CONFIG_HOME/zed/settings.json` | JSON | **`context_servers`** | `{source:"custom",command,args,env:{}}` |
+| `opencode` | OpenCode | `~/.config/opencode/opencode.jsonc`（或 `.json`） | JSONC | **`mcp`** | `{type:"local",command:[…],environment:{},enabled:true}` |
+| `continue` | Continue | `~/.continue/config.yaml` | **YAML** | `mcpServers`（列表） | `{name,type:"stdio",command,args}` |
+| `goose` | Goose | `<APPDATA>/Block/goose/config/config.yaml`；其它 `~/.config/goose/config.yaml` | YAML | **`extensions`**（列表） | `{name,cmd,args,envs:{},type:"stdio",timeout:300}` |
+| `antigravity` | Antigravity | `~/.gemini/config/mcp_config.json` | JSON | `mcpServers` | `{command,args}` |
+| `kiro-cli` | Kiro CLI | `~/.kiro/settings/mcp.json` | JSON | `mcpServers` | `{command,args}` |
+| `kilo-code` | Kilo Code | `$XDG_CONFIG_HOME/kilo` 或 `~/.config/kilo/kilo.jsonc`（Windows 同） | JSONC | **`mcp`** | `{type:"local",command:[…],environment:{},enabled:true}` |
+| `kimi-code` | Kimi Code | `$KIMI_CODE_HOME` 或 `~/.kimi-code/mcp.json` | JSON | `mcpServers` | `{transport:"stdio",command,args}` |
+| `hermes` | Hermes Agent | `$HERMES_HOME` 或 `~/.hermes`；Windows 默认 `%LOCALAPPDATA%/hermes` → `config.yaml` | YAML | **`mcp_servers`** | 具名映射 |
+| `github-copilot-cli` | GitHub Copilot CLI | `$COPILOT_HOME` 或 `~/.copilot/mcp-config.json` | JSON | `mcpServers` | `{type:"stdio",command,args,tools:["*"]}` |
+| `grok-build` | Grok Build | `$GROK_HOME` 或 `~/.grok/config.toml` | TOML | `[mcp_servers.kojo]` | `command` / `args` |
+| `junie` | Junie | `$JUNIE_HOME` 或 `~/.junie/mcp/mcp.json` | JSON | `mcpServers` | `{command,args}` |
+| `mastracode` | Mastra Code | `~/.mastracode/mcp.json` | JSON | `mcpServers` | `{command,args}` |
+| `pi` | Pi | `$PI_CODING_AGENT_DIR` 或 `~/.pi/agent/mcp.json` | JSON | `mcpServers` | `{command,args}` |
+| `fx` | fx | `~/.fx/mcp.json` | JSON | **`mcp`** | `{type:"local",command:[…],enabled:true}` |
+| `mcporter` | MCPorter | `~/.mcporter/mcporter.json` | JSON | `mcpServers` | `{command,args}` |
+| `factory-droid` | Factory Droid | `~/.factory/mcp.json` | JSON | `mcpServers` | `{type:"stdio",command,args}` |
+
+「`{command,args}`」= `command: "node"`、`args: ["<shim 绝对路径>"]`（`env` 仅当需要时才写）。
+TOML / YAML 走受控文本 upsert，不做全量反序列化，以保留注释与用户其它配置。
+
+### 4.4 适配层铁律
+
+- 配置里**只有** `node` + shim 绝对路径，**不含 token、端口、主机地址、`authorization`**；
+  凭据由 shim 运行时从发现文件读（§2 / §3）。
+- 发现逻辑只看「应用目录 / 配置文件是否存在」，不扫描进程、不上传任何信息。
+- 写入前备份、原子替换、可撤销、幂等；失败逐项显式上报，不静默、不兜底假数据。
+- 具体 Harness 名只存在于 adapter 注册表一处；UI、Rust 宿主、测试断言都只消费 `name` 字段。
+
+### 4.5 手动接入样例（兜底）
 
 | 文件 | 适用 |
 | --- | --- |
-| `examples/mcp/codex.toml` | Codex CLI（`~/.codex/config.toml` 的 `[mcp_servers.*]` 段） |
-| `examples/mcp/deepseek-harness.json` | DeepSeek Harness 通用 `mcpServers` 配置 |
-| `examples/mcp/generic-mcp.json` | 其它通用 MCP 客户端（Claude Desktop / Cursor 等 `mcpServers` 形态） |
+| `examples/mcp/codex.toml` | TOML 形态（`[mcp_servers.*]` 段）的客户端 |
+| `examples/mcp/deepseek-harness.json` | 通用 `mcpServers` 配置 |
+| `examples/mcp/generic-mcp.json` | 其它通用 MCP 客户端的 `mcpServers` 形态 |
 
-三个示例都：
+三个示例都：`command = "node"`、`args = ["tools/kojo-mcp.mjs"]`、路径用占位说明（在仓库根目录启动客户端即可解析）、
+**不含任何 token**。一键接入写入的是**绝对路径**版本，不依赖启动目录。
 
-- `command = "node"`、`args = ["tools/kojo-mcp.mjs"]`；
-- `cwd` 用相对/占位说明，**不写死机器绝对路径**（在仓库根目录启动客户端即可解析）；
-- **不含任何 token**；token 一律运行时从发现文件读。
+### 4.6 规范来源
+
+Codex CLI 官方文档（`developers.openai.com/codex/mcp`）、Claude Code / Claude Desktop / Cursor / Windsurf /
+VS Code Copilot / Zed / Gemini CLI / OpenCode / Continue / Goose 各自官方 MCP 文档，
+以及开源项目 `neon-solutions/add-mcp`（Apache-2.0）的 `src/agents.ts` 适配器与跨平台路径实现。
+检索与核对日期：2026-11-07。
 
 ## 5. 暴露的能力概览
 
@@ -878,7 +970,10 @@ interface McpSessionScope {
 
 ## 9. 排障速查（客户端侧）
 
-- 客户端报 `spawn node ENOENT`：确认 `node` 在 PATH，且从**仓库根目录**启动客户端（相对路径 `tools/kojo-mcp.mjs` 才能解析）。
+- 客户端报 `spawn node ENOENT`：确认 `node` 在 PATH。**一键接入写入的是 shim 绝对路径**，与启动目录无关；
+  只有手工复制 §4.5 样例（相对路径 `tools/kojo-mcp.mjs`）时才必须从仓库根目录启动客户端。
+- 一键接入没列出某个客户端：宿主只按「应用目录 / 配置文件存在」发现，未安装的客户端不会凭空出现；
+  用「复制配置」手工接入，或先安装该客户端。写入逐项失败会在界面显式列出 `errors`，不会静默跳过。
 - 客户端一直挂住不返回：检查是否在发 `notifications/*` 后错误地等响应——shim 对 notification 不回帧（§3.3）。
 - 「tools/list 里没有写工具」：会话 `tier=read` 或写工具未获第四张表批准（§6），这是预期行为。
 - 想看当前能力面与缺口：`node tools/mcp-inventory.mjs --print`（含按 tier 的覆盖率与剩余缺口原因）；
