@@ -1079,21 +1079,21 @@ textarea {
 }
 /* 拖拽重排的落点指示（左/右缘竖条；与活动标签的顶部指示可叠加） */
 .editor-tab.drop-before {
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 2px 0 0 var(--tab-indicator);
 }
 .editor-tab.drop-after {
-  box-shadow: inset -2px 0 0 var(--accent);
+  box-shadow: inset -2px 0 0 var(--tab-indicator);
 }
 .editor-tab.active.drop-before {
   box-shadow:
-    inset 0 2px 0 var(--accent),
-    inset 2px 0 0 var(--accent),
+    inset 0 2px 0 var(--tab-indicator),
+    inset 2px 0 0 var(--tab-indicator),
     inset -1px 0 0 var(--border-strong);
 }
 .editor-tab.active.drop-after {
   box-shadow:
-    inset 0 2px 0 var(--accent),
-    inset -2px 0 0 var(--accent),
+    inset 0 2px 0 var(--tab-indicator),
+    inset -2px 0 0 var(--tab-indicator),
     inset 1px 0 0 var(--border-strong);
 }
 
@@ -3743,10 +3743,22 @@ button.danger.armed:active:not(:disabled) {
      8px＝`--space-2`、2px＝`--space-0`；那枚 10px 仍走裸值——刻度阶梯里没有这一拍，
      折到 8 或 12 都会动盒子（同 `--space-6` 那条"立档理由是计数不是审美"的反面）。 */
   gap: var(--space-2);
-  padding: var(--space-0) 10px var(--space-0) var(--space-2);
+  /* 条高（批次 6，照 VSCode 原文）：`parts/statusbar/media/statusbarpart.css` 的
+     `.part.statusbar` 是 `height: 22px; font-size: 12px`，item `line-height: 22px`。
+     本仓落到 **24** 而不是 22——栏里的胶囊/按钮按 WCAG 2.5.8 钉了 24px 命中区
+     （见下面 `.sb-writable` 那条，19px→24px 是有意抬的），压到 22 会把可点区拉回线下。
+     22 的意图是"薄"，24 是不违约前提下最薄的一档。
+     改前真壳实测 29（24 打底 + 上下各 `--space-0`＝2px 内距 + 1px 上边线）；把竖向内距
+     收成 0、`box-sizing: border-box` + 定高 24，条正好压到 24。横向不动：8px（`--space-2`）
+     + 10px 裸值——刻度阶梯里没有 10 这一拍，折 8/12 都会动盒子。
+     上边线改走 inset 阴影而不是 border：border 会从 24 里吃掉 1px，把 24px 的胶囊切掉一道底边
+     （VSCode 同样用 `::after` 叠线、不占盒子高度）。 */
+  padding: 0 10px 0 var(--space-2);
+  box-sizing: border-box;
+  height: 24px;
   min-height: 24px;
   background: var(--bg-2);
-  border-top: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--border);
   font-size: var(--fs-1);
 }
 .sb-left,
