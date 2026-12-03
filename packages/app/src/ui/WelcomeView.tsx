@@ -541,7 +541,7 @@ export function WelcomeView({
                       onClick={onNewFile}
                       disabled={!canOpen}
                     >
-                      <Icon name="add" size="lg" />
+                      <Icon name="add" size="md" />
                       <span className="welcome-action-copy">
                         <span className="welcome-action-title">新建文件</span>
                         <span className="welcome-action-desc">从空白 ERB 开始</span>
@@ -634,7 +634,8 @@ export function WelcomeView({
                         <span className="welcome-action-title">克隆仓库…</span>
                       </button>
                     )
-                  ) : null}                  {!crashRecovery && resumeRoot ? (
+                  ) : null}
+                  {!crashRecovery && resumeRoot ? (
                     <button
                       type="button"
                       className="ghost welcome-resume"

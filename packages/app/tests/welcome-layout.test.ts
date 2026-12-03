@@ -251,25 +251,44 @@ function hasAncestor(el: Element | null, tagName: string): boolean {
 }
 
 describe('欢迎页 · 开始工作控件的统一节拍', () => {
-  it('主行动独占一行，两个次级行动并列；窄屏再收回单列', () => {
+  it('动作收成 VS Code 式行式列表：单列、26px 行高、整行 hover', () => {
     const actions = cssSrc.match(/\.welcome-actions\s*\{[^}]*\}/)?.[0];
-    expect(actions).toContain('display: grid');
-    expect(actions).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    expect(cssSrc).toMatch(/\.welcome-action,\s*\.welcome-resume\s*\{[^}]*grid-column:\s*1 \/ -1/);
-    expect(cssSrc).toMatch(/\.welcome-screen \.welcome-action-secondary\s*\{[^}]*grid-column:\s*span 1/);
-    expect(cssSrc).toMatch(/@media\s*\(max-width:\s*560px\)\s*\{[\s\S]*?\.welcome-actions\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(actions).toContain('display: flex');
+    expect(actions).toContain('flex-direction: column');
+    const row = [...cssSrc.matchAll(/\.welcome-screen \.welcome-action,\s*\.welcome-screen \.welcome-resume\s*\{([^}]*)\}/g)]
+      .map((match) => match[0]!)
+      .find((rule) => rule.includes('min-height'));
+    expect(row, '动作行骨架缺席').toBeDefined();
+    expect(row).toContain('min-height: 26px');
+    expect(row).toContain('background: none');
+    expect(row).toContain('box-shadow: none');
+    expect(row).not.toContain('translateY');
+    expect(cssSrc).toMatch(
+      /\.welcome-screen \.welcome-action:hover:not\(:disabled\),\s*\.welcome-screen \.welcome-resume:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--hover-soft\)/,
+    );
+    // 3 列项目网格在窄容器塌成 2 / 1 列（不许再靠 auto-fill 碰运气）
+    expect(cssSrc).toMatch(
+      /@media\s*\(max-width:\s*1000px\)\s*\{[\s\S]*?\.welcome-project-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
+    );
+    expect(cssSrc).toMatch(
+      /@media\s*\(max-width:\s*560px\)\s*\{[\s\S]*?\.welcome-project-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/,
+    );
   });
 
-  it('次级行动保持 44px 命中区，主行动不再用彩色泛光抢注意力', () => {
+  it('主 / 次行动共用同一条行骨架：无实心大按钮、无投影、无位移', () => {
     const secondary = [...cssSrc.matchAll(/\.welcome-screen \.welcome-action-secondary\s*\{([^}]*)\}/g)]
       .map((match) => match[0]!)
       .find((rule) => rule.includes('min-height'));
-    expect(secondary).toContain('min-height: 44px');
-    expect(secondary).toContain('box-shadow: var(--edge-raise)');
+    expect(secondary).toContain('min-height: 26px');
+    expect(secondary).toContain('background: none');
+    expect(secondary).not.toContain('translateY');
     const primary = cssSrc.match(/\.welcome-screen \.welcome-new-file\s*\{[^}]*\}/)?.[0];
-    expect(primary).toContain('box-shadow:');
-    expect(primary).toContain('var(--shadow-1)');
+    expect(primary, '新建文件的行式规则缺席').toBeDefined();
+    expect(primary).toContain('min-height: 26px');
+    expect(primary).toContain('background: none');
+    expect(primary).toContain('box-shadow: none');
     expect(primary).not.toMatch(/rgb\(var\(--accent-rgb\)/);
+    expect(primary).not.toContain('var(--shadow-1)');
   });
 });
 
@@ -343,11 +362,45 @@ describe('欢迎页 · 限高 = 整数行倍率（半行裁切同源修掉）', 
     expect(cardRule![0]).toContain('height: var(--welcome-card-h)');
     const gridRule = cssSrc.match(/\.welcome-project-grid\s*\{[^}]*\}/);
     expect(gridRule, '大卡网格限高规则缺席').not.toBeNull();
+    expect(gridRule![0]).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
     expect(
       gridRule![0],
       '网格限高必须是 calc(var(--welcome-card-h) * 整数 + 间距)',
     ).toMatch(/max-height:\s*calc\(var\(--welcome-card-h\)\s*\*\s*\d+(\s*\+\s*var\(--space-\d+\))?\)/);
     expect(/max-height:\s*\d+px/.test(gridRule![0]), '网格限高里出现定值 px').toBe(false);
+    // hover 只提一档表面色 / 描边，不再叠浮起大阴影
+    const hover = cssSrc.match(/\.welcome-project-card:hover,\s*\.welcome-project-card:focus-within\s*\{[^}]*\}/);
+    expect(hover, '项目卡 hover 规则缺席').not.toBeNull();
+    expect(hover![0]).toContain('var(--surface-overlay)');
+    expect(hover![0]).toContain('var(--border-strong)');
+    expect(hover![0]).not.toContain('--shadow-1');
+    // 卡内名称 13px/600、路径 11px 弱化
+    const name = [...cssSrc.matchAll(/\.welcome-project-name\s*\{[^}]*\}/g)]
+      .map((match) => match[0]!)
+      .find((rule) => rule.includes('font-size'));
+    expect(name).toContain('font-size: var(--fs-2)');
+    expect(name).toContain('font-weight: 600');
+    const path = cssSrc.match(/\.welcome-project-card \.welcome-recent-path\s*\{[^}]*\}/)?.[0];
+    expect(path).toContain('font-size: var(--fs-0)');
+  });
+
+  it('区标题统一 11px/600 弱化，教程入口收成同节拍链接行', () => {
+    const sectionTitle = cssSrc.match(/\.welcome-section-title\s*\{[^}]*\}/);
+    expect(sectionTitle, '区标题规则缺席').not.toBeNull();
+    expect(sectionTitle![0]).toContain('font-size: var(--fs-0)');
+    expect(sectionTitle![0]).toContain('font-weight: 600');
+    expect(sectionTitle![0]).toContain('color: var(--fg-dim)');
+    expect(cssSrc).toMatch(/\.welcome-section-title::before\s*\{[^}]*content:\s*none/);
+    const tutorial = cssSrc.match(/\.welcome-screen \.welcome-tutorial\s*\{[^}]*\}/);
+    expect(tutorial, '教程链接行规则缺席').not.toBeNull();
+    expect(tutorial![0]).toContain('min-height: 26px');
+    expect(tutorial![0]).toContain('background: none');
+    expect(tutorial![0]).toContain('border: 0');
+    const icon = cssSrc.match(/\.welcome-tutorial-icon\s*\{[^}]*\}/);
+    expect(icon, '教程图标规则缺席').not.toBeNull();
+    expect(icon![0]).toContain('background: none');
+    expect(icon![0]).toContain('border: 0');
+    expect(icon![0]).not.toMatch(/rgb\(var\(--accent-rgb\)/);
   });
 
   it('装配中转圈吃 --anim-spin：欢迎页零处 700ms 字面量、零处自写 spinner keyframes', () => {

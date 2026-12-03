@@ -2905,7 +2905,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                       }}
                     >
                       <span className="caret">
-                        <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+                        <Icon name="chevron-right" size="md" />
                       </span>
                       <span className="group-label">{middleEllipsis(baseName(root), TREE_LABEL_MAX)}</span>
                     </button>
@@ -3038,7 +3038,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                   }}
                 >
                   <span className="caret">
-                    <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+                    <Icon name="chevron-right" size="md" />
                   </span>
                   <span className="group-label">{g.label}</span>
                   <span className="group-count">{g.total}</span>
@@ -3123,7 +3123,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                             }}
                           >
                             <span className="caret">
-                              <Icon name={isFolder ? 'chevron-down' : 'chevron-right'} size={12} />
+                              <Icon name="chevron-right" size="md" />
                             </span>
                             {/* 长包名中段省略（L16）：完整路径已在 title 上，裁的只是显示 */}
                             <span className="tree-package-name">{middleEllipsis(glossOf(s.label), TREE_LABEL_MAX)}</span>
@@ -3206,7 +3206,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                   }}
                 >
                   <span className="caret">
-                    <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+                    <Icon name="chevron-right" size="md" />
                   </span>
                   <span className="group-label">{middleEllipsis(folder.label, TREE_LABEL_MAX)}</span>
                   <span className="dim tree-root-role">{folder.writable ? '可写' : '只读'}</span>

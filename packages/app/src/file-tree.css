@@ -197,3 +197,160 @@ li > .tree-files.nested:has(.tree-file.active)::before {
   margin: 0;
   list-style: none;
 }
+
+/* ============================================================================
+ * VS Code 资源管理器口径 · 树行密度与状态视觉（增量覆盖）
+ * ----------------------------------------------------------------------------
+ * 行高（22px）与缩进步进（14px）的真源仍住 `styles-project.css` 的 `.file-tree`
+ * 变量段——本切片**不重定义 `--tree-row-h`**（`motion-surface.test.ts` 钉着
+ * "文件树 CSS 不许声明带长度的 height / 不许改行高密度"）。这里只做三件事：
+ *  ① 13px 文件名 + 16px 文件/目录图标 + 名字独占省略位（长名 ellipsis，title 保完整路径）；
+ *  ② chevron 统一 16px、始终 `chevron-right`，展开态靠 120ms 的 90° 旋转表达
+ *     （旋转吃 `--dur-1`/`--ease-out`，不写裸秒数）；
+ *  ③ 行状态：hover 整行表面色、active 左侧 2px accent 轨（既有 `.tree-file.active`
+ *     已给，这里只补图标的同色响应）、`focus-visible` 清晰焦点环；
+ *  ④ 只读/可写 chip 与行尾移除按钮降为低对比，悬停/聚焦行才提亮。
+ * 颜色全部吃 tokens.css 变量，不写任何裸 hex。
+ * ========================================================================= */
+
+/* --- ① 行内容：图标 16px、文件名 13px、名字独占省略位 --- */
+.file-tree .tree-file,
+.file-tree .tree-dir,
+.file-tree .tree-package {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--fs-2);
+  font-weight: 400;
+}
+.file-tree .tree-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 图标排在名字左侧（DOM 顺序保留名字在前，见 `file-tree-row.tsx` 的注释） */
+.file-tree .tree-file-icon {
+  flex: 0 0 auto;
+  order: -1;
+  color: var(--fg-dim);
+  transition:
+    color var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-dir-icon {
+  flex: 0 0 auto;
+  color: var(--fg-dim);
+  transition: color var(--dur-1) var(--ease-out);
+}
+/* 悬停 / 选中：图标跟着文字提亮（整行表面色由既有 `.tree-file:hover` 给） */
+.file-tree .tree-file:hover .tree-file-icon,
+.file-tree .tree-file.active .tree-file-icon,
+.file-tree .tree-dir:hover .tree-dir-icon {
+  color: var(--fg);
+}
+
+/* --- ② 折叠箭头：16px、展开态旋转 90° --- */
+.file-tree .caret {
+  width: 16px;
+  justify-content: center;
+  color: var(--fg-dim);
+}
+.file-tree .caret .icon {
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.file-tree [aria-expanded='true'] > .caret > .icon {
+  transform: rotate(90deg);
+}
+/* 极轻的箭头 hover 底：只落在 16px 的 caret 方块上，不扩成第二条行底 */
+.file-tree .tree-group-btn .caret,
+.file-tree .tree-package .caret,
+.file-tree .tree-dir .caret {
+  border-radius: var(--radius-xs);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-group-btn:hover .caret,
+.file-tree .tree-package:hover .caret,
+.file-tree .tree-dir:hover .caret {
+  background: var(--hover-soft);
+  color: var(--fg);
+}
+
+/* --- ③ 分组头：11px / 600 弱化标题（行高仍是 22px） --- */
+.file-tree .tree-group-btn {
+  font-size: var(--fs-0);
+  font-weight: 600;
+  color: var(--fg-dim);
+}
+.file-tree .tree-group-btn:hover {
+  color: var(--fg);
+}
+
+/* --- ④ 只读 / 可写 chip 与行尾操作：静息低对比，悬停/聚焦行提亮 --- */
+.file-tree .tree-root-tag,
+.file-tree .tree-root-role {
+  font-size: var(--fs-0);
+  line-height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  opacity: 0.55;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-root-role {
+  border: 1px solid var(--border-subtle);
+}
+.file-tree .tree-group-head:hover .tree-root-tag,
+.file-tree .tree-group-head:focus-within .tree-root-tag,
+.file-tree .tree-group-btn:hover .tree-root-role,
+.file-tree .tree-group-btn:focus-within .tree-root-role {
+  opacity: 1;
+}
+/* 行尾移除：默认不露面，悬停/聚焦该行才显现（键盘路径由 focus-within 兜住） */
+.file-tree .tree-root-remove {
+  opacity: 0;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-group-head:hover .tree-root-remove,
+.file-tree .tree-group-head:focus-within .tree-root-remove {
+  opacity: 0.75;
+}
+.file-tree .tree-root-remove:hover {
+  opacity: 1;
+}
+.file-tree .tree-root-remove:focus-visible {
+  opacity: 1;
+  outline: 1px solid var(--focus-ring);
+}
+
+/* 行内键盘焦点：全局环在密集行上向外扩会压到邻行，收进行盒 2px 更清楚 */
+.file-tree :is(.tree-group-btn, .tree-package, .tree-dir, .tree-file):focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* 减弱动效：旋转与过渡一律停表，终态（展开 90°）保留 */
+@media (prefers-reduced-motion: reduce) {
+  .file-tree .caret .icon,
+  .file-tree .caret,
+  .file-tree .tree-file-icon,
+  .file-tree .tree-dir-icon,
+  .file-tree .tree-root-tag,
+  .file-tree .tree-root-role,
+  .file-tree .tree-root-remove {
+    transition: none;
+  }
+}
+:root[data-motion='reduced'] .file-tree .caret .icon,
+:root[data-motion='reduced'] .file-tree .caret,
+:root[data-motion='reduced'] .file-tree .tree-file-icon,
+:root[data-motion='reduced'] .file-tree .tree-dir-icon,
+:root[data-motion='reduced'] .file-tree .tree-root-tag,
+:root[data-motion='reduced'] .file-tree .tree-root-role,
+:root[data-motion='reduced'] .file-tree .tree-root-remove {
+  transition: none;
+}

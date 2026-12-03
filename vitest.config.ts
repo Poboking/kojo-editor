@@ -164,7 +164,7 @@ export const config = defineConfig({
   test: {
     // tools/tests = 仓库 node 验收工具自己的纯逻辑护栏（产物落点 / 语料盘写入门禁）；
     // 只有 tsconfig include 里的 packages/** 才进 tsc，故这一支不经 root typecheck。
-    include: ['packages/**/tests/**/*.test.ts', 'tools/tests/**/*.test.ts'],
+    include: ['packages/**/tests/**/*.test.ts', 'packages/**/tests/**/*.test.tsx', 'tools/tests/**/*.test.ts'],
     // 墙钟计时用例**不在本池跑**：并行池里计时用例互相饿死 = CI 随机红（分池判据见 tools/perf-suite.mjs）。
     // vitest 里显式写 exclude 会覆盖默认值，所以默认那三项由 mainExclude() 自己列全。
     exclude: [...mainExclude(rootDir)],

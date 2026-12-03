@@ -129,7 +129,8 @@ const DirFileRow = memo(function DirFileRow(props: {
         props.onOpenFile(props.path, { preview: true });
       }}
     >
-      {props.label}
+      <span className="tree-file-name">{props.label}</span>
+      <Icon name="files" size="md" className="tree-file-icon" />
       {prob ? <TreeProbMark scope={ROW_PROB_SCOPE} error={prob.error} warning={prob.warning} /> : null}
     </button>
   );
@@ -247,8 +248,9 @@ export const DirRows = memo(function DirRows(props: DirRowsProps): ReactElement[
               }}
             >
               <span className="caret">
-                <Icon name={subOpen.has(d.path) ? 'chevron-down' : 'chevron-right'} size={12} />
+                <Icon name="chevron-right" size="md" />
               </span>
+              <Icon name="folder" size="md" className="tree-dir-icon" />
               <span className="tree-dir-name">{glossOf(d.name)}</span>
             </button>
           )}
