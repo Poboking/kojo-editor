@@ -40,6 +40,9 @@ jobs:
       NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 字体资源走 Git LFS（.gitattributes），不拉 LFS 会签出指针文件。
+          lfs: true
 
       - name: Remove local .npmrc (npmmirror registry is local-only)
         shell: pwsh

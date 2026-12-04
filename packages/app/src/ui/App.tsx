@@ -3413,6 +3413,11 @@ export function App(): ReactElement {
             recentProjects={recent}
             onOpenProject={openProject}
             onOpenProjectFolder={chooseAndOpen}
+            recentWorkspaces={recentWorkspaces}
+            recentFolders={recentFolders}
+            onOpenWorkspaceProject={(rec) => void openRecentWorkspaceProject(rec)}
+            onOpenRecentFolder={(dir) => void openFolderAndTryProject(dir, { trustSource: 'recent' })}
+            onCloneRepository={cloneRepository}
             welcomePane={welcomeView}
             onOpenWelcome={openWelcome}
           />

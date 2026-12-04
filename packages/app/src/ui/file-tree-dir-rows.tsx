@@ -129,7 +129,8 @@ const DirFileRow = memo(function DirFileRow(props: {
         props.onOpenFile(props.path, { preview: true });
       }}
     >
-      {props.label}
+      <span className="tree-file-name">{props.label}</span>
+      <Icon name="files" size="md" className="tree-file-icon" />
       {prob ? <TreeProbMark scope={ROW_PROB_SCOPE} error={prob.error} warning={prob.warning} /> : null}
     </button>
   );
@@ -183,7 +184,7 @@ export const DirRows = memo(function DirRows(props: DirRowsProps): ReactElement[
   // 包根层：与平铺列表同级的 ERB 在这里略过（判据与 `visibleEntries` 同一条）
   const visibleFiles = depth === 0 ? sorted.files.filter((d) => !skip.has(pkey(d.path))) : sorted.files;
   if (sorted.dirs.length === 0 && visibleFiles.length === 0) {
-    return [<li key={`${dir}::empty`} className="tree-note" role="presentation">（空目录）</li>];
+    return [<li key={`${dir}::empty`} className="tree-note tree-empty-folder" role="presentation">空文件夹</li>];
   }
   const dirs = sorted.dirs;
   const files = visibleFiles;
@@ -208,6 +209,8 @@ export const DirRows = memo(function DirRows(props: DirRowsProps): ReactElement[
       : []),
     ...dirs.map((d) => {
       const renaming = edit?.mode === 'rename' && edit.isDir && edit.path === d.path;
+      const open = subOpen.has(d.path);
+      const dirLabel = glossOf(d.name);
       return (
         // 包装层不进可达性树（`role="none"`）：`role="treeitem"` 住在里面那枚行元素上，
         // 层级由 `aria-level` 明说 ⇒ 读屏报得出的层级与键盘走的层级是同一个数（WS-11）
@@ -228,8 +231,10 @@ export const DirRows = memo(function DirRows(props: DirRowsProps): ReactElement[
               style={pad}
               role="treeitem"
               aria-level={level}
-              aria-expanded={subOpen.has(d.path)}
+              aria-expanded={open}
               aria-selected={false}
+              // 目录名 + 开合态进可读名（读屏不只听到"展开/收起"两个词）
+              aria-label={`${dirLabel}（${open ? '收起文件夹' : '展开文件夹'}）`}
               tabIndex={-1}
               data-tid={d.path}
               title={d.path}
@@ -247,12 +252,13 @@ export const DirRows = memo(function DirRows(props: DirRowsProps): ReactElement[
               }}
             >
               <span className="caret">
-                <Icon name={subOpen.has(d.path) ? 'chevron-down' : 'chevron-right'} size={12} />
+                <Icon name="chevron-right" size="md" />
               </span>
-              <span className="tree-dir-name">{glossOf(d.name)}</span>
+              <Icon name="folder" size="md" className="tree-dir-icon" />
+              <span className="tree-dir-name">{dirLabel}</span>
             </button>
           )}
-          {subOpen.has(d.path) ? (
+          {open ? (
             <ul className="tree-files nested" role="group">
               <DirRows {...props} dir={d.path} depth={depth + 1} skip={skip} />
             </ul>

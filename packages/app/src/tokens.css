@@ -42,6 +42,40 @@
   font-display: swap;
 }
 
+/* OpenMono（OFL 1.1，Anomaly 为 OpenCode 出品，Iosevka 血统）：四款常规宽度随应用打包，
+   在设置页作为「内置」代码字体档可选。中文不在该面内，落到栈后面的 CJK 成员。 */
+@font-face {
+  font-family: 'OpenMono';
+  src: url('/fonts/OpenMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('/fonts/OpenMono-Italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('/fonts/OpenMono-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('/fonts/OpenMono-BoldItalic.woff2') format('woff2');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
 :root {
   --bg: #1e2227;
   --bg-2: #24292f;
@@ -442,6 +476,16 @@
   --scroll-fade-x-size: 16px;
   --scroll-fade: linear-gradient(to bottom, #000 calc(100% - var(--scroll-fade-size)), transparent);
   --scroll-fade-x: linear-gradient(to right, #000 calc(100% - var(--scroll-fade-x-size)), transparent);
+  /* 双向/左向两枚（AESTHETICS-1 批次 4）：标签栏按"还能往哪边滚"选 mask，
+     单向淡错边会谎称那一侧还有内容。同尺寸、只换方向 ⇒ 三枚永远同宽。 */
+  --scroll-fade-x-start: linear-gradient(to left, #000 calc(100% - var(--scroll-fade-x-size)), transparent);
+  --scroll-fade-x-both: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--scroll-fade-x-size),
+    #000 calc(100% - var(--scroll-fade-x-size)),
+    transparent 100%
+  );
   /* 分栏把手两态（美学批 1027；AE-SPLIT4 收口 2026-11-01）：全仓**六条**把手——壳层 `.resizer`、
      教程树底 `.kp-splitter`、命令矩阵行分隔 `.cm-split` 与列把手 `.cm-corner-resize`、
      底栏 `.dock-cell-resizer`、编辑器组 `.editor-divider`——按实测**分了三家**（口径比"四种颜色"
@@ -549,7 +593,7 @@
   --tab-indicator-dirty: var(--warning);
   --tab-divider: var(--border-subtle);
   --tab-pin-zone: var(--accent);
-  --tab-close-hit: 24px;
+  --tab-close-hit: 28px;
   --tab-close-icon: 14px;
   /* 密度 comfortable（compact 批次2） */
   --density-row: 36px;

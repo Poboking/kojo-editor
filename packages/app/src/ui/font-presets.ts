@@ -75,6 +75,15 @@ export const CODE_FONT_PRESETS: readonly FontPreset[] = [
     tags: ['内置', '等宽', '中文'],
   },
   {
+    id: 'openmono',
+    label: 'OpenMono（内置）',
+    stack: "'OpenMono', 'Cascadia Code', 'Cascadia Mono', Consolas, 'Era Mono SC', 'Microsoft YaHei UI', 'Microsoft YaHei', SimHei, '黑体', 'Noto Sans SC', monospace",
+    note: 'OpenCode 出品的开源等宽（Iosevka 血统），四款常规宽度随应用打包，中文逐级回退',
+    family: 'OpenMono',
+    license: 'OFL 1.1',
+    tags: ['内置', '等宽', '中文'],
+  },
+  {
     id: 'sarasa',
     label: '更纱黑体等宽',
     stack: "'Cascadia Code', 'Cascadia Mono', Consolas, 'Sarasa Term SC', 'Microsoft YaHei', SimHei, monospace",

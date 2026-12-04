@@ -24,11 +24,13 @@ import {
   tabListIndexOf,
   tabMenuItemsFor,
   tabName,
+  tabScrollFade,
   type BatchCloseMode,
   type GroupMenuItemId,
   type TabDragPayload,
   type TabDropHint,
   type TabMenuGroupRef,
+  type TabScrollFade,
 } from './tabs-ops';
 import './context-menu-tabs.css';
 // 跨面动效切片（1026 车道 A）：`tabs-bar.css` 里那条指示条的 scaleX 在减弱档要有得压平。
@@ -406,10 +408,16 @@ export const TabBar = memo(function TabBar({
    * （不许 `visibility:hidden` 留空位——DOM 里没有就是没有）。
    */
   const [overflowing, setOverflowing] = useState(false);
+  /**
+   * 渐隐方向（批次 4）：只淡"还能往那边滚"的一侧。
+   * 与 `overflowing` 同一次测量出，零额外开销；`data-fade` 落给 CSS 选 mask。
+   */
+  const [fade, setFade] = useState<TabScrollFade>('none');
   const measureOverflow = useCallback((): void => {
     const el = tabsRef.current;
     if (el === null) return;
     setOverflowing(el.scrollWidth > el.clientWidth);
+    setFade(tabScrollFade(el.scrollLeft, el.clientWidth, el.scrollWidth));
   }, []);
   useEffect(() => {
     const el = tabsRef.current;
@@ -721,6 +729,12 @@ export const TabBar = memo(function TabBar({
         role="tablist"
         data-context-surface="tab-bar-blank"
         data-group-id={groupId}
+        data-fade={fade}
+        onScroll={(e) => {
+          // 滚动只影响"哪边还淡"这一件事：就地重算，不重排标签
+          const el = e.currentTarget;
+          setFade(tabScrollFade(el.scrollLeft, el.clientWidth, el.scrollWidth));
+        }}
         onDragOver={onBarDragOver}
         onDragLeave={onBarDragLeave}
         onDrop={onBarDrop}

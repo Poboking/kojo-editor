@@ -90,7 +90,12 @@ describe('PERF-POOL · 分池判据', () => {
     expect(mainExclude(root)).toEqual([...VITEST_DEFAULT_EXCLUDE, ...pools.perf]);
     // 排除集必须真的落在主配置 include 的口径之内（否则"排除"是空转）
     expect(pools.perf.every((f) => pools.all.includes(f))).toBe(true);
-    expect(mainConfig.test?.include).toEqual(['packages/**/tests/**/*.test.ts', 'tools/tests/**/*.test.ts']);
+    // .tsx 进主池：Explorer 空态这类需要真挂载 + JSX 的 UI 判据（node 里 renderToStaticMarkup 不够用）。
+    expect(mainConfig.test?.include).toEqual([
+      'packages/**/tests/**/*.test.ts',
+      'packages/**/tests/**/*.test.tsx',
+      'tools/tests/**/*.test.ts',
+    ]);
     // 计时池的串行口径（一个时刻一个文件一条线程）
     expect(perfConfig.test?.fileParallelism).toBe(false);
     expect(perfConfig.test?.maxWorkers).toBe(1);

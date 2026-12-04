@@ -17,6 +17,9 @@ mod scope;
 mod server;
 mod tools;
 
+/// MCP Harness 接入桥（仅定位脚本 / spawn Node CLI / 透传 JSON）。
+mod harness;
+
 #[cfg(test)]
 mod tests;
 
@@ -130,4 +133,20 @@ pub fn mcp_connections_query(
     state: tauri::State<'_, McpState>,
 ) -> Result<Vec<server::ClientConnect>, String> {
     server::connections_query(state.inner()).map_err(cmd_err)
+}
+
+/* --------------- Harness 接入（WebView 侧，透传 Node CLI JSON） --------------- */
+
+/// 检测本机已装的 MCP 客户端。等价于 `node tools/mcp-harness.mjs detect --json`；
+/// 客户端名字 / 数量 / 配置状态全部来自 CLI 的 JSON，宿主侧不硬编码、不解析配置。
+#[tauri::command]
+pub fn mcp_harness_query() -> Result<serde_json::Value, String> {
+    harness::run_cli("detect", None)
+}
+
+/// 一键写入客户端配置。等价于 `node tools/mcp-harness.mjs connect --json --shim=<abs>`；
+/// `ids` 非空时追加 `--ids=a,b`，为空 / None 时写全部已检测客户端。JSON 原样透传。
+#[tauri::command]
+pub fn mcp_harness_configure(ids: Option<Vec<String>>) -> Result<serde_json::Value, String> {
+    harness::run_cli("connect", ids.as_deref())
 }

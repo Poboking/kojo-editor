@@ -24,17 +24,22 @@
   container-type: inline-size;
 }
 
+/* advanced 折叠容器里的 section 仍是本节布局的「直接子」语义：下面每处 `> section`
+   规则都并列一份 `> .settings-mcp-advanced > section`，包一层 div 不改原有排版。 */
 .settings-ai,
-.settings-mcp > section {
+.settings-mcp > section,
+.settings-mcp > .settings-mcp-advanced > section {
   min-width: 0;
   padding: var(--space-3);
 }
 
-.settings-mcp > section ~ section {
+.settings-mcp > section ~ section,
+.settings-mcp > .settings-mcp-advanced > section ~ section {
   border-top: 1px solid var(--border-subtle);
 }
 
-.settings-mcp > p {
+.settings-mcp > p,
+.settings-mcp > .settings-mcp-advanced > p {
   margin: 0;
 }
 
@@ -590,12 +595,14 @@
 /* ------------------------------ 审批 / 撤销 / 审计卡 ------------------------------ */
 
 .settings-mcp > section > h3:first-child,
+.settings-mcp > .settings-mcp-advanced > section > h3:first-child,
 .settings-mcp-audit-head h3 {
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.settings-mcp > section pre[data-testid='mcp-diff'] {
+.settings-mcp > section pre[data-testid='mcp-diff'],
+.settings-mcp > .settings-mcp-advanced > section pre[data-testid='mcp-diff'] {
   max-height: 180px;
   overflow: auto;
   margin: 0 0 var(--space-3);
@@ -752,6 +759,7 @@
    该类的自有声明从此真正生效。常驻可写根的清单嵌在自己的子 section 里、
    不接直子规则，单独点名（两条规则各有命中对象，无死规则）。 */
 .settings-mcp > section > ul,
+.settings-mcp > .settings-mcp-advanced > section > ul,
 .settings-mcp .mcp-approve-roots ul {
   display: grid;
   gap: var(--space-1);
@@ -761,6 +769,7 @@
 }
 
 .settings-mcp > section > ul > li,
+.settings-mcp > .settings-mcp-advanced > section > ul > li,
 .settings-mcp .mcp-approve-roots ul > li {
   display: flex;
   flex-wrap: wrap;
@@ -1111,6 +1120,22 @@
 /* UI-32：窄档按容器（= 本节宿主）宽度判，阈值 720px ≈ 视口 760px 时的宿主宽
    （94vw × 760 ≈ 714）。窗口再窄，塌单列与页头纵排跟着**内容宽度**走。 */
 @container (width < 720px) {
+  /* 主面板窄档：hero 灯从右侧竖排挪到标题下方横排；接入条 / 成功条塌成单列。 */
+  .settings-ai .settings-ai-hero {
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+  .settings-ai-lamp-wrap { flex-direction: row; align-self: flex-start; }
+  .settings-ai .settings-ai-master { flex-wrap: wrap; padding: var(--space-3); }
+  .settings-ai-master-copy { flex: 1; }
+  .settings-ai-connect-top { flex-direction: column; align-items: stretch; }
+  .settings-ai-connect-actions { justify-content: flex-end; }
+  .settings-ai-live { flex-direction: column; align-items: stretch; }
+  .settings-ai-live-stats { margin-left: 0; }
+  .settings-ai-frow { flex-wrap: wrap; }
+  .settings-ai-frow-k { width: 100%; }
+
   .settings-ai-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1137,11 +1162,426 @@
   }
 }
 
+/* ==================================================================== *
+ * 主面板（2026-11-07 精简版落地）：hero / 开关行 / 接入状态条 + 两层折叠
+ * --------------------------------------------------------------------
+ * 纪律同上：颜色 / 间距 / 圆角 / 字阶 / 阴影 / 过渡一律消费 tokens.css 的
+ * `var()` / `color-mix()` / `--well-*`，不写裸色值；明暗与 mint-dark 由主题侧
+ * 同名重定义 token 自动翻色。默认态（两层折叠全关）内容高度约 490px：节奏由
+ * 下面这组紧凑间距控制，`[hidden]` 一律 display:none ⇒ 展开才占空间、不拉长卷。
+ * ==================================================================== */
+
+.settings-ai [hidden],
+.settings-mcp [hidden] {
+  display: none !important;
+}
+
+/* ------------------------------ hero ------------------------------ */
+.settings-ai .settings-ai-hero {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, var(--surface-raised) 0%, var(--surface) 78%);
+  border: 1px solid var(--border-subtle);
+}
+
+.settings-ai-hero-copy { min-width: 0; }
+
+.settings-ai .settings-ai-eyebrow {
+  margin-bottom: var(--space-2);
+  color: var(--accent-text);
+  font-size: var(--fs-0);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* 压过 `.settings-ai h2` 的 (0,1,1)：hero 标题走 display 级字阶。 */
+.settings-ai .settings-ai-hero-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-display);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.settings-ai .settings-ai-hero-sub {
+  margin: 0;
+  max-width: 52ch;
+  color: var(--fg-dim);
+  font-size: var(--fs-2);
+  line-height: 1.6;
+}
+
+.settings-ai-lamp-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+  padding-top: var(--space-1);
+}
+
+.settings-ai-lamp {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  position: relative;
+  transition: background var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+
+.settings-ai-lamp::after {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--fg-dim);
+  transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+
+.settings-ai-lamp--live {
+  background: color-mix(in srgb, var(--green) 12%, var(--surface-raised));
+  border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--green) 8%, transparent);
+}
+
+.settings-ai-lamp--live::after {
+  background: var(--green);
+  box-shadow: 0 0 12px var(--green);
+  animation: settings-ai-breathe var(--anim-breathe) var(--ease-in-out) infinite;
+}
+
+.settings-ai-lamp--wait {
+  background: color-mix(in srgb, var(--amber) 12%, var(--surface-raised));
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+}
+
+.settings-ai-lamp--wait::after {
+  background: var(--amber);
+  box-shadow: 0 0 10px var(--amber);
+}
+
+@keyframes settings-ai-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.settings-ai-lamp-txt {
+  color: var(--fg-dim);
+  font-size: var(--fs-1);
+  white-space: nowrap;
+}
+
+.settings-ai-lamp-txt--live { color: var(--green); font-weight: 600; }
+.settings-ai-lamp-txt--wait { color: var(--amber); font-weight: 600; }
+
+/* ------------------------------ 启用开关行 ------------------------------ */
+.settings-ai .settings-ai-master {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.settings-ai-master-copy { min-width: 0; }
+.settings-ai-master-label { font-size: var(--fs-3); font-weight: 600; }
+.settings-ai-master-note { margin-top: var(--space-0); color: var(--fg-dim); font-size: var(--fs-1); }
+
+.settings-ai-pill {
+  margin-left: auto;
+  padding: var(--space-0) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  white-space: nowrap;
+}
+
+.settings-ai-pill--ok {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--green) 40%, var(--border));
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+}
+
+/* ------------------------------ 接入状态条 ------------------------------ */
+.settings-ai-connect-sec { margin-top: var(--space-5); }
+
+.settings-ai-connect-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.settings-ai-connect-title { font-size: var(--fs-2); font-weight: 650; }
+.settings-ai-connect-note { color: var(--fg-dim); font-size: var(--fs-1); }
+
+.settings-ai-connect {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.settings-ai-connect-top {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+}
+
+.settings-ai-clients-chips {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-ai-client-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-subtle);
+  color: var(--fg);
+  font-size: var(--fs-1);
+}
+
+.settings-ai-client-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fg-dim);
+  flex: 0 0 auto;
+}
+
+.settings-ai-client-chip--done { color: var(--fg-dim); }
+.settings-ai-client-chip--done .settings-ai-client-dot {
+  background: var(--green);
+  box-shadow: 0 0 7px var(--green);
+}
+
+.settings-ai-client-empty { color: var(--fg-dim); font-size: var(--fs-1); }
+.settings-ai-connect-actions { display: flex; gap: var(--space-2); align-items: center; }
+
+.settings-ai-btn {
+  font: inherit;
+  font-size: var(--fs-2);
+  font-weight: 600;
+  cursor: pointer;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-overlay);
+  color: var(--fg);
+  transition: background var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+
+.settings-ai-btn:hover:not(:disabled) {
+  background: var(--hover-bg);
+  border-color: var(--accent);
+}
+
+.settings-ai-btn:active:not(:disabled) { transform: translateY(var(--press-dy)); }
+
+.settings-ai-btn--primary {
+  background: var(--accent-strong);
+  border-color: transparent;
+  color: var(--on-accent);
+}
+
+.settings-ai-btn--primary:hover:not(:disabled) {
+  background: var(--accent-strong-hover);
+  border-color: transparent;
+}
+
+.settings-ai-btn--primary:active:not(:disabled) { background: var(--accent-strong-active); }
+.settings-ai-btn:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+
+.settings-ai-connect-foot {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  color: var(--fg-dim);
+  font-size: var(--fs-1);
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.settings-ai-connect-receipt { color: var(--fg); }
+.settings-ai-tick { color: var(--success); font-weight: 700; margin-right: var(--space-1); }
+
+/* ------------------------------ 成功条（已接入） ------------------------------ */
+.settings-ai-live {
+  border: 1px solid color-mix(in srgb, var(--green) 32%, var(--border-subtle));
+  background: color-mix(in srgb, var(--green) 6%, var(--surface-raised));
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.settings-ai-live-copy { min-width: 0; }
+.settings-ai-live-big { font-size: var(--fs-4); font-weight: 650; }
+.settings-ai-live-big em { color: var(--success); font-style: normal; }
+.settings-ai-live-sub { margin-top: var(--space-1); color: var(--fg-dim); font-size: var(--fs-1); }
+
+.settings-ai-live-stats { display: flex; gap: var(--space-4); margin-left: auto; }
+.settings-ai-live-stat { text-align: right; }
+.settings-ai-live-stat b {
+  display: block;
+  font-size: var(--fs-5);
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.settings-ai-live-stat span { color: var(--fg-dim); font-size: var(--fs-0); }
+
+/* ------------------------------ 发现失败独立提示 ------------------------------ */
+.settings-ai-harness-note {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--radius-md);
+  color: var(--warning);
+  font-size: var(--fs-1);
+  line-height: 1.6;
+}
+
+/* ------------------------------ 一层折叠：更多设置 ------------------------------ */
+.settings-ai-more {
+  margin-top: var(--space-5);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-2);
+}
+
+.settings-ai-more-row { display: flex; align-items: center; gap: var(--space-2); }
+
+.settings-ai-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: transparent;
+  border: 0;
+  padding: var(--space-2) var(--space-0);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-2);
+  color: var(--fg-dim);
+  text-align: left;
+}
+
+.settings-ai-more-toggle:hover { color: var(--fg); }
+.settings-ai-chev { font-size: var(--fs-1); transition: transform var(--dur-2) var(--ease-out); }
+.settings-ai-chev::before { content: '▸'; }
+.settings-ai-more-toggle.open .settings-ai-chev,
+.settings-ai-sub-toggle.open .settings-ai-chev { transform: rotate(90deg); }
+.settings-ai-more-hint { margin-left: auto; color: var(--fg-dim); font-size: var(--fs-0); }
+
+.settings-ai-more-body {
+  margin-top: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  box-shadow: var(--well-edge), var(--well-shadow);
+  overflow: hidden;
+}
+
+.settings-ai-frow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-raised);
+}
+
+.settings-ai-frow + .settings-ai-frow { border-top: 1px solid var(--border-subtle); }
+.settings-ai-frow-k { width: 116px; flex: 0 0 auto; color: var(--fg-dim); font-size: var(--fs-1); }
+.settings-ai-frow-v { flex: 1; min-width: 0; color: var(--fg-dim); font-size: var(--fs-1); }
+
+.settings-ai-chips {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+}
+
+.settings-ai-chips-lead { color: var(--fg-dim); font-size: var(--fs-1); margin-right: var(--space-1); }
+.settings-ai-chip {
+  padding: var(--space-0) var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-overlay);
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+}
+
+.settings-ai-promise {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--green);
+  background: color-mix(in srgb, var(--green) 5%, var(--surface-raised));
+  font-size: var(--fs-1);
+  line-height: 1.6;
+}
+
+.settings-ai-promise strong { color: var(--fg); font-weight: 650; }
+
+/* ------------------------------ 二层折叠：详细面板 ------------------------------ */
+.settings-ai-sub-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-1);
+  color: var(--fg-dim);
+  text-align: left;
+}
+
+.settings-ai-sub-toggle:hover { color: var(--fg); }
+
+.settings-ai-sub-body {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .settings-ai *,
   .settings-mcp * {
     transition-duration: 0ms !important;
-    /* 本切片的 keyframes（onboard-ok 淡入）一并关停：0ms 动画立即落到终态。 */
+    /* 本切片的 keyframes（onboard-ok 淡入、状态灯呼吸）一并关停：0ms 动画立即落到终态。 */
     animation-duration: 0ms !important;
   }
 }

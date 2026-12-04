@@ -214,7 +214,7 @@
   --tab-indicator-dirty: var(--warning);
   --tab-divider: var(--border-subtle);
   --tab-pin-zone: var(--accent);
-  --tab-close-hit: 24px;
+  --tab-close-hit: 28px;
   --tab-close-icon: 14px;
   --density-row: 36px;
   --density-pad-x: 12px;

@@ -96,6 +96,36 @@ describe('① L1 语义变量 · tokens.css 主源 + 五主题同名覆写', () 
       expect(missing, `${theme} 缺覆写：${missing.join(', ')}`).toEqual([]);
     });
   }
+
+  /**
+   * 立档不消费 = 白立（批次 5 起钉）：`--tab-close-hit` / `--tab-close-icon` 曾被五主题
+   * 各写一遍却没有任何规则读它们——关闭钮实际吃的是裸 24px。度量口径取自 VSCode
+   * `multieditortabscontrol.css`（`.tab-actions` 28px 宽，图标 16px 字盒）。
+   * 同一批把标签三态 / 前景 / 顶线 / 分隔 / 固定区 / 热区 / 阴影全部接上（值与原裸值逐字相等）：
+   * 从此主题改标签才真的生效。`--tab-h-compact` 留给密度档，暂不纳入。
+   */
+  const CONSUMED_NOW: readonly string[] = [
+    '--tab-h',
+    '--tab-bg-active',
+    '--tab-bg-hover',
+    '--tab-fg-active',
+    '--tab-fg-inactive',
+    '--tab-indicator',
+    '--tab-indicator-dirty',
+    '--tab-divider',
+    '--tab-pin-zone',
+    '--tab-close-hit',
+    '--tab-close-icon',
+    '--shadow-sm',
+    '--dur-hover',
+    '--dur-indicator',
+  ];
+
+  it('标签语义层真被 CSS 消费（不许只立档）', () => {
+    const css = CSS_CORPUS.map((f) => stripComments(f.body)).join('\n');
+    const dead = CONSUMED_NOW.filter((v) => !css.includes(`var(${v})`));
+    expect(dead, `定义了却没人读：${dead.join(', ')}`).toEqual([]);
+  });
 });
 
 /* ============================ ② 动效时长封闭集 + 存量白名单 ============================ */

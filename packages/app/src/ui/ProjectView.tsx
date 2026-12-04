@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import type { Kernel } from '@kojo/kernel';
 import type { ErbIndex, GameProject, OpJournal, RecentProject, UIPanelContribution } from '@kojo/plugin-api';
-import { KernelServices, NAV_SCOPE_EVENT, WellKnownCommands, WellKnownServices, activeGameAdapter } from '@kojo/plugin-api';
+import { KernelServices, NAV_SCOPE_EVENT, WellKnownCommands, WellKnownServices, activeGameAdapter, basename, dirname } from '@kojo/plugin-api';
 import type { RevealTarget } from './App';
 import { EditorPane, type EditorPaneActions } from './EditorPane';
 import { ProblemPanel } from './ProblemPanel';
@@ -11,7 +11,7 @@ import { kojo2PreviewBottomView } from './kojo2-preview-host';
 import { affectsKojoTree, createEventCoalescer } from './external-change';
 import { FileTree } from './FileTree';
 import { GitPanel } from './GitPanel';
-import { joinPath } from './file-tree-ops';
+import { joinPath, relativeToRoot } from './file-tree-ops';
 import { trustBannerText } from './workspace-trust';
 import { compareSelectedRequest } from './file-tree-compare';
 import { revealInExplorer } from './reveal-explorer';
@@ -65,6 +65,8 @@ import type { BatchCloseMode, OpenFileOptions } from './tabs-ops';
 import { TAB_DRAG_MIME, decodeTabDragPayload, type TabMenuGroupRef } from './tabs-ops';
 import { alignSplitSizes, splitFlexOf, splitSizesFromWidths, type EditorGroupState, type GroupsOrientation } from './editor-groups';
 import { isVirtualTab } from './virtual-tabs';
+import { ExplorerEmptyScope, ExplorerEmptySlot, type ExplorerEmptyData, type ExplorerRecentEntry } from './explorer-empty';
+import type { RecentFolder, RecentWorkspaceProject } from './recent-workspace-projects';
 import {
   projectWorkflowEnabledFor,
   readProjectWorkflow,
@@ -255,6 +257,18 @@ interface Props {
   /** 「打开项目文件夹…」入口（系统目录对话框；与欢迎页同一个 chooseAndOpen） */
   onOpenProjectFolder?: () => void;
   /**
+   * 欢迎期资源管理器「最近项目」区的另外两张表（additive）：与欢迎页同源
+   * （App 的 `recentWorkspaces` / `recentFolders`），这里只渲染，不自己持久化。
+   */
+  recentWorkspaces?: readonly RecentWorkspaceProject[];
+  recentFolders?: readonly RecentFolder[];
+  /** 作品行的打开入口（宿主 `openRecentWorkspaceProject`，作品已消失时会给人话） */
+  onOpenWorkspaceProject?: (rec: RecentWorkspaceProject) => void;
+  /** 普通文件夹行的打开入口（宿主按 `recent` 来源重开） */
+  onOpenRecentFolder?: (dir: string) => void;
+  /** 克隆仓库（地址由空态收集；克隆与落点全在宿主既有 Rust 命令里，铁律 6） */
+  onCloneRepository?: (url: string) => Promise<void>;
+  /**
    * 欢迎页正文（AESTHETICS-1 批次 1）：不再整块顶掉编辑器区，而是**组内一枚虚拟标签**
    * （`kojo://welcome`）的正文——谁激活谁渲染，标签栏照常可见。宿主（App）拥有全部数据
    * 接线，这里只按路径判性决定"这格渲染欢迎页还是 Monaco"。
@@ -334,8 +348,13 @@ interface GroupCallbacks {
   readonly onMoveTabToGroup: (p: string, targetGroupId: string, toIndex?: number) => void;
 }
 
+/**
+ * 欢迎期（没有会话根）的资源管理器席位：不挂旧工作区树，改渲染最小 Explorer 空态。
+ * 数据由本文件组装后经 `ExplorerEmptyScope` 注入——组件本身不读 kernel，
+ * 既有 `shell-info-design.test.ts` 仍以这个名字认挂载点。
+ */
 function EmptyFilesPanel() {
-  return null;
+  return <ExplorerEmptySlot />;
 }
 
 /**
@@ -406,6 +425,11 @@ export function ProjectView({
   recentProjects,
   onOpenProject,
   onOpenProjectFolder,
+  recentWorkspaces,
+  recentFolders,
+  onOpenWorkspaceProject,
+  onOpenRecentFolder,
+  onCloneRepository,
   welcomePane,
   onOpenWelcome,
   extraShellCommands,
@@ -1415,6 +1439,87 @@ export function ProjectView({
     return StableGit;
   }, [onOpenFile, sessionRoot]);
 
+  /**
+   * 欢迎期资源管理器空态的数据（只用既有事实组装，不发新请求）：
+   * 打开标签 = 焦点组 openTabs 投影；最近项目 = App 与欢迎页同一份三张表；
+   * 按钮落地面 = 既有命令 / 宿主回调（缺省就不画，不摆点了没反应的入口）。
+   */
+  const focusExplorerShortcut = useMemo(() => {
+    const binding = effectiveKeybindingOf('workbench.focusExplorer');
+    return binding === undefined ? null : formatKeybinding(binding);
+  }, [kbVersion]);
+  const emptyExplorerData = useMemo<ExplorerEmptyData>(() => {
+    const root = displayRoot ?? '';
+    const tabs = openTabs
+      .filter((path) => !isVirtualTab(path))
+      .map((path) => {
+        const relDir = relativeToRoot(dirname(path), root);
+        return {
+          path,
+          name: basename(path),
+          dir: relDir === root ? '' : relDir,
+          dirty: dirtyPaths.has(path),
+          active: path === activeFile,
+        };
+      });
+    const recent: ExplorerRecentEntry[] = [
+      ...(recentProjects ?? []).map((r) => ({
+        key: `project\u0000${r.rootDir}`,
+        name: basename(r.rootDir),
+        path: r.rootDir,
+        openedAt: r.lastOpenedAt,
+        onOpen: () => onOpenProject?.(r.rootDir),
+      })),
+      ...(recentWorkspaces ?? []).map((r) => ({
+        key: `workspace\u0000${r.projectId}`,
+        name: r.name,
+        path: r.dir,
+        openedAt: r.openedAt,
+        onOpen: () => onOpenWorkspaceProject?.(r),
+      })),
+      ...(recentFolders ?? []).map((r) => ({
+        key: `folder\u0000${r.dir}`,
+        name: r.name,
+        path: r.dir,
+        openedAt: r.openedAt,
+        onOpen: () => onOpenRecentFolder?.(r.dir),
+      })),
+    ].sort((a, b) => b.openedAt - a.openedAt);
+    const canOpenFile = workbench?.hasCommand(OPEN_FILE_COMMAND) ?? false;
+    return {
+      openTabs: tabs,
+      onActivateTab: (path) => onActivateTabInGroup(activeGroupId, path),
+      onCloseTab: onRequestCloseTab,
+      recent,
+      ...(onOpenProjectFolder !== undefined ? { onOpenFolder: onOpenProjectFolder } : {}),
+      ...(canOpenFile && workbench !== null
+        ? { onOpenFile: () => workbench.runCommand(OPEN_FILE_COMMAND) }
+        : {}),
+      ...(onCloneRepository !== undefined ? { onCloneRepository } : {}),
+      openFileShortcut: fileShortcutLabels.openFile,
+      focusExplorerShortcut,
+    };
+  }, [
+    openTabs,
+    activeFile,
+    dirtyPaths,
+    displayRoot,
+    recentProjects,
+    recentWorkspaces,
+    recentFolders,
+    onOpenProject,
+    onOpenWorkspaceProject,
+    onOpenRecentFolder,
+    onOpenProjectFolder,
+    workbench,
+    onActivateTabInGroup,
+    activeGroupId,
+    onRequestCloseTab,
+    onCloneRepository,
+    fileShortcutLabels.openFile,
+    focusExplorerShortcut,
+  ]);
+
   const builtinViews = useMemo<UIPanelContribution[]>(
     () => [
       {
@@ -1839,7 +1944,7 @@ export function ProjectView({
     [kernel, reveal, stableDirtyChange, registerActions, stableReauth, onSaveUntitled, callbacksFor, workbench, fileCount, fnCount, project, kojoWorkflowEnabled, fileShortcutLabels, welcomePane, recentFiles, index],
   );
 
-  return (
+  const shell = (
     <ShellLayout
       kernel={kernel}
       builtinViews={builtinViews}
@@ -1975,4 +2080,6 @@ export function ProjectView({
       </div>
     </ShellLayout>
   );
+  // 欢迎期空态的数据经上下文注入：只惊动真正消费它的那一枚面板，不连带重渲壳层。
+  return <ExplorerEmptyScope value={emptyExplorerData}>{shell}</ExplorerEmptyScope>;
 }

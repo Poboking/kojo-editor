@@ -961,6 +961,8 @@ export const MIRROR_GAP_COMMANDS = Object.freeze({
   mcp_audit_query: '读 mcp_audit.jsonl 审计要桌面壳 app_data 下的审计文件，web 模式没有那份落盘',
   mcp_latency_query: '读耗时台账与在途预算要端点运行时宿主侧独占写入的 LatencyLedger，web 模式没有、也不伪造零延迟',
   mcp_connections_query: '接入台账是端点运行时内的有界内存表（首条已鉴权请求起记），web 模式没有端点不该伪造已握手客户端',
+  mcp_harness_query: '检测本机 Agent 客户端要桌面壳定位仓库 tools 目录并 spawn Node CLI 读真实用户配置，web 调试宿不读用户级配置、也不代答「装了哪些客户端」',
+  mcp_harness_configure: '一键接入会写各客户端用户级配置文件（备份 + 原子替换），web 调试宿不写用户磁盘配置，避免浏览器模式改动真实客户端设置',
 
   // 更新完成后的「立即重启」：要重新拉起宿主进程本身，web 调试宿没有可重启的壳
   updater_relaunch: '重启桌面壳进程（先走退出屏障再拉新实例），web 调试宿是浏览器 + Node，没有可重启的壳',

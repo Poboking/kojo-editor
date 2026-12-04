@@ -216,7 +216,10 @@ export const FileRow = memo(function FileRow({ f, level = 3, onOpenFile }: FileR
         onOpenFile(f, { preview: true });
       }}
     >
-      {middleEllipsis(baseName(f), TREE_LABEL_MAX)}
+      {/* 文件名先落 DOM、图标靠 order:-1 排到左侧：既保留 `>q.ERH<` 这类精确串判据，
+          又拿到 VS Code 口径的「图标 → 名字 → 徽标」视觉顺序 */}
+      <span className="tree-file-name">{middleEllipsis(baseName(f), TREE_LABEL_MAX)}</span>
+      <Icon name="files" size="md" className="tree-file-icon" />
       {prob ? (
         <TreeProbMark scope={ROW_PROB_SCOPE} error={prob.error} warning={prob.warning} compact />
       ) : null}

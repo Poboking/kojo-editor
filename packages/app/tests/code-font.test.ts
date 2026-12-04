@@ -43,15 +43,26 @@ describe('单一真源 · CSS 与 TS 逐字镜像', () => {
     expect(tokens()).toContain("--font-mono: Consolas, 'Cascadia Mono', 'JetBrains Mono', monospace;");
   });
 
-  it('默认字体四款样式已登记，WOFF2 与 OFL 许可证都随应用分发', () => {
+  it('内置字体两款各四样式已登记，WOFF2 与 OFL 许可证都随应用分发', () => {
     const faces = [...tokens().matchAll(/@font-face\s*\{([^}]+)\}/g)].map((m) => m[1]!);
-    expect(faces).toHaveLength(4);
-    expect(faces.every((face) => face.includes("font-family: 'Nordwand Mono Air';"))).toBe(true);
-    for (const file of ['Regular', 'Italic', 'Bold', 'BoldItalic']) {
-      expect(faces.some((face) => face.includes(`NordwandMonoAir-${file}.woff2`))).toBe(true);
-      expect(existsSync(fileURLToPath(new URL(`../public/fonts/NordwandMonoAir-${file}.woff2`, import.meta.url)))).toBe(true);
+    const bundled = [
+      { family: 'Nordwand Mono Air', stem: 'NordwandMonoAir', license: 'LICENSE-FONT.txt' },
+      { family: 'OpenMono', stem: 'OpenMono', license: 'LICENSE-OpenMono.txt' },
+    ] as const;
+    expect(faces).toHaveLength(bundled.length * 4);
+    for (const { family, stem, license } of bundled) {
+      for (const file of ['Regular', 'Italic', 'Bold', 'BoldItalic']) {
+        expect(
+          faces.some(
+            (face) =>
+              face.includes(`font-family: '${family}';`) && face.includes(`${stem}-${file}.woff2`),
+          ),
+          `${family} ${file} 未登记`,
+        ).toBe(true);
+        expect(existsSync(fileURLToPath(new URL(`../public/fonts/${stem}-${file}.woff2`, import.meta.url)))).toBe(true);
+      }
+      expect(existsSync(fileURLToPath(new URL(`../public/fonts/${license}`, import.meta.url)))).toBe(true);
     }
-    expect(existsSync(fileURLToPath(new URL('../public/fonts/LICENSE-FONT.txt', import.meta.url)))).toBe(true);
   });
 });
 

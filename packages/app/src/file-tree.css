@@ -197,3 +197,236 @@ li > .tree-files.nested:has(.tree-file.active)::before {
   margin: 0;
   list-style: none;
 }
+
+/* ============================================================================
+ * VS Code 资源管理器口径 · 树行密度与状态视觉（增量覆盖）
+ * ----------------------------------------------------------------------------
+ * 行高（22px）与缩进步进（14px）的真源仍住 `styles-project.css` 的 `.file-tree`
+ * 变量段——本切片**不重定义 `--tree-row-h`**（`motion-surface.test.ts` 钉着
+ * "文件树 CSS 不许声明带长度的 height / 不许改行高密度"）。这里只做三件事：
+ *  ① 13px 文件名 + 16px 文件/目录图标 + 名字独占省略位（长名 ellipsis，title 保完整路径）；
+ *  ② chevron 统一 16px、始终 `chevron-right`，展开态靠 120ms 的 90° 旋转表达
+ *     （旋转吃 `--dur-1`/`--ease-out`，不写裸秒数）；
+ *  ③ 行状态：hover 整行表面色、active 左侧 2px accent 轨（既有 `.tree-file.active`
+ *     已给，这里只补图标的同色响应）、`focus-visible` 清晰焦点环；
+ *  ④ 只读/可写 chip 与行尾移除按钮降为低对比，悬停/聚焦行才提亮。
+ * 颜色全部吃 tokens.css 变量，不写任何裸 hex。
+ * ========================================================================= */
+
+/* --- ① 行内容：图标 16px、文件名 13px、名字独占省略位 --- */
+.file-tree .tree-file,
+.file-tree .tree-dir,
+.file-tree .tree-package {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--fs-2);
+  font-weight: 400;
+}
+.file-tree .tree-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 图标排在名字左侧（DOM 顺序保留名字在前，见 `file-tree-row.tsx` 的注释） */
+.file-tree .tree-file-icon {
+  flex: 0 0 auto;
+  order: -1;
+  color: var(--fg-dim);
+  transition:
+    color var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-dir-icon {
+  flex: 0 0 auto;
+  color: var(--fg-dim);
+  transition: color var(--dur-1) var(--ease-out);
+}
+/* 悬停 / 选中：图标跟着文字提亮（整行表面色由既有 `.tree-file:hover` 给） */
+.file-tree .tree-file:hover .tree-file-icon,
+.file-tree .tree-file.active .tree-file-icon,
+.file-tree .tree-dir:hover .tree-dir-icon {
+  color: var(--fg);
+}
+
+/* --- ② 折叠箭头：16px、展开态旋转 90° --- */
+.file-tree .caret {
+  width: 16px;
+  justify-content: center;
+  color: var(--fg-dim);
+}
+.file-tree .caret .icon {
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.file-tree [aria-expanded='true'] > .caret > .icon {
+  transform: rotate(90deg);
+}
+/* 极轻的箭头 hover 底：只落在 16px 的 caret 方块上，不扩成第二条行底 */
+.file-tree .tree-group-btn .caret,
+.file-tree .tree-package .caret,
+.file-tree .tree-dir .caret {
+  border-radius: var(--radius-xs);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-group-btn:hover .caret,
+.file-tree .tree-package:hover .caret,
+.file-tree .tree-dir:hover .caret {
+  background: var(--hover-soft);
+  color: var(--fg);
+}
+
+/* --- ③ 分组头：11px / 600 弱化标题（行高仍是 22px） --- */
+.file-tree .tree-group-btn {
+  font-size: var(--fs-0);
+  font-weight: 600;
+  color: var(--fg-dim);
+}
+.file-tree .tree-group-btn:hover {
+  color: var(--fg);
+}
+
+/* --- ④ 只读 / 可写 chip 与行尾操作：静息低对比，悬停/聚焦行提亮 --- */
+.file-tree .tree-root-tag,
+.file-tree .tree-root-role {
+  font-size: var(--fs-0);
+  line-height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  opacity: 0.55;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-root-role {
+  border: 1px solid var(--border-subtle);
+}
+.file-tree .tree-group-head:hover .tree-root-tag,
+.file-tree .tree-group-head:focus-within .tree-root-tag,
+.file-tree .tree-group-btn:hover .tree-root-role,
+.file-tree .tree-group-btn:focus-within .tree-root-role {
+  opacity: 1;
+}
+/* 行尾移除：默认不露面，悬停/聚焦该行才显现（键盘路径由 focus-within 兜住） */
+.file-tree .tree-root-remove {
+  opacity: 0;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+.file-tree .tree-group-head:hover .tree-root-remove,
+.file-tree .tree-group-head:focus-within .tree-root-remove {
+  opacity: 0.75;
+}
+.file-tree .tree-root-remove:hover {
+  opacity: 1;
+}
+.file-tree .tree-root-remove:focus-visible {
+  opacity: 1;
+  outline: 1px solid var(--focus-ring);
+}
+
+/* 行内键盘焦点：全局环在密集行上向外扩会压到邻行，收进行盒 2px 更清楚 */
+.file-tree :is(.tree-group-btn, .tree-package, .tree-dir, .tree-file):focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* 减弱动效：旋转与过渡一律停表，终态（展开 90°）保留 */
+@media (prefers-reduced-motion: reduce) {
+  .file-tree .caret .icon,
+  .file-tree .caret,
+  .file-tree .tree-file-icon,
+  .file-tree .tree-dir-icon,
+  .file-tree .tree-root-tag,
+  .file-tree .tree-root-role,
+  .file-tree .tree-root-remove {
+    transition: none;
+  }
+}
+:root[data-motion='reduced'] .file-tree .caret .icon,
+:root[data-motion='reduced'] .file-tree .caret,
+:root[data-motion='reduced'] .file-tree .tree-file-icon,
+:root[data-motion='reduced'] .file-tree .tree-dir-icon,
+:root[data-motion='reduced'] .file-tree .tree-root-tag,
+:root[data-motion='reduced'] .file-tree .tree-root-role,
+:root[data-motion='reduced'] .file-tree .tree-root-remove {
+  transition: none;
+}
+
+/* ============================================================================
+ * Wave2 · 结构感与可访问性（分组头吸顶 / 空目录提示 / 落点反馈 / 骨架压平）
+ * ----------------------------------------------------------------------------
+ * ① 分组头吸顶：树在 `.tree-groups` 这个滚动面里滚，组头（「我的口上项目 / 游戏语料」
+ *    这一层以及作者包上面的分组头）跟着停顶。吸顶只在**本组范围内**有效（头跨两行，
+ *    sticky 的包含块是整组的网格区域；下一组顶上来时它自然被推走），不会浮在整棵树上方。
+ *    背景取侧栏表面 token `--bg-2`（`.sidebar` 同一枚），否则行会从组头底下透出来。
+ *    分隔不用 border —— `li.tree-group` 的行高参与了虚拟化高度账（TREE_ROW_H），
+ *    多一条 1px 边框会让滚动高度与行模型差一像素；`inset` 阴影不占布局。
+ *    `z-index: var(--z-base)` 是树内部的局部层，且整块被 `.tree-groups` 的
+ *    `mask-image: var(--scroll-fade)` 蒙版罩着——吸顶头同样吃渐隐，不会盖在遮罩之上。
+ * ② 合法落点整行提一档：底色 `--accent-soft` + 1px `--accent` 描边（复用既有落点语言，
+ *    只把"整行"再说明一遍）；非法落点只走 `--danger`，`not(.kojo-drop-nocopy)` 保证
+ *    两枚类同时在身上时绝不会亮成合法态。树内的落点类是唯一来源（`file-tree-drag`）。
+ * ③ 空文件夹提示 11px（`--fs-0`）弱化，挂在既有 `.tree-note` 行上，不造假子节点。
+ * ④ 冷开骨架再压低一档；`prefers-reduced-motion` / 应用内 reduced 两条口径都把
+ *    `.skeleton::after` 的扫光停表（行入场由 `motion-surface.css` 那条压平）。
+ * ========================================================================= */
+
+/* --- ① 分组头吸顶 --- */
+.file-tree .tree-group > .tree-group-btn,
+.file-tree .tree-group > .tree-group-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-base);
+  background: var(--bg-2);
+  box-shadow: inset 0 -1px 0 var(--border-subtle);
+  /* sticky 的包含块是 grid 区域：组头只占第 1 行时那块只有 22px，根本没有可滑动的
+     余量。让它跨两行（行高仍由 auto/1fr 决定，不改变折叠账），再 align-self: start
+     保持自身 22px ⇒ 包含块变成整组高度，滚动时才有地方粘。 */
+  grid-row: 1 / -1;
+  grid-column: 1;
+  align-self: start;
+}
+/* 折叠体与组头同列、显式落在第 2 行：跨行头与内容重叠是 CSS Grid 允许的，
+   折叠动画仍由第 2 行的 0fr→1fr 驱动（`motion-surface` 那两条判据一字不动）。 */
+.file-tree .tree-group > .tree-files {
+  grid-row: 2;
+  grid-column: 1;
+}
+/* 组头自己也是按钮（角色组 / fs 根组）：悬停底必须高过吸顶那层 background，
+   否则 `styles-project.css` 里同元素更低特异性的 hover 规则会被压掉。 */
+.file-tree .tree-group > .tree-group-btn:hover:not(.kojo-drop-hover):not(.kojo-drop-nocopy) {
+  background: var(--hover-soft);
+}
+
+/* --- ② 拖放落点：合法整行提一档 / 非法不亮合法色 --- */
+.file-tree :is(.tree-file, .tree-dir, .tree-package, .tree-group-btn).kojo-drop-hover:not(.kojo-drop-nocopy) {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.file-tree :is(.tree-file, .tree-dir, .tree-package, .tree-group-btn).kojo-drop-nocopy {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  box-shadow: inset 0 0 0 1px var(--danger);
+  cursor: not-allowed;
+}
+
+/* --- ③ 空文件夹：11px 弱化，仍是既有说明行，不新增假子节点 --- */
+.file-tree .tree-note.tree-empty-folder {
+  font-size: var(--fs-0);
+  color: var(--fg-dim);
+}
+
+/* --- ④ 骨架保持低对比（排布规则在上面的 `.tree-loading .ov-skeleton` 里） --- */
+.tree-loading .ov-skeleton {
+  opacity: 0.72;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-loading .skeleton::after {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .tree-loading .skeleton::after {
+  animation: none;
+}

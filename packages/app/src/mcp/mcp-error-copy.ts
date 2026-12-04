@@ -73,6 +73,10 @@ export const MCP_ERROR_COPY: Record<string, McpCodeCopy> = {
     human: '宿主内部通道暂时不可用',
     hint: '稍后重试；持续出现就重启 MCP 服务',
   },
+  E_HARNESS: {
+    human: '没能调用本机的接入工具（需要 Node.js 与仓库 tools 目录）',
+    hint: '确认 Node.js 在 PATH；从源码运行时可用 KOJO_TOOLS_DIR 指向 tools 目录',
+  },
   E_INTERNAL: {
     human: '宿主内部出错',
     hint: '重试一次；仍然失败请带上发生时间反馈',

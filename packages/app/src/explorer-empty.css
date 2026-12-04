@@ -1,0 +1,384 @@
+/* ============================================================================
+   资源管理器欢迎期空态（只服务 `ui/explorer-empty.tsx`，由组件自己 import）
+   ----------------------------------------------------------------------------
+   VS Code Explorer 口径：22px 行高、11px/600 弱化标题、16px 图标、
+   选中行左侧 2px accent 轨、hover 吃既有表面 token、路径一律 ellipsis。
+   本文件只消费 tokens.css 的变量，不定义 token、不写死颜色。
+   ============================================================================ */
+.explorer-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-2) var(--space-1) var(--space-3);
+  overflow: auto;
+  color: var(--fg);
+  font-size: var(--fs-1);
+}
+
+.ex-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ex-title {
+  margin: 0;
+}
+
+/* 标题即折叠开关：整行可点，chevron 用 transform 表示开合（reduced-motion 下关掉过渡） */
+.ex-section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: var(--fs-0);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ex-section-title:hover {
+  color: var(--fg);
+}
+
+.ex-chevron {
+  flex: none;
+  color: var(--fg-dim);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+
+.ex-section-title[aria-expanded='true'] .ex-chevron {
+  transform: rotate(90deg);
+}
+
+.ex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 行：22px 密度档；选中左轨用 2px accent（不是标签的 3px 色轨） */
+.ex-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  border-radius: var(--radius-sm);
+}
+
+.ex-row:hover {
+  background: var(--hover-soft);
+}
+
+.ex-row.active {
+  background: var(--active);
+}
+
+.ex-row.active::before {
+  content: '';
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.ex-row-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ex-row-main:focus-visible,
+.ex-row-close:focus-visible,
+.ex-btn:focus-visible,
+.ex-recent:focus-visible,
+.ex-section-title:focus-visible,
+.ex-more-toggle:focus-visible,
+.ex-clone input:focus-visible {
+  outline: none;
+  /* 新 :focus-visible 规则必须显式引用 --focus-ring（aesthetic-tokens ⑤ 闸） */
+  box-shadow: 0 0 0 1px var(--focus-ring), 0 0 0 4px var(--focus-glow);
+}
+
+.ex-icon {
+  flex: none;
+  color: var(--fg-dim);
+}
+
+.ex-name {
+  flex: none;
+  max-width: 46%;
+  overflow: hidden;
+  font-size: var(--fs-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-dir,
+.ex-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-dirty {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.ex-row-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  opacity: 0.62;
+  cursor: pointer;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+
+.ex-row:hover .ex-row-close,
+.ex-row:focus-within .ex-row-close {
+  opacity: 1;
+}
+
+.ex-row-close:hover {
+  background: var(--hover-strong);
+  color: var(--fg);
+}
+
+/* 「显示全部 / 收起」：低调文字按钮，不是死读数 */
+.ex-more-toggle {
+  align-self: flex-start;
+  margin: 0;
+  padding: 1px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: var(--fs-0);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+
+.ex-more-toggle:hover {
+  background: var(--hover-soft);
+  color: var(--fg);
+}
+
+.ex-quiet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.ex-quiet-text,
+.ex-help {
+  margin: 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  line-height: 1.5;
+}
+
+.ex-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ex-sub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.ex-sub-actions .ex-btn {
+  flex: 1 1 auto;
+}
+
+.ex-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: var(--fs-1);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out);
+}
+
+.ex-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.ex-btn.primary {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--on-fill);
+}
+
+.ex-btn.primary:hover:not(:disabled) {
+  border-color: var(--accent-strong-hover);
+  background: var(--accent-strong-hover);
+}
+
+.ex-btn:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+.ex-clone {
+  display: flex;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.ex-clone input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: var(--fs-1);
+}
+
+.ex-error {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--danger-text);
+  font-size: var(--fs-0);
+}
+
+/* 最近项目：名称 / 截断路径 / 最近时间单行三格 */
+.ex-recent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  width: 100%;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+
+.ex-recent:hover {
+  background: var(--hover-soft);
+}
+
+.ex-recent .ex-name {
+  max-width: 50%;
+}
+
+.ex-time {
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+  white-space: nowrap;
+}
+
+.ex-hints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  margin-top: auto;
+  padding: var(--space-3) var(--space-2) 0;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--fg-dim);
+  font-size: var(--fs-0);
+}
+
+.ex-hints p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.ex-kbd {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  color: var(--fg-dim);
+  font-family: var(--font-meta);
+  font-size: var(--fs-0);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.ex-hint-plain {
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-btn,
+  .ex-recent,
+  .ex-row-close,
+  .ex-chevron,
+  .ex-more-toggle {
+    transition: none;
+  }
+}

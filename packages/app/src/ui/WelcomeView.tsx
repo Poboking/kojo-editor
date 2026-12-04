@@ -541,7 +541,7 @@ export function WelcomeView({
                       onClick={onNewFile}
                       disabled={!canOpen}
                     >
-                      <Icon name="add" size="lg" />
+                      <Icon name="add" size="md" />
                       <span className="welcome-action-copy">
                         <span className="welcome-action-title">新建文件</span>
                         <span className="welcome-action-desc">从空白 ERB 开始</span>
@@ -634,7 +634,8 @@ export function WelcomeView({
                         <span className="welcome-action-title">克隆仓库…</span>
                       </button>
                     )
-                  ) : null}                  {!crashRecovery && resumeRoot ? (
+                  ) : null}
+                  {!crashRecovery && resumeRoot ? (
                     <button
                       type="button"
                       className="ghost welcome-resume"
@@ -867,7 +868,12 @@ export function WelcomeView({
                   区类名 welcome-recent-files 必须留在列表/空态的**祖先**上（用例按后代关系查），
                   且不能并进 .welcome-recent（那是 PS-10 的开项目意图面，混了会改预取时机）。 */}
               <section className="welcome-fold welcome-recent-files" aria-labelledby="welcome-recent-files-title">
-                <details className="welcome-fold-box">
+                <details
+                  className="welcome-fold-box"
+                  /* 标签形态默认展开：这是一条"文档"，首屏就该看见最近文件；
+                     独立整页仍默认收起（那一屏的重心是主 CTA 与最近项目）。 */
+                  open={variant === 'tab' && files.length > 0}
+                >
                   <summary className="welcome-fold-summary">
                     <Icon name="chevron-right" size="sm" className="welcome-fold-caret" />
                     <h2 className="welcome-section-title" id="welcome-recent-files-title">

@@ -2896,6 +2896,8 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                       aria-level={1}
                       aria-expanded={isOpen}
                       aria-selected={false}
+                      // 可读名带上根名与开合/可写态：读屏不依赖 title 里那条路径
+                      aria-label={`${baseName(root)}（${isOpen ? '收起' : '展开'}，${writableRoot ? '可写' : '只读'}）`}
                       tabIndex={-1}
                       data-tid={root}
                       title={`${root}${fsRootRoleOf(root) ? `（${fsRootRoleOf(root)}）` : ''}`}
@@ -2905,7 +2907,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                       }}
                     >
                       <span className="caret">
-                        <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+                        <Icon name="chevron-right" size="md" />
                       </span>
                       <span className="group-label">{middleEllipsis(baseName(root), TREE_LABEL_MAX)}</span>
                     </button>
@@ -3023,6 +3025,8 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                   aria-level={1}
                   aria-expanded={isOpen}
                   aria-selected={false}
+                  // 分组头同样带名字与开合态（含文件数；不写死任何角色名）
+                  aria-label={`${g.label}（${isOpen ? '收起' : '展开'}，${g.total} 个文件）`}
                   tabIndex={-1}
                   data-tid={groupTid}
                   title={`${g.label}（右键查看更多）`}
@@ -3038,7 +3042,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                   }}
                 >
                   <span className="caret">
-                    <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+                    <Icon name="chevron-right" size="md" />
                   </span>
                   <span className="group-label">{g.label}</span>
                   <span className="group-count">{g.total}</span>
@@ -3109,6 +3113,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                             aria-level={2}
                             aria-expanded={isFolder}
                             aria-selected={false}
+                            aria-label={`${glossOf(s.label)}（${isFolder ? '收起' : '展开'}，${s.files.length} 个文件）`}
                             tabIndex={-1}
                             data-tid={packageRowId(pkgKey)}
                             title={pkgDir}
@@ -3123,7 +3128,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                             }}
                           >
                             <span className="caret">
-                              <Icon name={isFolder ? 'chevron-down' : 'chevron-right'} size={12} />
+                              <Icon name="chevron-right" size="md" />
                             </span>
                             {/* 长包名中段省略（L16）：完整路径已在 title 上，裁的只是显示 */}
                             <span className="tree-package-name">{middleEllipsis(glossOf(s.label), TREE_LABEL_MAX)}</span>
@@ -3192,6 +3197,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                   aria-level={1}
                   aria-expanded={isOpen}
                   aria-selected={false}
+                  aria-label={`${folder.label}（${isOpen ? '收起' : '展开'}，${folder.writable ? '可写' : '只读'}）`}
                   tabIndex={-1}
                   data-tid={groupRowId(key)}
                   title={`${folder.path}（${folder.writable ? '可写' : '只读'}）`}
@@ -3206,7 +3212,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                   }}
                 >
                   <span className="caret">
-                    <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+                    <Icon name="chevron-right" size="md" />
                   </span>
                   <span className="group-label">{middleEllipsis(folder.label, TREE_LABEL_MAX)}</span>
                   <span className="dim tree-root-role">{folder.writable ? '可写' : '只读'}</span>
