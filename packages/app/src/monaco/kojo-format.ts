@@ -5,9 +5,8 @@ import {
   type FormatDialect,
   type FormatEdit,
 } from '@kojo/kojo-vocab/formatter';
-import { sugarEnterIndentAfter } from '@kojo/kojo-vocab/enter';
 import { ERB_LANGUAGE_ID } from './erb-language';
-import { KOJO_LANGUAGE_ID } from './kojo-language';
+import { KOJO2_LANGUAGE_ID } from './kojo2-language';
 import type { FormatDegradationNotice, RangeFormatHandlers } from './kojo-format-range';
 import { registerForLanguageServices } from './register-dialects';
 
@@ -21,8 +20,8 @@ export type { FormatDegradationNotice };
 /**
  * 文档格式化的**宿主接线**（E1，`Shift+Alt+F`）。
  *
- * 分层照 `kojo-code-action` / `kojo-definition`：**规则与 edits 全在插件**
- * （`@kojo/plugin-kojo-sugar` 的 `computeFormatEdits`，纯函数），这里只做
+ * 分层照 `kojo-code-action` / `kojo-definition`：**规则与 edits 全在共享词表包**
+ * （`@kojo/kojo-vocab/formatter` 的 `computeFormatEdits`，纯函数），这里只做
  * Monaco 协议翻译 + "该不该应答这次请求"的宿主判断——宿主不认识缩进、不认识
  * 全角空格、更不认识结构错误该补什么。
  *
@@ -67,7 +66,8 @@ export interface FormatModelShape {
 
 /** 语言 id → 方言；认不出来 = `null`（不给格式化，而不是猜一种规则） */
 export function dialectForLanguage(languageId: string): FormatDialect | null {
-  if (languageId === KOJO_LANGUAGE_ID) return 'kojo';
+  // kojo1 封存语法糖语言（kojo-legacy）已删除：`.kojo` 源现在统一是 kojo2 语言 id。
+  if (languageId === KOJO2_LANGUAGE_ID) return 'kojo';
   if (languageId === ERB_LANGUAGE_ID) return 'erb';
   return null;
 }
@@ -111,8 +111,9 @@ export interface FormatHandlers {
  * 作答，槽腿工厂（`slot-service-providers.ts` 的 `legOf('formatting', …)`）在收口里挂两枚
  * provider；本枚 v1 provider 若照旧挂在 ERB 上，同一门语言就有 **2 枚整篇**——Monaco 按
  * 注册序问、后注册的排前，那枚 v1 会把插件供方压成死代码。判据是 descriptor 的声明
- * （`excludeNamed`，与 `kojo-hover.ts` 同一形态），不写任何语言 id：今天只有 ERB 点名这一格，
- * `.kojo1` 照旧吃本枚。
+ * （`excludeNamed`，与 `kojo-hover.ts` 同一形态），不写任何语言 id：今天只有 ERB 点名这一格；
+ * kojo1 封存语法糖语言已删除，kojo2 不声明旧桥 `languageServices`，本枚只服务未点名
+ * `formatting` 的旧桥语言。
  */
 export function installDocumentFormatter(
   monaco: typeof Monaco,
@@ -149,14 +150,7 @@ export function installDocumentFormatter(
   );
 }
 
-/* ============================ ZH-D4：区间格式化 / 回车缩进 ============================ */
-
-/** 行首空白串（口径同 formatter 的 `isIndentChar`：空格 / TAB / 全角空格） */
-function leadingIndent(text: string): string {
-  let i = 0;
-  while (i < text.length && (text[i] === ' ' || text[i] === '\t' || text[i] === '\u3000')) i++;
-  return text.slice(0, i);
-}
+/* ============================ ZH-D4：区间格式化 ============================ */
 
 /** 陈旧行号夹进 1..lineCount（口径同 `kojo-format-range.ts`；过期区间不许让命令炸掉） */
 function clampLine(line: number, lineCount: number): number {
@@ -232,44 +226,14 @@ export function installRangeFormatter(
       return toTextEdits(model, edits.filter((edit) => edit.line >= lo && edit.line <= hi));
     },
   };
-  return monaco.languages.registerDocumentRangeFormattingEditProvider(KOJO_LANGUAGE_ID, provider);
+  // kojo1 封存语法糖语言已删除：`.kojo` 源统一是 kojo2 语言 id，区间格式化挂 kojo2。
+  return monaco.languages.registerDocumentRangeFormattingEditProvider(KOJO2_LANGUAGE_ID, provider);
 }
 
-/**
- * **回车缩进兜底层**（on-type formatter，触发字符 `\n`）：块头行回车后，把新行的
- * 行首空白改成 `sugarEnterIndentAfter` 的精确判定结果。
- *
- * 与语言配置里的 `onEnterRules`（同步近似层）的分工：正则层负责按键瞬间的手感；
- * 本层负责正则层的已知缺口（块头行尾带 `;` 注释——`classifyLine` 先剥注释再判冒号，
- * 正则只看得到原文）。**Monaco 只在 `editor.formatOnType` 开启时才派发 on-type 请求**，
- * 所以它是增强层、不是唯一通路；单次代价 = 两行的词法分类（O(1)，与文档行数无关，
- * 大文件降级阈值不会被击穿——量测读数见 `tests/kojo-enter.test.ts`）。
+/*
+ * 回车缩进兜底层（旧 `installEnterIndenter`，注册在已删除的 kojo-legacy 语言上、
+ * 判据走 `@kojo/kojo-vocab/enter` 的糖命名函数）已随 kojo1 封存语法糖语言整条删除：
+ * `.kojo`（kojo2）的回车 on-type 缩进由 `kojo2-indent.ts` 的
+ * `installKojo2IndentOnTypeProvider` 无条件承担（判据在 `@kojo/kojo-lang/indent`），
+ * 不再保留空壳函数。
  */
-export function installEnterIndenter(monaco: typeof Monaco): Monaco.IDisposable {
-  const provider: Monaco.languages.OnTypeFormattingEditProvider = {
-    autoFormatTriggerCharacters: ['\n'],
-    provideOnTypeFormattingEdits(model, position) {
-      if (model.getLanguageId() !== KOJO_LANGUAGE_ID) return [];
-      if (position.lineNumber <= 1) return [];
-      const current = model.getLineContent(position.lineNumber);
-      // 只接手"新行还是空的/纯空白"：行中回车切出来的半截是原行的延续，不是新块体
-      if (current.trim().length !== 0) return [];
-      const desired = sugarEnterIndentAfter(model.getLineContent(position.lineNumber - 1));
-      if (desired === null) return [];
-      const currentIndent = leadingIndent(current);
-      if (currentIndent === desired) return [];
-      return [
-        {
-          range: {
-            startLineNumber: position.lineNumber,
-            startColumn: 1,
-            endLineNumber: position.lineNumber,
-            endColumn: currentIndent.length + 1,
-          },
-          text: desired,
-        },
-      ];
-    },
-  };
-  return monaco.languages.registerOnTypeFormattingEditProvider(KOJO_LANGUAGE_ID, provider);
-}

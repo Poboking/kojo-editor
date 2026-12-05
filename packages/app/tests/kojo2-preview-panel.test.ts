@@ -571,7 +571,7 @@ describe('预览面板 · 诊断气泡与未定位诊断', () => {
   });
 });
 
-/* ============================== 入口 / flag ============================== */
+/* ============================== 入口 / 接线 ============================== */
 
 function fakeCursor(initialLine: number): {
   source: Kojo2PreviewCursorSource;
@@ -600,37 +600,23 @@ function compilationFor(compiled: Kojo2PreviewCompileResult = COMPILED): Kojo2Pr
   return { compiled, sourceMapModel: SOURCE_MAP };
 }
 
-describe('预览入口 · flag 与接线', () => {
-  it('flag 关 ⇒ 入口直接是 null（不挂载、零监听）', () => {
-    const compile = vi.fn(() => compilationFor());
-    expect(
-      createKojo2PreviewEntry({
-        compile,
-        onJumpToSource: () => undefined,
-        filePath: 'a.kojo2',
-        flag: () => false,
-      }),
-    ).toBeNull();
-    expect(compile).not.toHaveBeenCalled();
-  });
-
-  it('开关读不出来按关（失败方向：少露）', () => {
+describe('预览入口 · 接线（kojo1 切流 flag 已退场，入口恒建句柄）', () => {
+  it('kojo2PreviewEnabled 恒为 true：注入的 flag 读不读、抛不抛都不再参与判定', () => {
     expect(
       kojo2PreviewEnabled(() => {
         throw new Error('storage blocked');
       }),
-    ).toBe(false);
-    expect(kojo2PreviewEnabled(() => true)).toBe(true);
+    ).toBe(true);
+    expect(kojo2PreviewEnabled(() => false)).toBe(true);
+    expect(kojo2PreviewEnabled()).toBe(true);
   });
 
-  it('flag 开 ⇒ 入口拿到编译结果，panelProps 把路径绑进跳转回调', () => {
+  it('入口拿到编译结果，panelProps 把路径绑进跳转回调', () => {
     const jumped: Array<[string, number, number]> = [];
     const entry = createKojo2PreviewEntry({
       compile: () => compilationFor(),
       onJumpToSource: (filePath, line, column) => jumped.push([filePath, line, column]),
-      filePath: 'C:\\proj\\a.kojo2',
-      flag: () => true,
-    });
+      filePath: 'C:\\proj\\a.kojo2',    });
     expect(entry).not.toBeNull();
     const snapshot = entry!.snapshot();
     expect(snapshot.mounted).toBe(true);
@@ -648,9 +634,7 @@ describe('预览入口 · flag 与接线', () => {
     const entry = createKojo2PreviewEntry({
       compile: () => null,
       onJumpToSource: () => undefined,
-      filePath: 'a.kojo2',
-      flag: () => true,
-    });
+      filePath: 'a.kojo2',    });
     expect(entry!.snapshot().mounted).toBe(false);
     expect(entry!.panelProps()).toBeNull();
   });
@@ -661,9 +645,7 @@ describe('预览入口 · flag 与接线', () => {
         throw new Error('core crashed');
       },
       onJumpToSource: () => undefined,
-      filePath: 'a.kojo2',
-      flag: () => true,
-    });
+      filePath: 'a.kojo2',    });
     expect(entry!.snapshot().compilation).toBeNull();
     expect(entry!.panelProps()).toBeNull();
   });
@@ -672,9 +654,7 @@ describe('预览入口 · flag 与接线', () => {
     const entry = createKojo2PreviewEntry({
       compile: () => compilationFor(),
       onJumpToSource: () => undefined,
-      filePath: 'a.kojo2',
-      flag: () => true,
-    });
+      filePath: 'a.kojo2',    });
     const cursor = fakeCursor(sourceLineOf('> 晨光'));
     entry!.attachCursor(cursor.source);
     expect(entry!.snapshot().sourceCursorLine).toBe(sourceLineOf('> 晨光'));
@@ -694,9 +674,7 @@ describe('预览入口 · flag 与接线', () => {
     const entry = createKojo2PreviewEntry({
       compile: () => compilationFor(),
       onJumpToSource: () => undefined,
-      filePath: 'a.kojo2',
-      flag: () => true,
-    });
+      filePath: 'a.kojo2',    });
     const first = fakeCursor(1);
     const second = fakeCursor(2);
     const detachFirst = entry!.attachCursor(first.source);
@@ -713,9 +691,7 @@ describe('预览入口 · flag 与接线', () => {
     const compile = vi.fn((filePath: string) => (filePath.endsWith('.kojo2') ? current : null));
     const entry = createKojo2PreviewEntry({
       compile,
-      onJumpToSource: () => undefined,
-      flag: () => true,
-    });
+      onJumpToSource: () => undefined,    });
     expect(entry!.snapshot().filePath).toBeNull();
     expect(entry!.panelProps()).toBeNull();
 
@@ -736,9 +712,7 @@ describe('预览入口 · flag 与接线', () => {
     const entry = createKojo2PreviewEntry({
       compile: () => compilationFor(),
       onJumpToSource: () => undefined,
-      filePath: 'a.kojo2',
-      flag: () => true,
-    });
+      filePath: 'a.kojo2',    });
     const listener = vi.fn();
     const cursor = fakeCursor(1);
     entry!.attachCursor(cursor.source);

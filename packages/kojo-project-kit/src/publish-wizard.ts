@@ -41,7 +41,7 @@ import {
   type WorkspaceProject,
   type WorkspaceService,
 } from '@kojo/plugin-api';
-import { planArtifacts, readPackageSources, type IgnoredDerivedArtifact, type KojoCompiler } from './artifact';
+import { planArtifacts, readPackageSources } from './artifact';
 import {
   authorCandidateNotice,
   readPackageAttributionFromFiles,
@@ -93,8 +93,6 @@ export interface PublishKojoWizardDeps {
   workspaces: WorkspaceService;
   /** 内核 IO：只用 `chooseFile`（旧流程的 zip 选择）与读包字节（`readPackageSources`） */
   io: FileIO;
-  /** `.kojo` → `.ERB` 产物字节（语法糖服务缺席时抛错 ⇒ 整包不产，绝不少转） */
-  compileKojo: KojoCompiler;
   /**
    * 市场服务（**惰性取**：`kojo-market` 可能比本插件晚激活，且可能被停用）。
    * 每次渲染现取，缺席按"没有市场"降级（`publish-pack.ts` 的能力三态）。
@@ -110,18 +108,6 @@ export interface PublishKojoWizardDeps {
 function outcomeError(outcome: Extract<MarketPublishOutcome, { ok: false }>): string {
   const code = outcome.rejected.code.trim();
   return `市场拒绝了这次发布：${outcome.rejected.message}${code.length > 0 ? `（${code}）` : ''}`;
-}
-
-/**
- * 「已忽略派生产物」的一行人话（空数组 ⇒ `''`，界面不渲染空行）。
- *
- * 包目录里由编辑器保存 `.kojo` 时生成的同名 `.ERB` 不会进制品（以 `.kojo` 当前
- * 编译结果为准）；跳过是**有意**的，但必须说出来——作者否则会以为文件被丢了。
- */
-export function ignoredDerivedNote(ignored: readonly IgnoredDerivedArtifact[]): string {
-  if (ignored.length === 0) return '';
-  const names = ignored.map((item) => item.relPath).join('、');
-  return `已忽略 ${ignored.length} 个由 .kojo1 生成的同名产物：${names}（以 .kojo1 当前编译结果为准）`;
 }
 
 /** 向导 overlay 组件（createElement 风格；壳层 PanelBody 无 props 渲染） */
@@ -205,7 +191,6 @@ export function createPublishKojoWizard(deps: PublishKojoWizardDeps): () => unkn
       setError(null);
       setPrUrl(null);
       setProgress(null);
-      setDerivedNote(null);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectKey, artifactKey, zipSource]);
 
@@ -218,7 +203,6 @@ export function createPublishKojoWizard(deps: PublishKojoWizardDeps): () => unkn
       setError(null);
       setPrUrl(null);
       setProgress(null);
-      setDerivedNote(null);
     };
 
     const applyOutcome = (outcome: MarketPublishOutcome): void => {
@@ -383,14 +367,11 @@ export function createPublishKojoWizard(deps: PublishKojoWizardDeps): () => unkn
       setError(null);
       setPrUrl(null);
       setProgress(null);
-      setDerivedNote(null);
       try {
         // 只打选中的这一个包：不读 workspace.json、不碰项目根别的文件
         const absDir = join(deps.workspaces.projectDir(project.id), artifact.dirName);
         const sources = await readPackageSources(deps.io, absDir);
-        const plan = planArtifacts(sources, deps.compileKojo);
-        // 被跳过的同名派生 .ERB 必须说出来（不静默：作者要知道那份文件没进包）
-        setDerivedNote(ignoredDerivedNote(plan.ignoredDerived) || null);
+        const plan = planArtifacts(sources);
         const draft = buildPublishDraft(
           { packId, version, name, author, licenseKind, redistribute, summary },
           draftFilesOf(plan),
@@ -417,9 +398,7 @@ export function createPublishKojoWizard(deps: PublishKojoWizardDeps): () => unkn
       clearOutcome();
       try {
         const sources = zipSource.files.map((f) => ({ relPath: f.path, bytes: f.bytes }));
-        const plan = planArtifacts(sources, deps.compileKojo);
-        // zip 里同时有 .kojo 与同名 .ERB 时，派生物同样不进制品（与工作区发布同一口径）
-        setDerivedNote(ignoredDerivedNote(plan.ignoredDerived) || null);
+        const plan = planArtifacts(sources);
         const draft = buildPublishDraft(
           { packId, version, name, author, licenseKind, redistribute, summary },
           draftFilesOf(plan),
@@ -451,7 +430,7 @@ export function createPublishKojoWizard(deps: PublishKojoWizardDeps): () => unkn
                   ? ''
                   : `；已去掉最外层文件夹「${zipSource.strippedRoot}」`)),
             h('div', { className: 'wizard-hint dim' },
-              'zip 内容会作为市场包的 files/** 上传；包内 .kojo1 会先转译成 .ERB，纯 .ERB 原样保留。'),
+              'zip 内容会作为市场包的 files/** 上传；包内文件按原样保留（`.kojo` 与 `.ERB` 都不做转译）。'),
             zipSource.skipped.length > 0
               ? h('div', { className: 'wizard-hint dim' },
                   `已跳过 ${zipSource.skipped.length} 个目录/系统垃圾条目（不进包）`)
@@ -603,19 +582,16 @@ export function createPublishKojoWizard(deps: PublishKojoWizardDeps): () => unkn
                 : `${project?.name ?? ''} / ${artifact?.name ?? ''}`)),
         zipSource !== null
           ? h('div', { className: 'dim' },
-              '将把 zip 里的文件作为包内容现打市场容器；包内 .kojo1 会先转译成 .ERB，' +
+              '将把 zip 里的文件作为包内容现打市场容器；包内文件按原样保留，' +
               '逐文件算核对码后上传，成功后进入市场审核。')
           : noArtifacts
             ? null
             : h('div', { className: 'dim' },
-                '发布时会把包内的 .kojo1 转译成 .ERB（任一失败整包不产），逐文件算出核对码后上传到口上市场；' +
+                '发布时包内文件按原样保留（`.kojo` 与 `.ERB` 都不做转译），逐文件算出核对码后上传到口上市场；' +
                 '成功后进入市场审核（维护者合并后上架）。'),
         zipSource === null && artifact !== null
           ? h('div', { className: 'wizard-hint dim' }, `包目录：${join(projectDir, artifact.dirName)}`)
           : null),
-
-      // 派生产物被有意跳过：一行说明，不让作者以为包里少了文件
-      derivedNote !== null ? h('div', { className: 'wizard-hint dim' }, derivedNote) : null,
 
       // 进度（只有真的在上传时出现；不在读包/预校验阶段造假进度）
       busy && progress !== null ? h('div', { className: 'wizard-hint' }, progressLabel(progress)) : null,

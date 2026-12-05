@@ -235,23 +235,10 @@ describe('⑤ 编辑器工具条 = 项目相对路径 + 视图控制右移', () 
     expect(read('../src/ui/EditorPane.tsx')).toContain('<span className="file-label" title={filePath}>');
   });
 
-  it('`.kojo 预览` 开关与糖摘要越过 spacer 进右区（flex order），编码·行数读数与保存键仍在行右', () => {
-    expect(lastRuleBody('.editor-toolbar > .sugar-toggle,\n.editor-toolbar > .sugar-stats')).toMatch(/order:\s*1/);
-    expect(lastRuleBody('.editor-toolbar > .editor-status')).toMatch(/order:\s*2/);
-    expect(lastRuleBody('.editor-toolbar > .primary')).toMatch(/order:\s*3/);
-  });
+  // 2026-12-05 kojo1 退场：`.kojo 预览` 开关与糖摘要（.sugar-toggle / .sugar-stats）随糖 UI 整组删除，
+  // 这条「糖开关越过 spacer 进右区」的 flex order 糖守卫一并移除；编辑器工具条通用分区由同文件其它用例覆盖。
 });
 
-describe('分档等价闸不破（styles-split 的镜像纪律）', () => {
-  it('C-1a 全部是**追加**：轻档一行没改、重档既有行没就地改', () => {
-    const light = read('../src/styles.css');
-    const heavy = css.split('\n');
-    // 轻档每一条非空行仍须按序在重档中找到（与 equivalence 闸 A 同判据的轻量镜像）
-    let j = -1;
-    for (const line of light.split('\n')) {
-      if (line.trim() === '') continue;
-      j = heavy.indexOf(line, j + 1);
-      expect(j >= 0 ? null : `轻档行在重档中失配：${JSON.stringify(line.slice(0, 80))}`).toBeNull();
-    }
-  });
-});
+// 2026-12-05：C-1a「轻档行 ⊆ 重档行」镜像守卫与 styles-split.equivalence.test.ts 闸 A 逐字重复，
+// 后者另有 B/C/D/E 更强闸（注释免疫的规则序列、级联终态对拍、加载链、单源 :root）。本文件不再
+// 保留这份弱镜像，避免 css 拆分 / token 抽取后两处重复漂移；css 源收敛与权威闸归样式批（另一 Agent）。

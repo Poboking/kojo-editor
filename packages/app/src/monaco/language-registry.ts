@@ -24,9 +24,8 @@
 import type * as Monaco from './entry';
 import type { LanguageCapability } from './language-capabilities';
 import type { StructureLanguageRuntime } from './tree-sitter/structure-runtime';
-// 缺省可用性谓词读的就是切流三档（见下方 `DEFAULT_AVAILABILITY_GATE` 的理由）。
-// monaco → ui 这条边不是新增先例：`monaco/theme.ts` 同款读 `ui/kojo2-flag`。
-import { isKojoLegacySyntaxEnabled } from '../ui/kojo2-flag';
+// kojo1 封存语法糖语言与切流分档（`ui/kojo2-flag`）已删除：注册表不再读 legacy 开关，
+// 所有已登记 descriptor 无条件可用（见下方 `DEFAULT_AVAILABILITY_GATE`）。
 
 export const FALLBACK_LANGUAGE_ID = 'plaintext';
 
@@ -92,18 +91,17 @@ export type SlotServiceKind =
  * 「快速修复」吃 CodeActionProvider（表里那一格 `codeAction` 只驱动注册与翻译，供方仍在专用
  * 槽 `ui.editor.codeAction`——不是 `ui.editor.languageService` 的判别成员）、
  * 「一键修复」查 `decorator` + `codeAction` 两条槽、「看这一行的状态」查 `documentSymbol`
- * 槽腿、「切换 .kojo 预览」是宿主糖视图开关——都只是 descriptor 上的一格声明。
+ * 槽腿——都只是 descriptor 上的一格声明。
  *
  * 新增一门语言时点名：右键项**自动出现**，宿主目录零改动（出口 = `languageIdsForContextFace`）。
  */
-export type EditorContextFaceId = 'quick-fix' | 'fix-all' | 'jump-to-state' | 'toggle-sugar';
+export type EditorContextFaceId = 'quick-fix' | 'fix-all' | 'jump-to-state';
 
 /** 全部族级右键项（when 拼装与测试共用一张表；顺序 = 菜单里的摆放序） */
 export const EDITOR_CONTEXT_FACE_IDS: readonly EditorContextFaceId[] = Object.freeze([
   'quick-fix',
   'fix-all',
   'jump-to-state',
-  'toggle-sugar',
 ] as const);
 
 /**
@@ -386,8 +384,10 @@ export function declaresInlineCompletionFor(languageId: string): boolean {
  * `installAvailabilityGate` 因此保留成**覆盖口**：测试装一枚恒真 / 恒假的假门，或将来
  * 把真源搬到别处时整枚换掉（`null` = 回到缺省谓词，不是"全部可用"）。
  */
-const DEFAULT_AVAILABILITY_GATE: AvailabilityGate = (descriptor) =>
-  descriptor.availability !== 'legacy' || isKojoLegacySyntaxEnabled();
+// kojo1 封存语法糖语言已删除：没有 legacy 封存档、也没有切流三档，注册表内的语言
+// （ERB / kojo2 / JSON / 口上 XML）一律无条件可认领。`descriptor` 形参保留以满足
+// `AvailabilityGate` 类型（门仍可被 `installAvailabilityGate` 整体替换成测试假门）。
+const DEFAULT_AVAILABILITY_GATE: AvailabilityGate = () => true;
 
 export type AvailabilityGate = (descriptor: LanguageDescriptor) => boolean;
 

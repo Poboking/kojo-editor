@@ -125,11 +125,10 @@ export interface QuickFixTextEdit {
   readonly newText: string;
 }
 
-/** 归属 pane 的可执行投影：编辑器 + 宿主动作反查表 + 糖投影 URI（派生视图闸）+ 既有 apply 通道。 */
+/** 归属 pane 的可执行投影：编辑器 + 宿主动作反查表 + 既有 apply 通道。 */
 export interface QuickFixPaneHandle {
   readonly editor: unknown;
   readonly pendingActions: Map<string, unknown>;
-  readonly sugarModelUri: string | null;
   readonly applyEdits: (editor: unknown, edits: readonly QuickFixTextEdit[]) => boolean;
 }
 
@@ -148,7 +147,6 @@ export interface McpQuickFixDeps {
 interface QuickFixPaneCtxLike {
   editorRef: { current: unknown };
   pendingActionsRef: { current: Map<string, unknown> };
-  sugarModelRef: { current: { uri: { toString(): string } } | null };
 }
 
 interface QuickFixRuntime {
@@ -187,7 +185,6 @@ export async function productionResolveQuickFixPane(paneId: string): Promise<Qui
   return {
     editor,
     pendingActions: ctx.pendingActionsRef.current,
-    sugarModelUri: ctx.sugarModelRef.current?.uri.toString() ?? null,
     applyEdits: (ed, edits) => runtime.applyTextEdits(ed, edits),
   };
 }
@@ -298,12 +295,6 @@ export function createQuickFixApplyLeg(deps: McpQuickFixDeps = {}): McpReaderFn 
       throw new McpFailure(
         'TOOL_EXECUTION_FAILED',
         `[E_QUICKFIX_DOC_CHANGED] 归属实例已换文档（清单时 ${ticket.uri} → 现在 ${uriNow}）：旧 actionId 作废，请重新清单。`,
-      );
-    }
-    if (handle.sugarModelUri !== null && handle.sugarModelUri === ticket.uri) {
-      throw new McpFailure(
-        'NOT_WIRED',
-        '[E_QUICKFIX_DERIVED_VIEW] 清单落在糖投影（派生视图）model 上：整行改写在投影上不等于改源文件，MCP 面不开放（显式缺口，不假成功）。',
       );
     }
     const versionNow = typeof model.getVersionId === 'function' ? model.getVersionId() : null;

@@ -10,9 +10,9 @@
  * project/artifact 模型；状态键 → 剧情线的语义由 adapter 经 `stateLinePresets` 提供。
  */
 
-import type { StateLinePreset, WorkspaceProject } from '@kojo/plugin-api';
+import type { WorkspaceProject } from '@kojo/plugin-api';
 import { join, pathKey, pathStyle } from '@kojo/plugin-api';
-import type { CharacterEntry, ConditionMatrix, MatrixRow } from './matrix-logic';
+import type { CharacterEntry, ConditionMatrix } from './matrix-logic';
 
 /** 角色根散文件的包键（直接挂在角色口上目录下，不再分作者包） */
 export const ROOT_PACK_KEY = '';
@@ -341,57 +341,6 @@ export function collectWorkspaceMatrixPacks(opts: {
       a.ref.projectName.localeCompare(b.ref.projectName) ||
       a.ref.artifactName.localeCompare(b.ref.artifactName),
   );
-}
-
-/* ------------------------------ 剧情线选格 ------------------------------ */
-
-/** 一格引用（行键 + 列键） */
-export interface CellRef {
-  readonly rowKey: string;
-  readonly columnKey: string;
-}
-
-/** 键判等：变量名大小写不敏感（`CFLAG` / `cflag`），下标原样 */
-function normStateKey(key: string): string {
-  return key.replace(/^([^:]+)/, (m) => m.toUpperCase());
-}
-
-/**
- * 状态键的扩展等价形态：具名下标与纯数字下标在真实口上都存在，adapter 的
- * 预设可能只给了其中一种。这里**只做大小写与全半角无关的精确归一**，
- * 不猜「好感度 = 2」——编号与名字的对应是游戏知识，由 adapter 预设自行列全。
- */
-function sameStateKey(a: string, b: string): boolean {
-  return normStateKey(a) === normStateKey(b);
-}
-
-/** 剧情线命中的行（保持矩阵行序） */
-export function storyLineRows(
-  matrix: ConditionMatrix,
-  preset: Pick<StateLinePreset, 'keys'>,
-): MatrixRow[] {
-  const keys = preset.keys.filter((k) => k.length > 0);
-  if (keys.length === 0) return [];
-  return matrix.rows.filter((row) => keys.some((k) => sameStateKey(row.key, k)));
-}
-
-/**
- * 指定行在**当前可见列**上的空格集合（列折叠时不选——作者看不见的格子不该被
- * 静默塞进草稿）。行不存在 / 列不存在都不猜，跳过即可。
- */
-export function gapCellsOfRows(
-  matrix: ConditionMatrix,
-  rowKeys: ReadonlySet<string>,
-  visibleColumnKeys: readonly string[],
-): CellRef[] {
-  const out: CellRef[] = [];
-  for (const row of matrix.rows) {
-    if (!rowKeys.has(row.key)) continue;
-    for (const colKey of visibleColumnKeys) {
-      if (!row.cells[colKey]?.present) out.push({ rowKey: row.key, columnKey: colKey });
-    }
-  }
-  return out;
 }
 
 /** 覆盖率的展示口径：0 格时给 0，避免 0/0 变成 NaN */

@@ -1,5 +1,4 @@
 import type * as Monaco from '../entry';
-import { KOJO_TOKEN_TIERS } from '../kojo-language';
 import { toMonacoColumn, toMonacoLine } from '../positions';
 import {
   KOJO_STRUCTURE_BASELINE_TOKENS,
@@ -11,13 +10,12 @@ import {
 /**
  * CST token → Monaco **语义 token** 数据（协议翻译 + 编码；判据一概不在这里，全在 worker 的查询里）。
  *
- * ## legend 的来历：档位名**就是**词法 token 名
+ * ## legend 的来历：档位名**就是**结构语义 token 名
  *
- * Monaco 用 `[type, ...modifiers].join('.')` 去主题里匹配语义规则，所以类型名取
- * `kojo-language.ts` 已经在用的 token 名（`keyword.erb` / `sugar.speech` / `comment`）
- * 时，**同一档在屏上是同一个色**——语义层只是换了判据（从"看形状"换成"看结构"），
- * 没有另起一套配色。这也是后来做 A/B 的前提：两份结果按 token 名逐行可比，
- * 比的确实是判据而不是调色板。
+ * Monaco 用 `[type, ...modifiers].join('.')` 去主题里匹配语义规则，类型名由
+ * `types.ts` 的 `structureLegendTypes()` 统一给出（如 `keyword.erb` / `comment`），
+ * 语义层只换判据（从"看形状"换成"看结构"），不另起一套配色。
+ * kojo1 封存语法糖语言已删除，旧 `kojo-language.ts` 的 Monarch token 名表不再是来源。
  *
  * ## 编码三条纪律（与 `kojo-semantic-tokens.ts` 同源，抄它不如共用它）
  *
@@ -71,9 +69,13 @@ const TYPE_INDEX = new Map<string, number>(
   KOJO_STRUCTURE_LEGEND.tokenTypes.map((t, i) => [t, i]),
 );
 
-/** 档位名 ↔ 词法档位表的一致性表（`comment` 这类基线 token 另走基线集合） */
+/**
+ * 档位名 ↔ 语义 legend 的一致性表（`comment` 这类基线 token 另走基线集合）。
+ * kojo1 封存语法糖语言已删除：旧 `kojo-language.ts` 的 Monarch 档位表 `KOJO_TOKEN_TIERS`
+ * 一并退场，结构语义层的合法档位以本文件 legend（`types.ts` 的 `structureLegendTypes()`）为准。
+ */
 const KNOWN_TIERS = new Set<string>([
-  ...KOJO_TOKEN_TIERS.flatMap((tier) => [...tier.tokens]),
+  ...KOJO_STRUCTURE_LEGEND.tokenTypes,
   ...KOJO_STRUCTURE_BASELINE_TOKENS,
 ]);
 
@@ -90,8 +92,8 @@ export function isKnownStructureTier(tier: string): boolean {
   if (!known) {
     warnOnce(
       `tier:${tier}`,
-      `档位 "${tier}" 既不在 KOJO_TOKEN_TIERS 也不在基线 token 里 ⇒ 该类结构段不着色；` +
-        '要么在 kojo-language.ts 的档位表里给它一档并配色，要么把 types.ts 的映射改成已有档位',
+      `档位 "${tier}" 不在结构语义 legend 也不在基线 token 里 ⇒ 该类结构段不着色；` +
+        '要么在 types.ts 的 legend 里给它一档并配色，要么把 types.ts 的映射改成已有档位',
     );
   }
   return known;

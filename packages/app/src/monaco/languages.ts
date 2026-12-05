@@ -25,11 +25,12 @@
  * `tests/language-parity.test.ts` 里红。
  */
 import type * as Monaco from './entry';
-import { extname, isErbDialectPath, KOJO_SOURCE_EXTENSION, KOJO_V1_SOURCE_EXTENSIONS } from '@kojo/plugin-api';
+import { extname, isErbDialectPath, KOJO_SOURCE_EXTENSION } from '@kojo/plugin-api';
 import { ERB_LANGUAGE_ID, registerErbLanguage } from './erb-language';
 import { ERB_LINE_COMMENT } from '@kojo/erb-lang/enter';
 import { JSON_LANGUAGE_ID, JSON_SOURCE_EXTENSION, registerJsonLanguage } from './json-language';
-import { KOJO1_LINE_COMMENT, KOJO_LANGUAGE_ID, registerKojoLanguage } from './kojo-language';
+// kojo1 封存语法糖语言（`.kojo1` / kojo-legacy Monarch 定义）已彻底删除：
+// 不再导入 KOJO1_LINE_COMMENT / KOJO_LANGUAGE_ID / registerKojoLanguage。
 import { ERB_CAPABILITIES, KOJO2_CAPABILITIES } from './language-capabilities';
 // B3 语义收口：kojo2 的着色图例是**语法角色层**（`role.*`，与契约名字层正交）。名字集在
 // 语言面库的语义叶子里；这里只把它声明给 descriptor（宿主不另抄一份角色名单）。
@@ -143,9 +144,9 @@ slotServices: [
   completionTriggerCharacters: ['[', '$', '.'],
   // LANG-PARITY-GATE：已交付的能力面（真源 = language-capabilities.ts 的矩阵；声明只列已交付的）
   capabilities: ERB_CAPABILITIES,
-  // ERB-PARITY G8 / G9：四项族级右键项全在（codeAction / decorator + codeAction 槽、
-  // `documentSymbol` 槽腿、糖视图原文侧）；行注释 `;` 取 `@kojo/erb-lang/enter` 的唯一常量。
-  contextFaces: ['quick-fix', 'fix-all', 'jump-to-state', 'toggle-sugar'],
+  // ERB-PARITY G8 / G9：三项族级右键项全在（codeAction / decorator + codeAction 槽、
+  // `documentSymbol` 槽腿）；行注释 `;` 取 `@kojo/erb-lang/enter` 的唯一常量。
+  contextFaces: ['quick-fix', 'fix-all', 'jump-to-state'],
   lineComment: ERB_LINE_COMMENT,
   // ERB-PARITY G6：游戏目录里的 ERB 是作者源文件 ⇒ 默认只读，解锁后才给写面
   // （判据的唯一出口 = `monaco/language-guard.ts`；宿主不按语言 id 分支）。
@@ -172,37 +173,8 @@ slotServices: [
   },
 };
 
-const KOJO_DESCRIPTOR: LanguageDescriptor = {
-  id: KOJO_LANGUAGE_ID,
-  // 上屏名（LAU-3 / §6）：作者面只叫「kojo1（封存）」——「kojo」这个名字归 2.0。
-  label: 'kojo1（封存）',
-  /**
-   * 封存层（D7）：**不是版本开关，是另一门语言**。默认可用性由宿主注入的门回答
-   * （`ui/kojo2-cutover.ts` 的 `kojo2StageAllowsLegacy`：三档里 `v1-only` / `dual` 为开），
-   * 门是纯谓词、注册表不读设置也不订阅（§4.4）。
-   *
-   * 认路判据（LAU-3b-FLIP，2026-10-27 用户口径「`.kojo` 当场让给 2.0」）：**只剩 `.kojo1`**。
-   * `.kojo` 是 2.0 的源（见下面的 KOJO2_DESCRIPTOR），两门语言的认路判据从此不重叠。
-   * 判据取契约层 `KOJO_V1_SOURCE_EXTENSIONS`，不在宿主另抄一份。
-   *
-   * `settingKey` 是**身份**不是第二枚开关：本仓已有切流三档，再造一枚布尔就是两处状态
-   * 必漂（用户 2026-10-27 口径「用现成三档」）。
-   */
-  availability: 'legacy',
-  settingKey: 'ui.legacy-kojo-syntax',
-  matchesPath: (filePath) => KOJO_V1_SOURCE_EXTENSIONS.includes(extname(filePath).toLowerCase()),
-  register: registerKojoLanguage,
-  languageServices: true,
-  // 与 ERB 同面（行为零变化：它此前就在那枚手写名单里）；糖视图的**投影侧**就是它。
-  contextFaces: ['quick-fix', 'fix-all', 'jump-to-state', 'toggle-sugar'],
-  lineComment: KOJO1_LINE_COMMENT,
-  // ERB-PARITY G6：糖源同样是作者源文件 ⇒ 游戏目录里默认只读（与语言可用性无关：
-  // 封存档只影响"能不能被认领"，保护位跟路径走）。
-  gameDirReadOnly: true,
-  structure: {
-    load: () => import('./tree-sitter/kojo-runtime').then((m) => m.KOJO_STRUCTURE_RUNTIME),
-  },
-};
+// kojo1 封存语法糖语言 descriptor（id `kojo-legacy`、匹配 `.kojo1`、注册 `registerKojoLanguage`）
+// 已随 kojo1 改造整体删除：`.kojo` 源统一由下面的 KOJO2_DESCRIPTOR（id `kojo2`）认领。
 
 const JSON_DESCRIPTOR: LanguageDescriptor = {
   id: JSON_LANGUAGE_ID,
@@ -303,7 +275,6 @@ const KOJO2_DESCRIPTOR: LanguageDescriptor = {
 };
 
 registerLanguage(ERB_DESCRIPTOR);
-registerLanguage(KOJO_DESCRIPTOR);
 registerLanguage(JSON_DESCRIPTOR);
 // K2-SURFACE-DEFAULT：无条件登记（切流阶段只管写回 / 迁移 / 解析器切换，不管语言面可不可见）。
 registerLanguage(KOJO2_DESCRIPTOR);

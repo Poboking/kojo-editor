@@ -21,7 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SUGAR_TUTORIAL } from '../../plugins/eratw-adapter/src/tutorial-content';
+import { KOJO_TUTORIAL } from '../../plugins/eratw-adapter/src/tutorial-content';
 import { isChineseMenuLabel } from '../src/ui/context-menu-model';
 import { buildContextMenuRoute } from '../src/ui/context-surfaces';
 import {
@@ -41,7 +41,7 @@ const contextMenuEvent = (): MouseEvent =>
   new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 24, clientY: 48 });
 
 /**
- * 按**插件标记契约**铺一份教程 DOM（语法糖那本：节多、样例多，三类目标都齐）。
+ * 按**插件标记契约**铺一份教程 DOM（口上教程：节多、有样例，三类目标都齐）。
  *
  * 结构逐条对齐 `tutorial-overlay.ts` 的产出：根带 `data-context-surface="tutorial"`；
  * 左栏目录每条 `data-tutorial-section="<序号>"`；正文每个样例一块
@@ -49,23 +49,22 @@ const contextMenuEvent = (): MouseEvent =>
  * 节数、样例、代码正文全部取自真实教程数据（写坏一个标记就会被下面的用例抓到）。
  */
 function mountTutorial(): HTMLElement {
-  const toc = SUGAR_TUTORIAL.sections
+  const toc = KOJO_TUTORIAL.sections
     .map(
       (section, i) =>
         `<button type="button" class="tutorial-toc-item" data-tutorial-section="${i}">${section.heading}</button>`,
     )
     .join('');
-  const body = SUGAR_TUTORIAL.sections
+  const body = KOJO_TUTORIAL.sections
     .map((section, i) => {
       const samples = (section.samples ?? [])
         .map(
           (sample) =>
-            `<pre class="tutorial-code" data-tutorial-code><code>${sample.kojo}</code></pre>` +
-            (sample.erb ? `<pre class="tutorial-code" data-tutorial-code><code>${sample.erb}</code></pre>` : ''),
+            `<pre class="tutorial-code" data-tutorial-code><code>${sample.kojo}</code></pre>`,
         )
         .join('');
       return (
-        `<div class="tutorial-section" id="tu-sugar-s${i}">` +
+        `<div class="tutorial-section" id="tu-kojo-s${i}">` +
         `<h4>${section.heading}</h4>` +
         section.paragraphs.map((p) => `<p>${p}</p>`).join('') +
         samples +
@@ -132,7 +131,7 @@ describe('教程浮层的右键标记（插件侧契约）', () => {
   it('目录条目的 data-tutorial-section 是 0..n-1 连续序号（跳转靠它定位）', () => {
     const root = mountTutorial();
     const items = [...root.querySelectorAll<HTMLElement>('.tutorial-toc-item')];
-    expect(items.length).toBe(SUGAR_TUTORIAL.sections.length);
+    expect(items.length).toBe(KOJO_TUTORIAL.sections.length);
     items.forEach((item, i) => {
       expect(item.getAttribute('data-tutorial-section'), item.textContent ?? '').toBe(String(i));
     });

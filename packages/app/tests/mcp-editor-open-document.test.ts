@@ -17,8 +17,7 @@
  * ⑤ 执行体只有宿主那一条事件（`editor.revealLocation`），载荷只带过闸后的根内绝对路径 + source 标记，
  *    且**整条腿零写盘**（kernel.io 写原语 / invoke 调用计数恒 0，回包 saved:false）；
  * ⑥ 已在活动位 ⇒ 不重复发射（alreadyOpen:true，intent.emitted:false）；
- * ⑦ 糖投影上屏 ⇒ opened:true 但 derivedView:true（写腿那一边照旧拒）；
- * ⑧ 生产观察腿（动态 import livePanes）：真登记表形状下逐位读对，且不把「有标签未上屏」判成打开。
+ * ⑦ 生产观察腿（动态 import livePanes）：真登记表形状下逐位读对，且不把「有标签未上屏」判成打开。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { McpFailure, createMcpCapabilityRegistry, type McpSessionScope } from '@kojo/mcp-host';
@@ -62,7 +61,6 @@ function obs(over: Partial<EditorOpenPaneObservation> = {}): EditorOpenPaneObser
     filePathIsTarget: true,
     hasTargetTab: true,
     displaysTargetModel: true,
-    displaysTargetSugar: false,
     tabCount: 1,
     lineCount: 12,
     language: 'plaintext',
@@ -191,7 +189,6 @@ describe('editor.openDocument · 回执是从登记簿读回来的事实（判�
       path: TARGET_ABS,
       paneId: 'pane-7',
       active: true,
-      derivedView: false,
       lineCount: 37,
       language: 'typescript',
       modelUri: 'file:///x/y',
@@ -258,9 +255,8 @@ describe('editor.openDocument · 绝不 opened:true 冒充（判据 ②）', () 
     expect(err.message).toContain('1 个的标签表已含目标');
   });
 
-  it('判据函数本身可钉：只有 filePath 命中 + (原文 model 或该文档糖投影上屏) 才算打开', () => {
+  it('判据函数本身可钉：只有 filePath 命中且原文 model 上屏才算打开', () => {
     expect(isOpenedInPane(obs())).toBe(true);
-    expect(isOpenedInPane(obs({ displaysTargetModel: false, displaysTargetSugar: true }))).toBe(true);
     expect(isOpenedInPane(obs({ displaysTargetModel: false }))).toBe(false);
     expect(isOpenedInPane(obs({ filePathIsTarget: false, displaysTargetModel: true }))).toBe(false);
   });
@@ -469,20 +465,7 @@ describe('editor.openDocument · 打开文档不写盘、不改模型（判据 �
   });
 });
 
-/* ============================ ⑦ 派生视图口径 ============================ */
-
-describe('editor.openDocument · 糖投影上屏（派生视图）如实标注', () => {
-  it('opened:true 但 derivedView:true，next 指引写明写腿在投影上照旧拒', async () => {
-    const h = makeHarness();
-    h.setRounds([[obs({ displaysTargetModel: false, displaysTargetSugar: true })]]);
-    const out = (await open(h, { relPath: 'src/a.kojo' })) as Record<string, unknown>;
-    expect(out).toMatchObject({ opened: true, derivedView: true, active: true });
-    expect(String(out['next'])).toContain('糖投影');
-    expect(String(out['next'])).toContain('显式拒绝');
-  });
-});
-
-/* ============================ ⑧ 生产观察腿（真登记簿形状） ============================ */
+/* ============================ ⑦ 生产观察腿（真登记簿形状） ============================ */
 
 vi.mock('../src/ui/editor-pane-registry', () => {
   const models = new Map<string, { id: string }>();
@@ -493,16 +476,14 @@ vi.mock('../src/ui/editor-pane-registry', () => {
   };
   const oldModel = mk('old');
   const targetModel = mk('target');
-  const sugarModel = mk('sugar');
   const livePanes = new Map<string, unknown>();
   livePanes.set('pane-1', {
     paneId: 'pane-1',
     editorRef: { current: { getModel: () => oldModel, getRawOptions: () => ({ readOnly: false }) } },
     entriesRef: { current: new Map([['D:/proj/old.kojo', { model: oldModel }]]) },
     filePathRef: { current: 'D:/proj/old.kojo' },
-    sugarModelRef: { current: null },
   });
-  return { livePanes, __targetModel: targetModel, __sugarModel: sugarModel };
+  return { livePanes, __targetModel: targetModel };
 });
 
 describe('editor.openDocument · 生产观察腿读的是同一张 livePanes（判据 ①② 的真源侧）', () => {

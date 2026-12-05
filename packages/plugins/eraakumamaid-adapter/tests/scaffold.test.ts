@@ -43,19 +43,19 @@ describe('eraAkumaMaid 脚手架产物形态', () => {
     expect(names.length).toBe(9);
   });
 
-  it('工作区里没有任何 .ERB（唯一源是 .kojo1）', () => {
+  it('工作区里没有任何 .ERB（唯一源是 .kojo）', () => {
     const names = Object.keys(scaffoldErakumamaidProject(base).files);
     expect(names.filter((n) => /\.ERB$/i.test(n))).toEqual([]);
   });
 
-  it('空壳内容纯注释：无非注释行、无活函数', () => {
+  it('空壳内容除起手面外纯 // 注释：无非注释行、无活函数', () => {
     const r = scaffoldErakumamaidProject(base);
-    for (const f of AM_SCAFFOLD_FILES) {
+    for (const f of AM_SCAFFOLD_FILES.slice(1)) {
       const key = `ERB/EVENT_K/67/${f.stem.replaceAll('{n}', '67')}${AM_FACE_STUB_EXT}`;
       const text = r.files[key]!;
       for (const line of text.split('\n')) {
         if (line.trim() === '') continue;
-        expect(line.startsWith(';'), `${key} 出现非注释行：${line}`).toBe(true);
+        expect(line.startsWith('//'), `${key} 出现非注释行：${line}`).toBe(true);
       }
       expect(text).not.toContain('\n@');
     }
@@ -63,15 +63,15 @@ describe('eraAkumaMaid 脚手架产物形态', () => {
 
   it('每个空壳都点名本文件该写的函数（作者不必回去翻模板包）', () => {
     const r = scaffoldErakumamaidProject(base);
-    const main = r.files['ERB/EVENT_K/67/EVENT_K67.kojo1']!;
+    const main = r.files['ERB/EVENT_K/67/EVENT_K67.kojo']!;
     expect(main).toContain('CNAME_K67');
     expect(main).toContain('EVENT_PROFILE_K67');
     expect(main).toContain('KOJO_MESSAGE_MARKCNG_K67');
-    expect(r.files['ERB/EVENT_K/67/EVENT_K67_DAILY.kojo1']).toContain('KOJO_DAILY_K67');
-    expect(r.files['ERB/EVENT_K/67/EVENT_K67_SELECT.kojo1']).toContain(
+    expect(r.files['ERB/EVENT_K/67/EVENT_K67_DAILY.kojo']).toContain('KOJO_DAILY_K67');
+    expect(r.files['ERB/EVENT_K/67/EVENT_K67_SELECT.kojo']).toContain(
       'KOJO_WISH_K67_ADDSELECT',
     );
-    expect(r.files['ERB/EVENT_K/67/UPDATE_K67.kojo1']).toContain('UPDATE_K67');
+    expect(r.files['ERB/EVENT_K/67/UPDATE_K67.kojo']).toContain('UPDATE_K67');
     // 说明行里的 {n} 必须已被真实编号替换（原样抄进函数名引擎认不到）
     for (const text of Object.values(r.files)) expect(text).not.toContain('{n}');
   });
@@ -183,11 +183,10 @@ describe('普通口上项目的最小脚手架', () => {
     expect(r.dirName).toBe('未命名作品-新角色');
   });
 
-  it('向导供数声明三档，缺省原生且只生成起手文件与角色 CSV', () => {
+  it('向导供数声明两档，缺省原生且只生成起手文件与角色 CSV', () => {
     expect(readScaffoldLangDocs(AM_SCAFFOLD_DEPS.scaffold).map((c) => c.value)).toEqual([
       'native',
       'kojo2',
-      'sugar',
     ]);
     const r = AM_SCAFFOLD_DEPS.scaffold({
       workName: '',

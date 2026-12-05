@@ -39,8 +39,8 @@ import { clearAllProblems, clearProjectScan, type EditorProblem } from '../src/u
 /* ============================== 夹具 ============================== */
 
 const ROOT = 'D:/kojo2-wire';
-const A = `${ROOT}/a.kojo2`;
-const B = `${ROOT}/b.kojo2`;
+const A = `${ROOT}/a.kojo`;
+const B = `${ROOT}/b.kojo`;
 /** 封存层的 v1 文件（LAU-3b-FLIP 后"非 2.0 的 kojo 源"） */
 const C = `${ROOT}/c.kojo1`;
 

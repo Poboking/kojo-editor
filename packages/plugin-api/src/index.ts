@@ -315,8 +315,6 @@ export type {
   EditorLanguageServiceContribution,
   EditorLanguageServiceRequest,
   EditorLanguageServiceResult,
-  EditorLiftPreviewContribution,
-  EditorLiftPreviewItem,
   EditorProjectFile,
   EditorReferencesRequest,
   EditorReferencesResult,
@@ -508,126 +506,14 @@ export type {
 } from './erb';
 
 export {
-  hasArchive,
-  hasCandidates,
-  hasGenerated,
-  isCharacterAlias,
-  isConditionalAlias,
-  isConditionalInterpolation,
-  isExprNode,
-  isHeartLine,
-  isNumberAlias,
-  isRawNode,
-  isReachableBlock,
-  isReadonlyAlias,
-  isStringAlias,
-  isTextLine,
-  isTopLevelNode,
-  isValueInterpolation,
-  isVariableAlias,
-  isVerifiedCandidate,
-  isWritableAlias,
   kojoMonacoExtensions,
   KOJO_SOURCE_EXTENSION,
-  KOJO_LEGACY_SOURCE_EXTENSION,
-  KOJO_V1_SOURCE_EXTENSIONS,
-  FULLWIDTH_SPACE,
-  fullwidthSpaceLines,
-  resolveSugarTarget,
-  SugarApplyError,
-  SugarCompileError,
-} from './sugar';
-export type {
-  AliasDecl,
-  AliasValue,
-  AliasValueKind,
-  AskItem,
-  AskMBlock,
-  AskYNBlock,
-  CallStatement,
-  ChoiceBlock,
-  ChoiceItem,
-  ColorBlock,
-  ConstDecl,
-  CustomCommandBlock,
-  FunctionBlock,
-  GroupBlock,
-  HeartLine,
-  IfBlock,
-  IfBranch,
-  IfExpr,
-  Interpolation,
-  MenuBlock,
-  OnceBlock,
-  RandomBlock,
-  RandomInline,
-  RawFunctionBlock,
-  RawLine,
-  ReturnStatement,
-  SectionBlock,
-  SugarCompileEncoding,
-  SugarCompileOptions,
-  SugarCompileResult,
-  SugarCompiledBytes,
-  SugarCompilerDeps,
-  SugarDiagnostic,
-  SugarDiagnosticCode,
-  SugarDoc,
-  SugarExprNode,
-  SugarFrontMatter,
-  SugarLiftCandidate,
-  SugarLiftConfidence,
-  SugarLiftApplyPreview,
-  SugarLiftApplyRequest,
-  SugarLiftApplyResult,
-  SingleIfStatement,
-  SugarLiftApplyService,
-  SugarLiftDiffHunk,
-  SugarLiftKind,
-  SugarLiftRequest,
-  SugarLiftResult,
-  SugarLiftRoundTrip,
-  SugarLiftService,
-  SugarLiftSkip,
-  SugarLiftSkipReason,
-  SugarProjectNativeReason,
-  SugarProjectRequest,
-  SugarProjectResult,
-  SugarProjectSegment,
-  SugarProjectStats,
-  SugarNode,
-  SugarPosition,
-  SugarPreviewArchive,
-  SugarPreviewDegradeReason,
-  SugarPreviewFunctionReplay,
-  SugarPreviewLine,
-  SugarPreviewMessageBlock,
-  SugarPreviewRequest,
-  SugarPreviewResult,
-  SugarPreviewService,
-  PreviewReachability,
-  SugarSaveBlockReason,
-  SugarSavePlan,
-  SugarSavePlanRequest,
-  SugarSeverity,
-  SugarSourceMapEntry,
-  SugarSourceSpan,
-  CommentLine,
-  SugarStatement,
-  SugarTopLevelNode,
-  SwitchBlock,
-  SugarTranspileOptions,
-  SugarTranspileResult,
-  SugarTranspileService,
-  TextLine,
-  TimingBlock,
-  TimingMessageCheck,
-  TimingNamedParam,
-  WhenBlock,
-  WhenBranch,
-  WhenCaseValue,
-  WhenExpr,
-} from './sugar-types';
+} from './kojo-ext';
+
+export { FULLWIDTH_SPACE, fullwidthSpaceLines } from './blank-text';
+
+/* 语言 AST / 词法类型面（kojo1 运行时已删；ERB 缩进与结构层仍复用这批节点类型） */
+export type * from './language-types';
 
 export {
   projectFingerprintOf,
@@ -682,9 +568,6 @@ export {
   type ZipEntry,
   type ZipOptions,
 } from './zip';
-
-/* ---- S6 列级源映射（1015 独占追加区块；勿在他处重排） ---- */
-export type { SugarColumnRun } from './sugar-types';
 
 /* ---- 数值增减族表（1016 独占追加区块；勿在他处重排） ---- */
 // 2026-10-19（AM-1 P5）：`KojoMutatorSpec` 由单接口改为 **call / assign 二形态判别联合**
@@ -781,7 +664,6 @@ export type { CandidateBudgetTier, ErbScopeStamp } from './erb';
 export {
   DIAGNOSTIC_LABELS,
   DIAGNOSTIC_CODE_EXCLUSIONS,
-  SUGAR_DIAGNOSTIC_CODES,
   NATIVE_STRUCTURE_CODES,
   NATIVE_EXPR_CODES,
   NATIVE_CALL_CODES,
@@ -820,14 +702,8 @@ export type {
 export { DECODE_LABEL, DECODE_PROBE_POLICY } from './platform';
 export type { DecodeBomRule, DecodeProbePolicy } from './platform';
 
-/* ---- 糖面板共享核（W4 PANEL-DEDUP 独占追加区块；勿在他处重排） ---- */
+/* ---- 面板共享核（W4 PANEL-DEDUP 独占追加区块；勿在他处重排） ---- */
 export {
-  isKojoFile,
-  createLiveTextPool,
-  createPanelTruthController,
-  degradeText,
-  degradeForActiveFile,
-  buildPanelDiagnosticRows,
   DIAG_WINDOW,
   ROW_WINDOW,
   DIAG_WINDOW_INITIAL,
@@ -845,7 +721,7 @@ export {
   MORE_ROW_STYLE,
   MORE_ROW_TITLE,
   moreRowLabel,
-  // 面板行键盘协议（kw8a 1102 行键盘批；判据真源见 `sugar-panels.ts` 末段区块头注。
+  // 面板行键盘协议（kw8a 1102 行键盘批；判据真源见 `panel-rows.ts` 末段区块头注。
   // kw8c 1102 可触发档批追加 `PANEL_ROW_TRIGGER_*` 行级可触发性一档）
   PANEL_ROW_ATTR,
   PANEL_ROW_SELECTOR,
@@ -857,13 +733,9 @@ export {
   applyPanelRowNav,
   applyPanelRowNavFromEvent,
   syncRovingTabIndexes,
-} from './sugar-panels';
+} from './panel-rows';
 export type {
-  LiveTextPool,
-  PanelDegrade,
   PanelDiagnosticRow,
-  PanelTruthController,
-  PanelTruthHandlers,
   RenderWindow,
   RowNavDecision,
   RowNavInput,
@@ -874,10 +746,7 @@ export type {
   PanelRowTrigger,
   PanelRovingRowElement,
   PanelRowRovingHost,
-} from './sugar-panels';
-
-/* ---- 编译闸收口：糖编辑类型走 barrel（additive，勿在他处重排） ---- */
-export type { SugarEdit } from './sugar-types';
+} from './panel-rows';
 
 /* ---- 内容判等核（W17 DIFF-EQ 独占追加区块；勿在他处重排） ---- */
 export { compareContent, linesEqualOf, splitContentLines } from './content-equality';

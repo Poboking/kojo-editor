@@ -2,12 +2,15 @@
  * 「全部替换」的名字台账供数腿（`ui/name-ledger.ts`，W8 XLANG-RENAME 接线批）。
  *
  * `search-replace-exec` 的 `nameLedger` 入口是 W8 交付好的，**供数的人此前不在**：
- * 于是跨语言腿只看得到已开标签，检索范围外的同名记号没人说出来。这批钉三件事：
+ * 于是跨语言腿只看得到已开标签，检索范围外的同名记号没人说出来。本文件钉三件事：
  * ① `.erb` 侧走 `erb.parser` 的 `referencesTo`（与 F2 同一个出口，`kind` 不抹平）；
- * ② `.kojo` 侧走 `listKojoSourceTexts`（**未打开的糖源也进台账**）+ 槽判读，
- *    判读回来的位置经 `occurrencesFromLocations` 补区间；
- * ③ 判据缺席（服务未注册 / 索引未建）⇒ **抛**，且这条抛错在替换链上只落成
+ * ② 判据缺席（服务未注册 / 索引未建）⇒ **抛**，且这条抛错在替换链上只落成
  *    可见回执：闭文件已经落盘的改动**绝不因此回退、绝不撤销**（W8b 那条不变式）。
+ *
+ * 2026-12-05 kojo1 退场：原 `.kojo1` 糖源探针腿（`ui/kojo-source-scan` + 糖线槽判读）
+ * 随糖插件族整包删除，Kojo 2.0 的引用面由语言服务 / monaco 车道另行承接；本台账只保留
+ * ERB 反向索引这一条宿主取数腿，故旧的「未打开糖源跨语言 / 糖侧越界 / 槽判读抛错」用例
+ * 一并删除，ERB 侧与替换链不变式断言原样保留。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -24,7 +27,6 @@ import { createProjectNameLedger } from '../src/ui/name-ledger';
 import { createFileReplaceRunner, type FileReplaceDeps } from '../src/ui/search-replace-exec';
 
 const ERB_A = 'C:/p/ERB/a.ERB';
-const KOJO_1 = 'C:/p/kojo/one.kojo1';
 const NAME = 'FOO_BAR';
 
 const refsOf = (path: string): ErbReference[] => [
@@ -109,58 +111,22 @@ describe('createProjectNameLedger（与 F2 同一份判据）', () => {
     expect(touched).toBe(0);
   });
 
-  it('.erb 侧台账保住 kind 与语言轴；名字不在索引里 ⇒ 空台账且不翻糖源', async () => {
-    const walked: string[] = [];
+  it('.erb 侧台账保住 kind 与语言轴；名字不在索引里 ⇒ 空台账（kojo1 糖源腿已退场，不再列举 .kojo1）', async () => {
     const kernel = fakeKernel({
-      walked,
       parser: { currentIndex: () => builtIndex, referencesTo: () => refsOf(ERB_A) },
-      sources: [{ path: KOJO_1, text: '呼び出し FOO_BAR()\n' }],
     });
     const ledger = createProjectNameLedger(kernel);
     const hit = await ledger('foo_bar'); // 归一化大小写与 F2 同口径
     expect(hit).toEqual([{ filePath: ERB_A, line: 2, column: 6, endColumn: 12, kind: 'call', language: 'erb' }]);
-    // 只有"索引里真有这个名字"才付一次全项目列举（没名字可核对时不去翻糖源）
-    expect(walked).toEqual(['C:/p']);
-    walked.length = 0;
-    expect(await ledger('NO_SUCH_NAME')).toEqual([]); // 索引里没有 ⇒ 判据答"没有出现点"
-    expect(walked).toEqual([]);
+    // 索引里没有这个名字 ⇒ 判据答"没有出现点"，返回空台账
+    expect(await ledger('NO_SUCH_NAME')).toEqual([]);
   });
 
-  it('跨语言腿看得见**未打开**的糖源（这就是此前缺的那一条腿）', async () => {
-    const kernel = fakeKernel({
-      parser: { currentIndex: () => builtIndex, referencesTo: () => refsOf(ERB_A) },
-      sources: [{ path: KOJO_1, text: `  呼び出し ${NAME}()\n` }],
-      locations: [{ filePath: KOJO_1, line: 1, column: 8, kind: 'call' }],
-    });
-    const hit = await createProjectNameLedger(kernel)(NAME);
-    const kojo = hit.find((occ) => occ.language === 'kojo');
-    expect(kojo).toBeDefined();
-    expect(kojo).toMatchObject({ filePath: KOJO_1, line: 1, column: 8, kind: 'call' });
-    // `endColumn` 由名字长度派生（与反向索引同一条纪律），不是第二份区间判据
-    expect(kojo!.endColumn).toBe(8 + NAME.length);
-    expect(hit).toHaveLength(2); // .erb 那处 + .kojo 这一处，同一份台账
-  });
-
-  it('糖侧越界判读不收（糖的引用面是文件局部的）', async () => {
-    const kernel = fakeKernel({
-      parser: { currentIndex: () => builtIndex, referencesTo: () => refsOf(ERB_A) },
-      sources: [{ path: KOJO_1, text: `${NAME}\n` }],
-      locations: [{ filePath: 'C:/p/kojo/other.kojo', line: 1, column: 1 }],
-    });
-    expect(await createProjectNameLedger(kernel)(NAME)).toHaveLength(1); // 只有 .erb 那处
-  });
-
-  it('判据缺席 ⇒ 抛（不装成"没有出现点"）：服务未注册 / 索引未建 / 判读抛错', async () => {
+  it('判据缺席 ⇒ 抛（不装成"没有出现点"）：服务未注册 / 索引未建', async () => {
     await expect(createProjectNameLedger(fakeKernel({ parser: null }))(NAME)).rejects.toThrow(/判据缺席/);
     await expect(
       createProjectNameLedger(fakeKernel({ parser: { currentIndex: () => null, referencesTo: () => refsOf(ERB_A) } }))(NAME),
     ).rejects.toThrow(/索引未建/);
-    const kernel = fakeKernel({
-      parser: { currentIndex: () => builtIndex, referencesTo: () => refsOf(ERB_A) },
-      sources: [{ path: KOJO_1, text: `${NAME}\n` }],
-      locations: 'throw',
-    });
-    await expect(createProjectNameLedger(kernel)(NAME)).rejects.toThrow(/判读器炸了/);
   });
 
   /* ── ST-CONSUMERS：同一格改成按 phase 查表（不再对"没地方可扫"承诺"稍后再试"） ── */

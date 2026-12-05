@@ -9,13 +9,12 @@
  * 1. **铺**：按当前 model 对应路径的书签行建装饰（`createDecorationsCollection`，
  *    vendor `codeEditorWidget.js:981` 核过）。**没有全文扫描**——书签集合本身稀疏，
  *    只按行号造 Range，与 `editor-options.ts` 的大文件性能纪律不冲突。
- * 2. **收**：四类边界都清干净——销毁（退订 + `collection.clear()`）、换标签
- *    （`onDidChangeModel` → 按新路径重铺）、挂/撤糖预览（`isDerivedView()` 为真 ⇒ 清空：
- *    投影行号与原文行号不是一把尺，画上去就是错位）、只读面（装饰可画，书签是内存态，
+ * 2. **收**：边界都清干净——销毁（退订 + `collection.clear()`）、换标签
+ *    （`onDidChangeModel` → 按新路径重铺）、只读面（装饰可画，书签是内存态，
  *    不落盘、不越写盘闸）。
  * 3. **漂**：`onDidChangeModelContent` 把 Monaco 的 `changes` 折成
- *    `BookmarkChange` 交给 `applyContentChanges`——**原文面**才折（投影面是派生物，
- *    不动书签）；MAX 行数取编辑后的 `model.getLineCount()`，给夹取一个上界。
+ *    `BookmarkChange` 交给 `applyContentChanges`；MAX 行数取编辑后的
+ *    `model.getLineCount()`，给夹取一个上界。
  */
 import * as monaco from '../../monaco/entry';
 import {
@@ -27,12 +26,10 @@ import {
   type BookmarkChange,
 } from '../bookmarks';
 
-/** 安装器入参：宿主只交"当下在哪份文件、是不是投影面"两条活读数，不复制书签判据 */
+/** 安装器入参：宿主只交"当下在哪份文件"这条活读数，不复制书签判据 */
 export interface BookmarkDecorationHost {
   /** 当前文件路径（`''` = 没有文件） */
   getPath: () => string;
-  /** 屏幕上是不是糖预览投影（真 ⇒ 不铺装饰：投影行号不是原文行号） */
-  isDerivedView: () => boolean;
 }
 
 /**
@@ -71,8 +68,8 @@ export function installBookmarkDecorations(
   const refresh = (): void => {
     const model = ed.getModel();
     const path = host.getPath();
-    // 投影面 / 无文件 / 模型已 dispose ⇒ 一枚都不画（换标签与挂撒预览都落到这一条上）
-    if (model === null || model.isDisposed() || path === '' || host.isDerivedView()) {
+    // 无文件 / 模型已 dispose ⇒ 一枚都不画（换标签落到这一条上）
+    if (model === null || model.isDisposed() || path === '') {
       collection.set([]);
       return;
     }
@@ -92,10 +89,9 @@ export function installBookmarkDecorations(
 
   const unsubscribe = subscribeBookmarks(refresh);
   const modelSub = ed.onDidChangeModel(refresh);
-  // 编辑热路径：投影面不折（派生行号不是原文行号），原文面把变更交给书签纯逻辑。
+  // 编辑热路径：把变更交给书签纯逻辑。
   // 无书签的文件在 applyContentChanges 里第一行就返回，零落盘零广播。
   const contentSub = ed.onDidChangeModelContent((event) => {
-    if (host.isDerivedView()) return;
     const path = host.getPath();
     if (path === '') return;
     applyContentChanges(

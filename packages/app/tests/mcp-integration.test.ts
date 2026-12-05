@@ -461,7 +461,6 @@ function panelProps(): SettingsPanelProps {
     commitMotionPref: noop,
     panelVirtualize: true,
     glassTransparency: 15,
-    sealed: true,
     nameColorOn: false,
     fontSize: 16,
     fontZoom: 0,
@@ -477,8 +476,6 @@ function panelProps(): SettingsPanelProps {
     commitInlineMinShowDelay: noop,
     inlineMaxCandidates: 5,
     commitInlineMaxCandidates: noop,
-    sugarViewOn: false,
-    applySugarViewPref: noop,
     formatOnSave: false,
     commitFormatOnSave: noop,
     codeLensOn: false,
@@ -500,17 +497,21 @@ function panelProps(): SettingsPanelProps {
 }
 
 describe('⑥ SettingsPanel：isTauri 真 / 假两态下的节数', () => {
-  it('isTauri() 假（浏览器调试壳 / 测试）⇒ 8 节，无 ai 节', () => {
+  // 节数按 SettingsPanel.tsx 的 SETTINGS_SECTIONS 实数组钉（勿凭记忆）：
+  // kojo1 退场后，旧的「封存（kojo1 封存层）」「切流（2.0 双轨开关）」「糖视图（.kojo 糖 UI）」
+  // 三个设置区已随功能删除；静态基础节现存 9 节：general / appearance / editor / snippets /
+  // workspace / capabilities / market / keybindings / about。ai 节仅在 isTauri() 真时条件 push。
+  it('isTauri() 假（浏览器调试壳 / 测试）⇒ 9 节，无 ai 节', () => {
     setTauri(false);
     const sections = SETTINGS_SECTIONS(panelProps());
-    expect(sections).toHaveLength(8);
+    expect(sections).toHaveLength(9);
     expect(sections.find((s) => s.id === 'ai')).toBeUndefined();
   });
 
-  it('isTauri() 真 ⇒ 追加第 9 节 ai（icon=wand、React.lazy + Suspense 可渲染）', () => {
+  it('isTauri() 真 ⇒ 追加第 10 节 ai（icon=wand、React.lazy + Suspense 可渲染）', () => {
     setTauri(true);
     const sections = SETTINGS_SECTIONS(panelProps());
-    expect(sections).toHaveLength(9);
+    expect(sections).toHaveLength(10);
     const ai = sections.find((s) => s.id === 'ai')!;
     expect(ai).toBeDefined();
     expect(ai.label).toBe('AI 接入');

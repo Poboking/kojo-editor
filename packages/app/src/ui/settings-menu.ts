@@ -50,7 +50,6 @@ import {
 } from './glass-pref';
 import { PANEL_VIRTUALIZE_DEFAULT, loadPanelVirtualize, setPanelVirtualize } from './panel-prefs';
 import { WELCOME_BG_DEFAULT, loadWelcomeBgPref, resetWelcomeBgPref } from './welcome-bg-pref';
-import { SEALED_DEFAULT, loadSealed, setSealed } from './sealed';
 import { loadThemeChoice, setFollowSystem } from './theme-pref';
 import { AUTOSAVE_MODE_DEFAULT, loadAutosavePref, setAutosavePref } from './autosave-pref';
 import { NAME_COLOR_DEFAULT, loadNameColorPref, setNameColorPref } from './semantic-color-pref';
@@ -97,19 +96,11 @@ function displayPrefEntry<K extends keyof EditorDisplayPrefs>(
  *
  * 只登记**真源是订阅式偏好模块**的行：那些模块的 setter 会广播，
  * 壳层的镜像值（props）跟着重算，页面不会出现"盘上改了、开关还亮着"的两个真相。
- * 写作模式 / 动效 / 市场地址 / .kojo 预览 / 保存时整理这几行是**壳层 useState 镜像**，
+ * 写作模式 / 动效 / 市场地址 / 保存时整理这几行是**壳层 useState 镜像**，
  * 模块级拿不到唯一的写入口 ⇒ 不登记（「重置此项」对它们整项不显示）。
+ * （kojo1 双轨切流 / 封存 / 糖视图预览已随 2026-12-05 退场，对应重置登记一并删除。）
  */
 export const SETTINGS_RESET_TABLE: readonly SettingsResetEntry[] = [
-  {
-    key: 'general.sealed',
-    label: '显示已封存功能',
-    read: loadSealed,
-    isDefault: () => loadSealed() === SEALED_DEFAULT,
-    reset: () => {
-      setSealed(SEALED_DEFAULT);
-    },
-  },
   {
     key: 'appearance.panelVirtualize',
     label: '长列表视口化',

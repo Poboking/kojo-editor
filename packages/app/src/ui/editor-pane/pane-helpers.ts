@@ -15,6 +15,7 @@ import type {
   EditorSaveHandlerContribution,
   ErbFile,
   ErbIndex,
+  LineDecoration,
 } from '@kojo/plugin-api';
 import { errorText, pathKey } from '@kojo/plugin-api';
 import {
@@ -33,7 +34,6 @@ import {
   loadInlineMinShowDelayPref,
 } from '../inline-completion-pref';
 import { languageFor } from '../editor-model-pool';
-import { KOJO_LANGUAGE_ID } from '../../monaco/kojo-language';
 import { KOJO2_LANGUAGE_ID } from '../../monaco/kojo2-language';
 import { splitPath } from '../path-label';
 
@@ -54,23 +54,64 @@ export function erbFileInIndex(index: ErbIndex | null, path: string): ErbFile | 
 /** 编辑停顿多久后重算装饰（避免每击键跑一遍转译） */
 export const MARKER_DEBOUNCE_MS = 250;
 
+/** 装饰严重度 → Monaco marker 严重度（诊断发布用；与语言面模块解耦后的宿主侧副本） */
+function markerSeverity(monaco: typeof Monaco, s: LineDecoration['severity']): Monaco.MarkerSeverity {
+  if (s === 'error') return monaco.MarkerSeverity.Error;
+  if (s === 'warning') return monaco.MarkerSeverity.Warning;
+  return monaco.MarkerSeverity.Info;
+}
+
 /**
- * 预览面**写类动作**的统一否决文案（VETO-1）：F2 改名 / Shift+Alt+F 格式化 / 壳层的
- * `editor.action.request` 三处共用一句。文案里显式给出路的名字（「切回原文」），
- * 与通知上那颗按钮同口径——作者读完这句话就知道该点哪里。
+ * 把装饰贡献（`LineDecoration[]`，含可选列区间）翻译为 Monaco markers。
+ * 列越界一律**夹到行内**（装饰是外部数据，不能假定它算准了列）。
+ *
+ * 该转换原住在已整条删除的旧语言模块里；ERB 诊断波浪线仍由 `ui.editor.decorator`
+ * 槽产出，故把这份纯显示层转换迁到编辑器视图层（本文件），不恢复旧语言模块。
+ * 诊断码走 `code` 字段：快速修复按它认领、同类问题按它归组。
  */
-export const PREVIEW_WRITE_VETO = '.kojo 预览是只读显示，动作改的是派生文本——先切回原文再执行。';
+export function decorationsToMarkers(
+  monaco: typeof Monaco,
+  model: Monaco.editor.ITextModel,
+  decorations: readonly LineDecoration[],
+): Monaco.editor.IMarkerData[] {
+  const lineCount = model.getLineCount();
+  const markers: Monaco.editor.IMarkerData[] = [];
+  for (const d of decorations) {
+    // 影子诊断不上屏（ERBDIAG 三路池）：结果仍随返回值下传，宿主这一层是唯一画线点。
+    if (d.shadow === true) continue;
+    const line = Math.min(Math.max(1, Math.trunc(d.line)), lineCount);
+    const maxColumn = model.getLineMaxColumn(line);
+    const startColumn = Math.min(Math.max(1, Math.trunc(d.startColumn ?? 1)), maxColumn);
+    // 跨行装饰：`endLine` 缺省 = 同行；终点行自带行宽，终点列必须按那一行夹。
+    const endLine = Math.min(Math.max(line, Math.trunc(d.endLine ?? line)), lineCount);
+    const endMaxColumn = model.getLineMaxColumn(endLine);
+    const endColumn = Math.min(
+      Math.max(endLine === line ? startColumn : 1, Math.trunc(d.endColumn ?? endMaxColumn)),
+      endMaxColumn,
+    );
+    markers.push({
+      severity: markerSeverity(monaco, d.severity),
+      message: d.message,
+      code: d.code,
+      startLineNumber: line,
+      startColumn,
+      endLineNumber: endLine,
+      endColumn,
+    });
+  }
+  return markers;
+}
 
 /**
  * 只读态与快建议 / 幽灵文本**同拍**落 Monaco 选项。
  *
- * `readOnly` 只拦编辑，不拦 suggest；provider 又拿不到 editor 的可写状态 ⇒ 只读文件 /
- * 糖预览若不在这里把 `quickSuggestions` 关掉，全局快建议照样会弹。可写态下还叠一层
+ * `readOnly` 只拦编辑，不拦 suggest；provider 又拿不到 editor 的可写状态 ⇒ 只读的 ERB
+ * 保护文件若不在这里把 `quickSuggestions` 关掉，全局快建议照样会弹。可写态下还叠一层
  * 设置页总开关（`loadQuickSuggestionsPref`）；延迟同源，保证「补全弹出延迟」对 Monaco
  * 快建议与宿主主动触发同时生效。
  *
  * IC 批加上的那一格：`editor.inlineSuggest`（幽灵文本总开关 + 停顿延迟）。同一条纪律——
- * **只读 / 派生视图这里就关掉**，因为候选是要**写进 model** 的字面，落在投影上改的不是原文；
+ * **只读态这里就关掉**，因为候选是要**写进 model** 的字面，只读面上落不下去；
  * 而"关掉 = 一次都不问"这条判据靠的就是这一格选项（第二道同名闸在 provider 里，
  * 真源仍是同一把 localStorage，见 `editor-options.ts` 的 `inlineSuggestPatch`）。
  */
@@ -85,17 +126,17 @@ export function applyEditabilityAndSuggest(ed: Monaco.editor.IStandaloneCodeEdit
 
 /**
  * 落档时叠在档位表之后的那一层补丁（1020 编辑器体感批）：**只有这一处**把
- * 语言感知的 `formatOnType` 与显示偏好折进 overrides，三个写入点（切标签 / 挂预览 /
- * 撤预览）与偏好订阅回调都经过它——写四份必然漂一份。
+ * 语言感知的 `formatOnType` 与显示偏好折进 overrides，切标签与偏好订阅回调都经过它
+ * ——写四份必然漂一份。
  *
- * `isErb` 由调用方按**此刻屏幕上的那份文档**给：糖预览是 `.kojo` 投影 ⇒ false
- * （它的缩进单位与 `@` 块状态是文档级判据，窗口取文会数错，大档继续关打字规范化）。
+ * `isErb` 由调用方按**此刻屏幕上的那份文档**给：ERB 原文走 ERB 的缩进与 `@` 块状态
+ * 判据；非 ERB 文档给 false（大档继续关打字规范化）。
  * 字体族刻意不在这里：它与体量正交、且 `code-font.ts` 钉着"降级集永不含字体键"，
  * 只在 create 与偏好变更两条路上发。
  *
  * `minimapCtx`（C-1b）同样按**此刻屏幕上那份文档**给：缩略图的「跟随」档要知道
- * 现在显示的是原文代码、`.kojo` 正文，还是预览投影。不在这里给 = 投影与正文也画纵览
- * （台词正文里那是一条彩色噪点）。调用点只有四处，一处都不许自己算第二遍。
+ * 现在显示的是 ERB 原文还是 `.kojo`（Kojo 2.0）正文。调用点只有少数几处，
+ * 一处都不许自己算第二遍。
  */
 export function tierOverrides(
   lineCount: number,
@@ -111,94 +152,25 @@ export function tierOverrides(
 }
 
 /**
- * 缩略图「跟随」档的**文件侧**判据：这份文件本身是不是 `.kojo` 口上正文。
+ * 缩略图「跟随」档的**文件侧**判据：这份文件本身是不是 `.kojo`（Kojo 2.0）口上正文。
  *
  * 判据取语言而非扩展名（`languageFor` 是唯一的"哪类文件归哪种语言"真源）：
- * 台词型文档在缩略图里没有可导航的结构，一竖条色块只是噪声。kojo1 与 2.0 两门语言
- * 都算"口上正文"（LAU-3b-FLIP 之后 `.kojo` 归 2.0，这条判据跟着放宽到两门）。
+ * 台词型文档在缩略图里没有可导航的结构，一竖条色块只是噪声。
  */
 export function minimapCtxForPath(path: string): MinimapViewContext {
   return { kojoText: isKojoTextLanguage(languageFor(path)) };
 }
 
 /**
- * 「口上正文」的语言侧判据（缩略图跟随档共用**一处**）：kojo1（封存）与 kojo（2.0）
- * 两门都算正文，ERB / 其它语言不算。
+ * 「口上正文」的语言侧判据（缩略图跟随档共用**一处**）：Kojo 2.0（`.kojo`）算正文，
+ * ERB / 其它语言不算。旧的封存语法糖语言已整条删除，不再有第二门 kojo 语言 id。
  *
  * 为什么单独导出：文件切换（{@link minimapCtxForPath}）与显示偏好重发
  * （`use-editor-preferences`）两条路都要答同一句话——两处各写一份 id 分支，
- * 就会出现"切文件时关缩略图、改字号后又打开"的抖动（LAU-3b-FLIP 复查抓到的分叉）。
+ * 就会出现"切文件时关缩略图、改字号后又打开"的抖动。
  */
 export function isKojoTextLanguage(language: string): boolean {
-  return language === KOJO_LANGUAGE_ID || language === KOJO2_LANGUAGE_ID;
-}
-
-/**
- * 糖投影 model 的**结构最小面**（语言覆盖跟随只读这两格；真身 `ITextModel` 天然满足）。
- */
-export interface SugarLanguageModelLike {
-  getLanguageId(): string;
-  isDisposed(): boolean;
-}
-
-/**
- * 语言模式覆盖变更后，让当前存活的糖投影 model 跟着重挂（LANG-OVERRIDE-MODEL）。
- *
- * 判据只剩一处：调用方给 `resolve`（生产 = `resolveModelLanguage(path, KOJO_LANGUAGE_ID)`，
- * 糖投影的 descriptor 恒为 `.kojo` 语言面）。本函数只做三件事：跳过已 dispose 的投影、
- * 同语言跳过（重挂会重置 tokenization / 折叠 / 装饰，白挂一次就是可见闪动）、其余交给
- * 注入的 `setModelLanguage`（真身 = `monaco.editor.setModelLanguage`）。返回真正重挂的份数。
- *
- * 分屏多组各自一份 model（URI 按组隔离）⇒ 各组的订阅各自把这一份传进来，互不共享注册表；
- * 本函数保持纯逻辑，node 测试给假件即可逐条钉住。
- */
-export function retargetSugarModels<M extends SugarLanguageModelLike>(
-  models: readonly M[],
-  resolve: (model: M) => string,
-  setModelLanguage: (model: M, languageId: string) => void,
-): number {
-  let changed = 0;
-  for (const model of models) {
-    if (model.isDisposed()) continue;
-    const desired = resolve(model);
-    if (desired === model.getLanguageId()) continue;
-    setModelLanguage(model, desired);
-    changed += 1;
-  }
-  return changed;
-}
-
-/**
- * `.kojo` 预览装配判据的项目侧摘要（PS-5 缓存键的一部分）。
- *
- * 段由 `ui.editor.liftPreview` 按 `{path, text, project}` 现算 ⇒ 决定产物的只有
- * "哪套项目 + 哪份内容"。内容那一维交给 model 的 `alternativeVersionId`（撤销回到
- * 原样时它会回到同一个数，缓存正好复用）；项目这一维取 adapterId / rootDir /
- * `inputDigest`——**字典与时机表都在 inputDigest 里**（adapter `loadProject` 吃进去的
- * 非 ERB 输入摘要，与 `marker-pool` 的缓存判据同一条尺子）。取不到 digest 就不给摘要
- * （判据不全 ⇒ 不缓存，同抽取快照纪律）。
- */
-export function sugarStampOf(project: { adapterId: string; rootDir: string; inputDigest?: string } | null): string {
-  if (project === null) return '\u0000no-project';
-  if (!project.inputDigest) return '\u0000no-digest'; // 不缓存：返回一个永不与任何"可缓存条目"相等的键
-  return `${project.adapterId}\u0000${project.rootDir}\u0000${project.inputDigest}`;
-}
-
-/**
- * 糖视图摘要文本（sugarStats）之外的那份投影产物缓存条目（PS-5）。
- * 容量恒 1：切标签 / 解锁 / 直连开关反复重算是这条路径的**常态**（改前每次都全量重做）。
- */
-export interface SugarCacheEntry {
-  path: string;
-  versionId: number;
-  stamp: string;
-  lineCount: number;
-  doc: string;
-  /** 预览行 → 源行（1 基）映射；与 `doc` 同批产出，缓存命中必须连它一起复用 */
-  lineMap: readonly number[];
-  sugarLines: number;
-  /** 投影段数（NATIVE-UX：命中缓存那一拍也要能报出"这一份投出了几段"，否则零段那格会说谎） */
-  segmentCount: number;
+  return language === KOJO2_LANGUAGE_ID;
 }
 
 /**

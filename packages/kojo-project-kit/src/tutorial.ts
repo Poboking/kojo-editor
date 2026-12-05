@@ -11,4 +11,4 @@
  * 新 id 是 **additive** 的：`'kojo2'` 追加在 `sugar` 之后，旧消费方（宿主接线、
  * 内核事件载荷、只认三本的旧代码）一个字都不必改。
  */
-export type TutorialId = 'sugar' | 'kojo2' | 'kojo' | 'reference';
+export type TutorialId = 'kojo2' | 'kojo' | 'reference';

@@ -5,15 +5,15 @@
  * 2.0 主入口那处写死已由入口 A 修掉（`kojo2AdapterForProject` 按 `project.adapterId`
  * 现取、取不到给 `null`）；本批把**同族漏点**收成同一口径：
  *
- * ① eraFL 工程：迁移向导的事件面词/参数形状、存储注入的指纹/存储期、项目扫描的
- *    adapter 事实 ⇒ 全部拿到 **eraFL 的**或空形态，响应里**一个 eraTW 事实名都不许出现**；
+ * ① eraFL 工程：存储注入的指纹/存储期、项目扫描的 adapter 事实 ⇒ 全部拿到 **eraFL 的**
+ *    或空形态，响应里**一个 eraTW 事实名都不许出现**；
  * ② 六家新 2.0 面（eraakumamaid / erakoumakan / erasqc / eratohok / eraav /
  *    eratohoreverse）⇒ 按项目各拿到
  *    **各自**的事实，**不借 eraTW**（D12：未绑定 = 明确降级，绝不回落默认方言）；
  * ③ 八枚适配器的 2.0 登记结果（eraTW 走 boot 静态路径、其余七家走清单驱动的泛化登记
  *    ⇒ adapter 全在表）；**发射面**仍只有 eraTW / eraFL 两条（其余六家的 backend
  *    导出未交付 ⇒ null 是可见降级）；
- * ④ 无项目态（欢迎页）⇒ 全腿空形态（迁移 undefined / 存储 null / 扫描 undefined）；
+ * ④ 无项目态（欢迎页）⇒ 全腿空形态（存储 null / 扫描 undefined）；
  * ⑤ 源码闸：游戏名退出 App.tsx 与扫描接线文件；bootstrap 不再出现 `'erafl'` 字面量
  *    （erafl 的导出名从此只住在 `adapter-manifest.ts`——审计钦定的法定落点）。
  *
@@ -24,16 +24,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { projectEventArgs } from '@kojo/kojo-core';
-import { ERATW_EVENT_NAMES, ERATW_GAME_ADAPTER } from '@kojo/plugin-eratw-adapter';
+import { ERATW_GAME_ADAPTER } from '@kojo/plugin-eratw-adapter';
 import { ERAFL, ERAFL_GAME_ADAPTER } from '@kojo/plugin-erafl-adapter';
 import { ADAPTER_MANIFEST, projectAdapters } from '../src/adapter-manifest';
 import type { AdapterManifestEntry } from '../src/adapter-manifest';
 import {
   kojo2AdapterForProject,
   kojo2BackendFactoryForProject,
-  kojo2MigrateEventArgs,
-  kojo2MigrateEventNames,
   kojo2RegistrationIssues,
   kojo2StorageFacts,
   registerKojo2SurfacesFromModules,
@@ -41,11 +38,6 @@ import {
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const read = (rel: string): string => readFileSync(path.join(repoRoot, rel), 'utf8');
-
-/** eraTW 独有、eraFL 目录里**不存在**的事件名（eraFL 只声明 4/9，见其包头注） */
-const ERATW_ONLY_EVENTS = ['训练', '指令', '训练结束', '回合末', '指令结束'];
-/** eraFL 四事件的**手抄字面真值**（源：erafl-adapter `kojo2/event-catalog.ts`；独立于被测投影） */
-const ERAFL_EVENT_NAMES_LITERAL = ['初见', '读档', '商店', '购买'];
 
 /** 走生产同一条路把项目级 adapter 登记进 2.0 表：清单条目 + 真包模块命名空间 */
 async function registerProjectSurfaces(): Promise<void> {
@@ -62,27 +54,6 @@ beforeAll(registerProjectSurfaces, 30_000);
 
 describe('LAU-1a ① · eraFL 项目拿到 eraFL 事实，零 eraTW 泄漏', () => {
   const eraflProject = { adapterId: ERAFL.gameId };
-
-  it('迁移向导事件面词 = eraFL 四事件；eraTW 独有的五个一名都不出现', () => {
-    const names = kojo2MigrateEventNames(eraflProject);
-    expect(names).toEqual(ERAFL_EVENT_NAMES_LITERAL);
-    expect(names).toHaveLength(4);
-    for (const eraTwOnly of ERATW_ONLY_EVENTS) {
-      expect(names).not.toContain(eraTwOnly);
-    }
-    // 与 eraTW 的名录不是同一枚对象，也逐字不相等
-    expect(names).not.toEqual(ERATW_EVENT_NAMES);
-  });
-
-  it('迁移向导参数形状 = eraFL 事件目录的投影；键里没有 eraTW 独有事件', () => {
-    const args = kojo2MigrateEventArgs(eraflProject);
-    expect(args).toBeDefined();
-    expect(args).toEqual(projectEventArgs(ERAFL_GAME_ADAPTER.eventCatalog));
-    expect(Object.keys(args ?? {})).toEqual(ERAFL_EVENT_NAMES_LITERAL);
-    for (const eraTwOnly of ERATW_ONLY_EVENTS) {
-      expect(args).not.toHaveProperty(eraTwOnly);
-    }
-  });
 
   it('存储事实 = eraFL 自己的指纹与声明过的存储期', () => {
     const facts = kojo2StorageFacts(eraflProject);
@@ -112,9 +83,6 @@ describe('LAU-1a ② · 六家新 2.0 面：按项目拿到各自事实，不借
       expect(adapter).not.toBeNull();
       expect(adapter).not.toBe(ERATW_GAME_ADAPTER);
       expect(adapter!.id).toBe(id);
-      expect(kojo2MigrateEventNames({ adapterId: id })).toEqual(
-        adapter!.eventCatalog.events.map((spec) => spec.event),
-      );
       const facts = kojo2StorageFacts({ adapterId: id });
       expect(facts).not.toBeNull();
       expect(facts!.gameFingerprint).toBe(adapter!.gameFingerprint.digest);
@@ -157,14 +125,11 @@ describe('LAU-1a ④ · 无项目态（欢迎页）与陈旧 adapterId 的空形
   it('project 为 null / adapterId 缺席 ⇒ 三条腿全空形态（零候选、不抛、不猜）', () => {
     for (const project of [null, {} as { adapterId?: string }]) {
       expect(kojo2AdapterForProject(project)).toBeNull();
-      expect(kojo2MigrateEventNames(project)).toBeUndefined();
-      expect(kojo2MigrateEventArgs(project)).toBeUndefined();
       expect(kojo2StorageFacts(project)).toBeNull();
     }
   });
 
   it('未知 adapterId（盘不在清单 / 清单外游戏）⇒ 同样空形态', () => {
-    expect(kojo2MigrateEventNames({ adapterId: 'no-such-game' })).toBeUndefined();
     expect(kojo2StorageFacts({ adapterId: 'no-such-game' })).toBeNull();
   });
 });
@@ -175,9 +140,7 @@ describe('LAU-1a ⑤ · 源码闸：游戏名退出被修的四处', () => {
     expect(source).not.toMatch(/@kojo\/plugin-[a-z0-9-]+-adapter/);
     expect(source).not.toMatch(/ERATW_|ERAFL_/);
     expect(source).not.toMatch(/eratw|erafl/i);
-    // 三条腿按项目取的接线在场
-    expect(source).toContain('kojo2MigrateEventNames');
-    expect(source).toContain('kojo2MigrateEventArgs');
+    // 存活腿按项目取的接线在场（kojo1 迁移向导已随 kojo1 退场删除）
     expect(source).toContain('kojo2StorageFacts');
     expect(source).toContain('kojo2ProjectFactory');
   });

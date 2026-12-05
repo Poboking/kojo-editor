@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTutorialInline, type TutorialInlineNode } from '../src/tutorial-inline';
-import { KOJO_TUTORIAL, SUGAR_TUTORIAL, type Tutorial } from '../src/tutorial-content';
+import { KOJO_TUTORIAL, type Tutorial } from '../src/tutorial-content';
 import { createTutorialOverlay } from '../src/tutorial-overlay';
 
 // ---------------------------------------------------------------- 解析器单测
@@ -80,7 +80,6 @@ describe('parseTutorialInline：配对、优先级与宽松失败', () => {
 // ---------------------------------------------------------------- 内容守卫
 
 const tutorials: [string, Tutorial][] = [
-  ['sugar', SUGAR_TUTORIAL],
   ['kojo', KOJO_TUTORIAL],
 ];
 
@@ -132,8 +131,8 @@ describe('教程内容：行内标记配平守卫（抓未来的内容写坏）'
         }
       }
     }
-    expect(strong).toBeGreaterThan(20);
-    expect(code).toBeGreaterThan(100);
+    expect(strong).toBeGreaterThan(10);
+    expect(code).toBeGreaterThan(10);
   });
 
   it('嵌套形（粗体内的代码）至少一处——解析器最易退化的一条路', () => {
@@ -221,30 +220,11 @@ describe('渲染树：标记变元素、样例成对照', () => {
     expect(hits, `文本里仍有标记字面：\n${hits.join('\n')}`).toEqual([]);
   });
 
-  it('带产物的样例左右对照：左 pre / 中「编译为」/ 右 pre，数量与内容一致', () => {
-    for (const [, t] of tutorials) {
-      const dual = t.sections.flatMap((s) => s.samples ?? []).filter((s) => s.erb).length;
-      const pairs = treeOf(t).filter((e) => e.props.className === 'tutorial-pair');
-      expect(pairs.length).toBe(dual);
-      expect(pairs.length).toBeGreaterThan(0);
-      for (const p of pairs) {
-        const kids = ([] as unknown[]).concat(p.props.children as unknown);
-        expect(kids.length).toBe(3);
-        expect((kids[0] as El).type).toBe('pre');
-        const arrow = kids[1] as El;
-        expect(arrow.props.className).toBe('tutorial-arrow');
-        expect(arrow.props.children).toBe('编译为');
-        expect((kids[2] as El).type).toBe('pre');
-      }
-    }
-  });
-
-  it('双块样例的 pre 计数 = 双块×2 + 单块×1（单块不进对照）', () => {
+  it('每个样例恰好渲染一块 pre（左右对照已随 kojo1 转译链退场）', () => {
     for (const [, t] of tutorials) {
       const all = t.sections.flatMap((s) => s.samples ?? []);
-      const dual = all.filter((s) => s.erb).length;
       const preCount = treeOf(t).filter((e) => e.type === 'pre').length;
-      expect(preCount).toBe(dual * 2 + (all.length - dual));
+      expect(preCount).toBe(all.length);
     }
   });
 });

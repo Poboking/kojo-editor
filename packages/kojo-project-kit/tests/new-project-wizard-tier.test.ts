@@ -221,7 +221,7 @@ describe('语言档默认原生；Kojo 2.0 仍显式可选且保留警示', () =
     expect(warnNodes(nodes)).toHaveLength(0);
   });
 
-  it('显式选 Kojo 2.0 后警示仍在，并给原生 / 封存两条出路', () => {
+  it('显式选 Kojo 2.0 后警示仍在，并给原生这一条出路（kojo1 封存档已退场）', () => {
     const { draw } = mount(KOJO_LANG_DOC_CHOICES);
     const select = controlFor(draw(), '起手写法');
     (select.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: 'kojo2' } });
@@ -229,21 +229,22 @@ describe('语言档默认原生；Kojo 2.0 仍显式可选且保留警示', () =
     expect(warns).toHaveLength(1);
     expect(warns[0]!.text).toContain('不会被转译');
     expect(warns[0]!.text).toContain('读不到');
-    expect(switchButtons(draw())).toHaveLength(2);
+    // 2026-12-05 kojo1 封存语法糖语言整条删除：语言档只剩 native / kojo2 两档
+    // （见 `src/lang-doc.ts` 的 `KOJO_LANG_DOC_VALUES`）。选了 kojo2 后「一键切换」
+    // 只列非当前档（`kojo2SwitchChoices`），故出路从旧契约的「原生 + 封存」两枚
+    // 收敛为原生一枚；封存（kojo1）按钮不再存在，也不得被悄悄加回。
+    const switches = switchButtons(draw());
+    expect(switches).toHaveLength(1);
+    expect(switches[0]!.text).toContain('原生写法');
+    expect(switches[0]!.text).not.toContain('封存');
   });
 
   it('清单第一项 = 原生写法：整个窗口没有 `.wizard-warn`，起手说明照旧', () => {
-    const nativeFirst = [KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'native')!, KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'kojo2')!, KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'sugar')!];
+    const nativeFirst = [KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'native')!, KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'kojo2')!];
     const nodes = mount(nativeFirst).draw();
     expect(warnNodes(nodes)).toHaveLength(0);
     expect(switchButtons(nodes)).toHaveLength(0);
     expect(nodes.some((n) => n.text === '起手写法')).toBe(true);
-  });
-
-  it('清单第一项 = 封存写法（kojo1）：同样一条警示都没有', () => {
-    const sugarFirst = [KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'sugar')!, KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'kojo2')!, KOJO_LANG_DOC_CHOICES.find((c) => c.value === 'native')!];
-    const nodes = mount(sugarFirst).draw();
-    expect(warnNodes(nodes)).toHaveLength(0);
   });
 
   it('本游戏没声明语言档（<2 档）⇒ 连「起手写法」这一格都没有，也就没有警示（历史屏逐字一致）', () => {

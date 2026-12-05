@@ -5,13 +5,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import iconv from 'iconv-lite';
 import type { CharaInfo, GameProject } from '@kojo/plugin-api';
 // 真实链路层：借用内核的 io 实现与 Node 桥做端到端落盘验证
-// （与本仓 kojo-sugar/tests/compile.test.ts 同一先例——测试可相对路径引内核，
+// （与本仓 kernel tests 同一先例——测试可相对路径引内核，
 //   插件正文仍只依赖 @kojo/plugin-api，审计 B 项口径不变）
 import { FileIOServiceImpl } from '../../../kernel/src/io';
 import { OpsJournalImpl } from '../../../kernel/src/journal';
 import { NodeBridge } from '../../../kernel/tests/helpers/node-bridge';
 import { deployPackage, resolveDeployTarget, type DeployTarget } from '../src/deploy';
-import type { KojoCompiler } from '@kojo/kojo-project-kit';
 
 /**
  * 部署（P-E）测试。
@@ -24,9 +23,6 @@ import type { KojoCompiler } from '@kojo/kojo-project-kit';
  * `.kojo` 就是用例写错了——直接抛，让它在断言里响，而不是悄悄原样复制过去。
  * `.kojo → .ERB` 这条路径本身由 `artifact.test.ts` 覆盖。
  */
-const compile: KojoCompiler = (_source, label) => {
-  throw new Error(`本用例不该出现 .kojo 源：${label}`);
-};
 
 const PKG = '东方口上-灵梦 v1.0';
 
@@ -118,7 +114,7 @@ beforeEach(async () => {
 describe('deployPackage · 部署落盘', () => {
   it('嵌套结构整份复制，Shift-JIS 字节逐字节保真（不做任何转码）', async () => {
     io.setWritableRoots([gameKojoDir]);
-    const n = await deployPackage({ io, srcDir: pkgDir, targetDir, compile });
+    const n = await deployPackage({ io, srcDir: pkgDir, targetDir });
     expect(n).toBe(2);
 
     const srcFile = path.join(pkgDir, '01 事件.ERB');
@@ -141,7 +137,7 @@ describe('deployPackage · 部署落盘', () => {
     const mine = path.join(targetDir, '别人已部署.ERB');
     await fs.writeFile(mine, '原样');
 
-    await expect(deployPackage({ io, srcDir: pkgDir, targetDir, compile })).rejects.toThrow(/目标已存在，未覆盖/);
+    await expect(deployPackage({ io, srcDir: pkgDir, targetDir })).rejects.toThrow(/目标已存在，未覆盖/);
 
     expect(await fs.readFile(mine, 'utf8')).toBe('原样');
     expect(await fs.readdir(targetDir)).toEqual(['别人已部署.ERB']);
@@ -149,7 +145,7 @@ describe('deployPackage · 部署落盘', () => {
 
   it('游戏目录未批准写权限 → 抛错且**不落任何目录**（不给引擎留半成品）', async () => {
     io.setWritableRoots([]);
-    await expect(deployPackage({ io, srcDir: pkgDir, targetDir, compile })).rejects.toThrow(/写白名单/);
+    await expect(deployPackage({ io, srcDir: pkgDir, targetDir })).rejects.toThrow(/写白名单/);
     expect(await io.exists(targetDir)).toBe(false);
   });
 
@@ -158,14 +154,14 @@ describe('deployPackage · 部署落盘', () => {
     const empty = path.join(appData, 'empty-pkg');
     await fs.mkdir(empty, { recursive: true });
 
-    expect(await deployPackage({ io, srcDir: empty, targetDir, compile })).toBe(0);
+    expect(await deployPackage({ io, srcDir: empty, targetDir })).toBe(0);
     expect((await io.stat(targetDir))?.isDirectory).toBe(true);
   });
 
   it('源不存在或不是目录 → 先报错，不碰游戏目录', async () => {
     io.setWritableRoots([gameKojoDir]);
     await expect(
-      deployPackage({ io, srcDir: path.join(appData, '没有这个包'), targetDir, compile }),
+      deployPackage({ io, srcDir: path.join(appData, '没有这个包'), targetDir }),
     ).rejects.toThrow(/源目录不存在或不是目录/);
     expect(await io.exists(targetDir)).toBe(false);
   });
@@ -175,7 +171,7 @@ describe('deployPackage · 部署落盘', () => {
     await fs.writeFile(path.join(pkgDir, '同名.ERB'), '根级');
     await fs.writeFile(path.join(pkgDir, '子目录', '同名.ERB'), '子级');
 
-    await deployPackage({ io, srcDir: pkgDir, targetDir, compile });
+    await deployPackage({ io, srcDir: pkgDir, targetDir });
 
     expect(await fs.readFile(path.join(targetDir, '同名.ERB'), 'utf8')).toBe('根级');
     expect(await fs.readFile(path.join(targetDir, '子目录', '同名.ERB'), 'utf8')).toBe('子级');
@@ -189,7 +185,7 @@ describe('deployPackage · 部署进 OpJournal（2026-10-18 undo 覆盖批）', 
     const bridge = new NodeBridge(appData);
     const journal = new OpsJournalImpl({ bridge, io, log: noopLog });
 
-    const n = await deployPackage({ io, srcDir: pkgDir, targetDir, compile, journal });
+    const n = await deployPackage({ io, srcDir: pkgDir, targetDir, journal });
     expect(n).toBe(2);
 
     const list = await journal.list();
@@ -219,7 +215,7 @@ describe('deployPackage · 部署进 OpJournal（2026-10-18 undo 覆盖批）', 
       abort: async () => {},
     };
     await expect(
-      deployPackage({ io, srcDir: pkgDir, targetDir, compile, journal }),
+      deployPackage({ io, srcDir: pkgDir, targetDir, journal }),
     ).rejects.toThrow(/账本起不来/);
     expect(await io.exists(targetDir)).toBe(false); // 没动盘
   });
@@ -243,7 +239,7 @@ describe('deployPackage · 部署进 OpJournal（2026-10-18 undo 覆盖批）', 
     // 半途失败用 mock 钉时序；abort 的真回滚效果由 ops-journal.test.ts 的
     // 'abort 逆序恢复已写文件、删除新建文件' 钉死。
     await expect(
-      deployPackage({ io, srcDir: pkgDir, targetDir, compile, journal }),
+      deployPackage({ io, srcDir: pkgDir, targetDir, journal }),
     ).rejects.toThrow(/记账失败/);
     expect(aborted).toBe(1);
     expect(recorded).toHaveLength(2); // 第二个 record 抛错 ⇒ 循环中断，第三个（若有）不记

@@ -51,12 +51,6 @@ export interface MatrixRowViewProps {
   readonly selectedColumn: string | null;
   /** 本行含「光标所在函数」贡献的格则为其列键，否则 null（C1 反向联动；与 selectedColumn 同款 memo 口径） */
   readonly cursorColumn: string | null;
-  /**
-   * 本行被选入填空草稿的列（无选中传同一个空集合常量，memo 才不会被每帧新 Set 打破）。
-   * 填空模式本身**不进 props**：红色打勾与底色由 `.cm-scroll.cm-fill` 父级 class 驱动，
-   * 进入/退出模式时行 memo 全部跳过；只有选中集真的变了的那一行才重渲。
-   */
-  readonly fillColumns: ReadonlySet<string>;
   readonly rowIndex: number;
   readonly onCell: (
     rowKey: string,
@@ -76,8 +70,7 @@ export interface MatrixRowViewProps {
  * 格子带 `data-r`/`data-c`（渲染序索引）供网格方向键导航定位。
  */
 export const MatrixRowView = memo(function MatrixRowView(props: MatrixRowViewProps): ReactNode {
-  const { row, groups, foldedFaces, selectedColumn, cursorColumn, fillColumns, rowIndex, onCell, onCellMenu } =
-    props;
+  const { row, groups, foldedFaces, selectedColumn, cursorColumn, rowIndex, onCell, onCellMenu } = props;
   const cells: ReactNode[] = [];
   let c = 0;
   for (const group of groups) {
@@ -101,9 +94,6 @@ export const MatrixRowView = memo(function MatrixRowView(props: MatrixRowViewPro
       const dataC = c++;
       if (!cell || !cell.present) {
         // 空白格：这个时机还没有针对该状态写过的反应（点击不导航）。
-        // 文本只保留「· / ✓」两态；填空模式的红色打勾与底色由父级 `.cm-fill` CSS 提供，
-        // 模式开关不再触发整窗行重渲（旧实现每行都收 fillMode prop）。
-        const isFillSel = fillColumns.has(col.key);
         cells.push(
           createElement(
             'td',
@@ -111,12 +101,9 @@ export const MatrixRowView = memo(function MatrixRowView(props: MatrixRowViewPro
             createElement(
               'button',
               {
-                className: 'cm-cell off' + (isFillSel ? ' fill-sel' : ''),
-                title: isFillSel
-                  ? '已选入填空——再点一次取消'
-                  : '空缺：点击选中；开启「填格子」后可批量生成模板',
-                'aria-label': isFillSel ? '已选入填空，点击取消' : '空缺，点击选中',
-                'aria-pressed': isFillSel || undefined,
+                className: 'cm-cell off',
+                title: '空缺：点击选中',
+                'aria-label': '空缺，点击选中',
                 'data-r': rowIndex,
                 'data-c': dataC,
                 onClick: () => onCell(row.key, col.key, null, false),
@@ -127,7 +114,7 @@ export const MatrixRowView = memo(function MatrixRowView(props: MatrixRowViewPro
                         onCellMenu(row.key, col.key, event),
                     }),
               },
-              isFillSel ? '✓' : '·',
+              '·',
             ),
           ),
         );

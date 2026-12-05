@@ -1,13 +1,15 @@
 /**
  * KW-12 · F2 改动清单的呈现面（`ui/rename-preview.ts`）判据。
  *
- * 钉三件事：
+ * 钉两件事：
  * ① **行的形状**：逐文件「几处 / 可不可写 / 开没开标签 / 不可写的为什么」全部来自写计划本身，
  *    本模块**不判**可写性（可写性只有内核 io 那一把尺子，见 `editor-editability.ts` 头注）；
  * ② **两条通知的分工**：预览拍在按下回车**之前**（有不可写落点 ⇒ 常驻 error，
  *    因为按下去必然整次取消）、落地拍在送达**之后**（陈旧 / 写失败 ⇒ error；
- *    散文跳过是既定判据 ⇒ info，假警报会把人训练成忽略 toast）；
- * ③ **糖源腿的如实标注**：预览只列方言面时必须在正文里写出来，不许把半张表当全表报。
+ *    散文跳过是既定判据 ⇒ info，假警报会把人训练成忽略 toast）。
+ *
+ * 2026-12-05 kojo1 退场：旧糖源腿的 `deferred` 标注与 `.kojo1` 文案已删；跨语言合并
+ * （ERB + Kojo 2.0 `.kojo`）仍由 `renamePlanFilesOf` 的 `language` 轴承载。
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -89,14 +91,14 @@ describe('renamePlanFilesOf · 清单的行（判定单源，本模块只排行�
     });
   });
 
-  it('糖源落点并进同一张表（同一次全或无，两种语言一份清单）', () => {
-    const sugar = 'D:/game/a.kojo1';
+  it('Kojo 2.0 源落点并进同一张表（同一次全或无，两种语言一份清单）', () => {
+    const kojo = 'D:/game/a.kojo';
     const plan = planReferenceWrites(
       mergeOccurrences([
         erbOccurrences([{ filePath: OPEN, line: 1, column: 2, endColumn: 10, kind: 'definition' }]),
         [
           {
-            filePath: sugar,
+            filePath: kojo,
             line: 3,
             column: 6,
             endColumn: 14,
@@ -104,11 +106,11 @@ describe('renamePlanFilesOf · 清单的行（判定单源，本模块只排行�
           },
         ],
       ]),
-      (path) => path !== sugar,
+      (path) => path !== kojo,
     );
     const rows = renamePlanFilesOf(plan, () => false);
     expect(rows.map((row) => row.language)).toEqual(['erb', 'kojo']);
-    expect(rows[1]?.path).toBe(sugar);
+    expect(rows[1]?.path).toBe(kojo);
     expect(rows[1]?.writable).toBe(false);
   });
 });
@@ -151,12 +153,6 @@ describe('renamePreviewNotice · 改之前看得见', () => {
     expect(notice.detail).toContain(`${READONLY}'（2 处）：落在游戏目录（口上区）`);
   });
 
-  it('糖源腿未参与预览时如实标注（不把半张表当全表报）', () => {
-    const notice = renamePreviewNotice({ oldName: 'M_KOJO_A', files, deferred: true });
-    expect(notice.detail).toContain('.kojo1');
-    expect(notice.detail).toContain('只列方言面');
-  });
-
   it('空清单不编数字（`files` 为空时摘要仍是 0 个文件 0 处，不出现 undefined）', () => {
     const notice = renamePreviewNotice({ oldName: 'X', files: [] });
     expect(notice.message).toContain('0 个文件 0 处');
@@ -175,7 +171,6 @@ describe('renameLandedNotice · 落地读数不许只进 console', () => {
     stale: 0,
     proseSkipped: 0,
     failures: [],
-    deferred: false,
   };
 
   it('干净落地 ⇒ info，摘要给"几个文件写盘 / 编辑器内几处（未保存）"', () => {

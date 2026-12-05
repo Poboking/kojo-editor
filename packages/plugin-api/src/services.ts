@@ -91,44 +91,6 @@ export const WellKnownServices = {
    */
   StateReplay: 'state.replay',
   /**
-   * 语法糖转译服务（v0.3 批 S1）：表层语法（`.kojo`）→ 原生 ERB 产物
-   * + 行级源映射 + 诊断。**纯函数语义**（不读不写文件）；转译产物的写盘
-   * 由消费方按内核双闸承担（S3 批）。契约 `plugin-api/sugar-types.ts`，
-   * 实现插件 `kojo-sugar`（S2 批建）。
-   */
-  SugarTranspile: 'sugar.transpile',
-  /**
-   * 语法糖预览服务（v0.3 批 S4）：糖源码 → 转译 → **复用 `state.replay`**
-   * 的存档状态回放（不新建模拟器）→ 输出「糖源码行 ↔ 生成 ERB 行 ↔
-   * 回放消息块」三向映射。只读、纯数据层（无 UI）；归档缺失 / 回放服务
-   * 缺席时**结构化降级**（`archive: null`），不抛错、不静默。
-   * 事件纪律：只消费 `file.changed`，**绝不发射**（S3 已落其 payload 契约）。
-   * 契约 `plugin-api/sugar-types.ts`，实现插件 `kojo-sugar`（S4 批建）。
-   */
-  SugarPreview: 'sugar.preview',
-  /**
-   * 语法糖提升建议服务（v0.3 批 S5）：**原生 ERB → 糖候选**（与降糖方向相反）。
-   *
-   * 每个候选都经「生成糖片段 → 复用 `sugar.transpile` → 与原文本区间逐字节比对」
-   * 自证（round-trip）；**不一致者一律不入结果**（宁可漏报不可错报）。
-   * 纯函数、不写盘、不发事件；不产候选的情形显式记入 `skipped`（不静默）。
-   * 契约 `plugin-api/sugar-types.ts`，实现插件 `kojo-sugar`（S5 批建）。
-   */
-  SugarLift: 'sugar.lift',
-  /**
-   * 语法糖升糖**应用**服务（v0.3 批 S5-UI）：把选中的升糖候选写回 `.kojo` 源文件。
-   *
-   * 与 `sugar.lift` 的**关键差别**：`sugar.lift` 是只读观察面（不读盘、不写盘、
-   * 不发事件）；本服务**持有写能力**——`apply` 是纯函数（内存态文本 → 文本），
-   * `applyToFile` 走与 `sugar.transpile` 的 `compileToFile` **完全同款**的写链路
-   * （编码组装 → 目录 → 备份 → 内核 io 写盘〔第一道闸〕→ 回读验证），成功后发
-   * `file.changed`。
-   *
-   * **能力面 = 服务键面**：写能力必须显式可审计，不得藏在只读服务里。
-   * 契约 `plugin-api/sugar-types.ts`，实现插件 `kojo-sugar`（S5-UI 批建）。
-   */
-  SugarLiftApply: 'sugar.liftApply',
-  /**
    * 口上 XML 索引服务（2026-10-24 eraFL 适配批）：声明式口上文件
    * （`<data><command><contents>` / 旧版 `<kojodef><command><kojo>`）的解析结果
    * 与全项目索引。**只读**：不写盘（写回走内核 `FileIO` 双闸 + 备份）。

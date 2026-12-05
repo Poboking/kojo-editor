@@ -1,7 +1,8 @@
 import type * as Monaco from '../entry';
-import { SUGAR_LEXICON_WORDS, type SugarLexiconWord } from '@kojo/kojo-vocab/keywords';
+import { primaryWord, type KeywordId } from '@kojo/kojo-vocab/keywords';
 import type { LineDecoration } from '@kojo/plugin-api';
-import { decorationsToMarkers } from '../kojo-language';
+// kojo1 封存语法糖语言已删除：decorationsToMarkers 是中性 marker 翻译，搬到共享 helper。
+import { decorationsToMarkers } from '../decorations-to-markers';
 import { toMonacoColumn, toMonacoLine } from '../positions';
 import { reportStructureDegradation } from './fallback';
 import { KOJO_STRUCTURE_MAX_SYNTAX_FAULTS, type KojoStructureSyntaxFault, type KojoStructureSyntaxKind } from './types';
@@ -86,17 +87,16 @@ export function syntaxErrorCode(kind: KojoStructureSyntaxKind): string {
  *
  * 两种登记方式，按记号的性质选：
  * - **显式收束词的族**（`循环` / `出错处理` / `数据表`）给词表的 **KeywordId**：中文写形
- *   （作者要照着补的那几个字）只能从 `@kojo/plugin-kojo-sugar` 的词表派生
- *   （`SUGAR_LEXICON_WORDS`），抄一份进 monaco 层就是第二张投影表——被
- *   `tests/kojo-lexicon-single-source.test.ts` 当场拦住（词形一改，屏上文案与真实写形就
- *   分叉，正是"写得出来读不回来"那类事故）。
+ *   （作者要照着补的那几个字）从共享词表 `@kojo/kojo-vocab/keywords` 的 `primaryWord`
+ *   派生（kojo1 封存语法糖语言已删除，旧 `@kojo/plugin-kojo-sugar` 词表与 `SUGAR_LEXICON_WORDS`
+ *   直引一并退场，统一走中性的 `primaryWord`），不在 monaco 层另抄一份词形。
  * - **没有中文关键字写形的记号**（台词串的 `speech_close` 就是右引号本身）给 `text`：
  *   它本来就不是词表里的词，不适用上面那条单源纪律。
  *
  * 表外的记号名 ⇒ `missingStructureName()` 回 null，文案退回"它的收束词"，**不编**一个
  * 看起来像的词（`some_new_end` 不会变成"某个新结束"）。
  */
-type MissingStructureName = { readonly keywordId: SugarLexiconWord['id'] } | { readonly text: string };
+type MissingStructureName = { readonly keywordId: KeywordId } | { readonly text: string };
 
 export const MISSING_STRUCTURE_NAMES: Readonly<Record<string, MissingStructureName>> = {
   loop_end: { keywordId: 'block.loopEnd' },
@@ -114,7 +114,7 @@ export function missingStructureName(expectedToken: string | undefined): string 
   if (!Object.hasOwn(MISSING_STRUCTURE_NAMES, expectedToken)) return null;
   const name = MISSING_STRUCTURE_NAMES[expectedToken]!;
   if ('text' in name) return name.text;
-  return SUGAR_LEXICON_WORDS.find((w) => w.id === name.keywordId && w.primary)?.word ?? null;
+  return primaryWord(name.keywordId);
 }
 
 /**
@@ -295,18 +295,6 @@ export interface StructureSyntaxPresenter {
 }
 
 /**
- * 派生预览 model（`EditorPane.applySugarView` 建的 `inmemory://sugar/<组>/<路径>`）。
- *
- * 预览是**只读投影**：结构层仍为它提供着色 / 折叠（语言 id 同为 `kojo-sugar`），但
- * **结构残缺不能画在派生文本上**——投影的一处不完美会变成“正常 ERB 文件报错”，
- * 这正是用户报告的那类假阳性。诊断属于源文件 model（装饰通道与结构层都按源文件路径发布）。
- */
-function isDerivedPreviewModel(model: Monaco.editor.ITextModel): boolean {
-  const uri = model.uri;
-  return uri.scheme === 'inmemory' && uri.authority === 'sugar';
-}
-
-/**
  * 建一个上屏器（`providers.ts` 在 `activate()` 里建、`deactivate()` 里 `dispose()`）。
  *
  * 只碰三件 Monaco API：`getModelMarkers`（读装饰通道那一路）、`setModelMarkers`
@@ -354,7 +342,6 @@ export function createStructureSyntaxPresenter(monaco: typeof Monaco): Structure
     show(model, faults, truncated, overlayLanguageId) {
       // 身份比对（叠层自己的语言 id × model 当前语言），不是语言白名单——见 show 的头注
       if (model.isDisposed() || model.getLanguageId() !== overlayLanguageId) return;
-      if (isDerivedPreviewModel(model)) return; // 派生投影不吃结构诊断（见 isDerivedPreviewModel）
       tracked.set(model, faults);
       if (truncated) {
         reportStructureDegradation({

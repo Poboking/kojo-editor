@@ -24,7 +24,6 @@ import type {
   MarketService,
   Plugin,
   ProjectService,
-  SugarTranspileService,
   VariableSchema,
   WorkspaceArtifact,
   WorkspaceProject,
@@ -55,7 +54,6 @@ import {
   resolveNewItemPath,
   type AttributionState,
   type DirListState,
-  type KojoCompiler,
   type KojoTemplateEntry,
   type NewItemKind,
   type PendingDeploy,
@@ -480,19 +478,7 @@ export function createErakumamaidAdapterPlugin(): Plugin {
 
       /* ---- 包操作（导出 / 部署共用一条状态条） ---- */
 
-      /**
-       * `.kojo` → 产物字节。**点击时才 tryInject**：语法糖插件被停用时，
-       * 浏览/导出无 `.kojo` 的包应照常工作，不把它写成 `requires` 硬依赖。
-       */
-      const compileKojo: KojoCompiler = (source, label) => {
-        const sugar = ctx.tryInject<SugarTranspileService>(WellKnownServices.SugarTranspile);
-        if (!sugar) {
-          throw new Error(`「${label}」需要 .kojo 转译服务（kojo-sugar 插件未启用），无法转成成品`);
-        }
-        return sugar.compileToBytes(source, undefined, label);
-      };
-
-      const actions = createPackageActions({ io, log: ctx.log, notify: notifyWs, compileKojo });
+      const actions = createPackageActions({ io, log: ctx.log, notify: notifyWs });
       ctx.onDispose(() => actions.dispose());
 
       /* ---- 三条请求：新建（带关联号）/ 导入 / 发布 ---- */
@@ -800,7 +786,6 @@ export function createErakumamaidAdapterPlugin(): Plugin {
         component: createPublishKojoWizard({
           workspaces,
           io,
-          compileKojo,
           market: tryMarket,
           close: () =>
             ctx.bus.emit('ui.overlay.close', { id: PUBLISH_KOJO_OVERLAY_ID, source: 'eraakumamaid-adapter' }),

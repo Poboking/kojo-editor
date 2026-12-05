@@ -7,7 +7,7 @@ import type {
   WorkspaceService,
 } from '@kojo/plugin-api';
 import { createEratwAdapterPlugin } from '../src/plugin';
-import { PUBLISH_KOJO_OVERLAY_ID, ZIP_ENTRY_COPY, ignoredDerivedNote } from '../src/publish-wizard';
+import { PUBLISH_KOJO_OVERLAY_ID, ZIP_ENTRY_COPY } from '../src/publish-wizard';
 
 /**
  * 「发布口上」向导的**接线判据**（用户反馈 4 批）。
@@ -169,25 +169,3 @@ describe('zip 入口文案 · 市场容器与普通作品包两口通吃', () =>
   });
 });
 
-describe('ignoredDerivedNote · 派生产物被跳过时的一行人话（不静默）', () => {
-  it('空数组 → 空串（界面不渲染空行）', () => {
-    expect(ignoredDerivedNote([])).toBe('');
-  });
-
-  it('单个：数量、文件名与判据都在', () => {
-    const note = ignoredDerivedNote([{ relPath: '主口上.ERB', sourceRel: '主口上.kojo1' }]);
-    expect(note).toContain('已忽略 1 个');
-    expect(note).toContain('主口上.ERB');
-    expect(note).toContain('以 .kojo1 当前编译结果为准');
-  });
-
-  it('多个：数量与文件名逐个列出（编码差异记录同样计入）', () => {
-    const note = ignoredDerivedNote([
-      { relPath: 'a.ERB', sourceRel: 'a.kojo1' },
-      { relPath: 'b.ERB', sourceRel: 'b.kojo1', reason: 'encoding' },
-    ]);
-    expect(note).toContain('已忽略 2 个');
-    expect(note).toContain('a.ERB');
-    expect(note).toContain('b.ERB');
-  });
-});

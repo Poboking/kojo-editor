@@ -7,7 +7,7 @@
  */
 
 import type { EditorCommandContext, EditorCommandContribution } from '@kojo/plugin-api';
-import { ERB_DIALECT_EXTENSIONS, KOJO_V1_SOURCE_EXTENSIONS } from '@kojo/plugin-api';
+import { ERB_DIALECT_EXTENSIONS } from '@kojo/plugin-api';
 // 2.0 追加项：清单与开关判据只住在 `ui/kojo2-open.ts`（本文件不读开关、不抄字面量）
 import { kojo2SourceExtensions } from './kojo2-open';
 import { defaultKeybindingOf } from './keybinding-specs';
@@ -249,28 +249,26 @@ export function mergeCandidatePaths(groups: readonly (readonly string[])[]): str
 }
 
 /**
- * 快速打开认得的**源文件**后缀：ERB 方言全集（契约 `ERB_DIALECT_EXTENSIONS`）
- * 再加表层 DSL 那一份。
+ * 快速打开认得的**基线源文件**后缀：ERB 方言全集（契约 `ERB_DIALECT_EXTENSIONS`）。
+ *
+ * Kojo 2.0 源文件 `.kojo` 由 {@link kojo2SourceExtensions} 追加（见
+ * {@link quickOpenSourceExtensions}）；2026-12-05 双轨退场后不再有 v1 扩展名清单。
  *
  * 为什么需要这张表：`Ctrl+P` 的候选以前只来自 ERB 索引，于是 `.kojo`（以及索引
- * 不认的那些方言文件）**根本进不来**——"索引里有什么"与"工作区里有什么"是两件事，
- * 把它当一件事用，作者的糖源文件就搜不到。后缀清单住在契约与宿主注册表，
+ * 不认的那些方言文件）**根本进不来**——“索引里有什么”与“工作区里有什么”是两件事，
+ * 把它当一件事用，作者的 Kojo 2.0 源文件就搜不到。后缀清单住在契约与宿主注册表，
  * 不在这里发明第三种。
  */
 export const QUICK_OPEN_SOURCE_EXTENSIONS: readonly string[] = [
   ...ERB_DIALECT_EXTENSIONS,
-  ...KOJO_V1_SOURCE_EXTENSIONS,
 ];
 
 /**
- * 快速打开**实际**认的后缀 = {@link QUICK_OPEN_SOURCE_EXTENSIONS} + 2.0 追加项。
- *
- * 追加项取 `ui/kojo2-open.ts::kojo2SourceExtensions()`（开关只在那一个地方读）；关着时
- * 返回空数组 ⇒ 与基线清单逐项相同（`Ctrl+P` 与整项目扫描的后缀判据与改动前一致）。
+ * 快速打开**实际**认的后缀 = {@link QUICK_OPEN_SOURCE_EXTENSIONS}（ERB 方言）+
+ * `ui/kojo2-open.ts::kojo2SourceExtensions()`（恒为 `.kojo`）。
  */
 export function quickOpenSourceExtensions(): readonly string[] {
-  const extra = kojo2SourceExtensions();
-  return extra.length === 0 ? QUICK_OPEN_SOURCE_EXTENSIONS : [...QUICK_OPEN_SOURCE_EXTENSIONS, ...extra];
+  return [...QUICK_OPEN_SOURCE_EXTENSIONS, ...kojo2SourceExtensions()];
 }
 
 /** 路径是否是快速打开认得的源文件（大小写不敏感；无后缀 / 目录段结尾 ⇒ 否） */

@@ -35,7 +35,9 @@ const ROOT = 'D:/proj/game';
 const A = `${ROOT}/erb/A.ERB`;
 const B = `${ROOT}/erb/B.ERB`;
 const C = `${ROOT}/erb/C.ERB`;
-const K = `${ROOT}/erb/K.kojo2`;
+// 切流退场后 `.kojo` 是 Kojo 2.0 唯一源扩展名（isKojo2Path / KOJO2_FILE_EXTENSIONS 只认 .kojo）；
+// 旧夹具里的 `.kojo2` 后缀已不被谓词识别，会让「Kojo2 源永不走缓存」旁路失效，故统一改 .kojo。
+const K = `${ROOT}/erb/K.kojo`;
 
 const stamp = (mtimeMs: number, size: number): DiagStamp => ({ mtimeMs, size });
 
@@ -347,7 +349,7 @@ describe('createProjectScanner × diagCache · 脏集增量', () => {
     expect(r2.capped).toBe(false);
   });
 
-  it('.kojo2 文件永不走缓存（项目级分析要收本轮全部原文）', async () => {
+  it('.kojo（Kojo 2.0 源）文件永不走缓存（项目级分析要收本轮全部原文）', async () => {
     const files: Record<string, string> = { [A]: 'clean', [K]: 'export @foo' };
     const stamps = new Map<string, DiagStamp | null>([
       [A, stamp(1, 5)],
@@ -358,7 +360,7 @@ describe('createProjectScanner × diagCache · 脏集增量', () => {
     h.reads.length = 0;
     const r2 = await h.scanner.run();
     expect(r2.cached).toBe(1); // 只有 ERB 命中
-    expect(r2.recomputed).toBe(1); // .kojo2 每轮照读照算
+    expect(r2.recomputed).toBe(1); // .kojo 每轮照读照算
     expect(h.reads).toEqual([K]);
   });
 

@@ -4,6 +4,8 @@
  * 为什么要这一份：这批把 7 个纯函数从 2,700 行组件搬出（只搬家、不改判据），
  * 既有测试大多读**源码形状**（钉接线在不在）。行为面补一份直接调函数的单测，
  * 搬迁前后同一个输入必须同一个输出——以后谁再动这些判据，先红在这里。
+ *
+ * 2026-12-05 kojo1 退场：`sugarStampOf` 随糖投影缓存键整组删除，本文件只留存活纯函数。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ErbFile, ErbIndex, EditorSaveHandlerContribution } from '@kojo/plugin-api';
@@ -17,7 +19,6 @@ import {
   erbFileInIndex,
   minimapCtxForPath,
   pickSaveHandler,
-  sugarStampOf,
   tierOverrides,
 } from '../src/ui/editor-pane/pane-helpers';
 
@@ -25,33 +26,10 @@ afterEach(() => vi.restoreAllMocks());
 
 /**
  * 本文件钉的是"按语言判"这条纯函数，不是封存层的可用性门：装一枚恒真假门把门这一轴
- * 摘出去（`.kojo1` 的 `kojoText` 也不受门影响）。
+ * 摘出去（`.kojo` 的 `kojoText` 也不受门影响）。
  */
 beforeEach(() => installAvailabilityGate(() => true));
 afterEach(() => installAvailabilityGate(null));
-
-/* ───────────────────────── sugarStampOf：判据不全就不缓存 ───────────────────────── */
-
-describe('sugarStampOf（PS-5 投影缓存键的项目侧摘要）', () => {
-  it('无项目 / 缺 inputDigest 各给一个永不与可缓存条目相等的键', () => {
-    expect(sugarStampOf(null)).toBe('\u0000no-project');
-    expect(sugarStampOf({ adapterId: 'a', rootDir: 'C:\\g' })).toBe('\u0000no-digest');
-    // 两个"不缓存"键互不相等（同一条纪律：判据不全不许彼此命中）
-    expect(sugarStampOf(null)).not.toBe(sugarStampOf({ adapterId: 'a', rootDir: 'C:\\g' }));
-  });
-
-  it('三要素齐全才出摘要：adapterId / rootDir / inputDigest 任一变，键就变', () => {
-    const base = { adapterId: 'eratw', rootDir: 'C:\\game', inputDigest: 'd1' };
-    const key = sugarStampOf(base);
-    expect(key).toContain('eratw');
-    expect(key).toContain('C:\\game');
-    expect(key).toContain('d1');
-    expect(sugarStampOf({ ...base, adapterId: 'other' })).not.toBe(key);
-    expect(sugarStampOf({ ...base, rootDir: 'C:\\game2' })).not.toBe(key);
-    expect(sugarStampOf({ ...base, inputDigest: 'd2' })).not.toBe(key);
-    expect(sugarStampOf({ ...base })).toBe(key);
-  });
-});
 
 /* ───────────────────── erbFileInIndex：路径归一是宿主的活 ───────────────────── */
 
@@ -94,9 +72,8 @@ describe('erbFileInIndex（HK-7：裸字符串比会静默判不上）', () => {
 /* ─────────────────── minimapCtxForPath / baseNameOf：小纯函数 ─────────────────── */
 
 describe('minimapCtxForPath（缩略图「跟随」档的文件侧判据）', () => {
-  it('按语言判：`.kojo`（2.0）/ `.kojo1`（封存）都是口上正文，ERB / 其它文件 false', () => {
+  it('按语言判：`.kojo`（Kojo 2.0）是口上正文，ERB / 其它文件 false', () => {
     expect(minimapCtxForPath('C:\\game\\chara\\a.kojo')).toEqual({ kojoText: true });
-    expect(minimapCtxForPath('C:\\game\\chara\\a.kojo1')).toEqual({ kojoText: true });
     expect(minimapCtxForPath('C:\\game\\chara\\a.erb')).toEqual({ kojoText: false });
     expect(minimapCtxForPath('C:\\game\\readme.md')).toEqual({ kojoText: false });
   });

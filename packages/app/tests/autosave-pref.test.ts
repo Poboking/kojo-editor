@@ -47,7 +47,6 @@ const PASS: AutosaveGateInput = {
   saving: false,
   saveWarningPending: false,
   externalChangePending: false,
-  sugarView: false,
   writable: true,
 };
 
@@ -119,13 +118,12 @@ describe('decideAutosave · 护栏判定表（跳过原因如实可辨，不静�
     expect(decideAutosave({ ...PASS, saving: true })).toBe('saving');
     expect(decideAutosave({ ...PASS, saveWarningPending: true })).toBe('needs-choice');
     expect(decideAutosave({ ...PASS, externalChangePending: true })).toBe('external-change');
-    expect(decideAutosave({ ...PASS, sugarView: true })).toBe('sugar-view');
     expect(decideAutosave({ ...PASS, writable: false })).toBe('readonly');
   });
 
-  it('护栏叠着时按优先级报第一条（needs-choice 先于糖视图与不可写）', () => {
+  it('护栏叠着时按优先级报第一条（needs-choice 先于不可写）', () => {
     expect(
-      decideAutosave({ ...PASS, saveWarningPending: true, sugarView: true, writable: false }),
+      decideAutosave({ ...PASS, saveWarningPending: true, writable: false }),
     ).toBe('needs-choice');
     expect(decideAutosave({ ...PASS, dirty: false, saveWarningPending: true })).toBe('clean');
   });

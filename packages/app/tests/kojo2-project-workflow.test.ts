@@ -7,7 +7,7 @@
  *
  * 覆盖：
  * 1. mount 后命令 id 恰 3 条（category `Kojo 2.0`）；没有项目时构建命令给 info、不报错；
- * 2. 项目打开 + 内存 `.kojo2`（显式初见 + legacy `# 机`）→ 构建命令跑完 phase ready，
+ * 2. 项目打开 + 内存 `.kojo`（显式初见 + legacy `# 机`）→ 构建命令跑完 phase ready，
  *    警告（legacy 跳过）已写入问题面板 `kojo2:build` bucket；
  * 3. 发布命令 → `exportFile` 收到含 dispatch 函数的字节，成功回执带落点与单元数；
  * 4. 构建失败（同角色同地点重复）→ 通知 error、问题面板有 error 行、发布被拒（不写盘）；
@@ -43,9 +43,9 @@ import type { Kojo2ProjectWorkflowHandle } from '../src/ui/kojo2-project-service
 const GAME_ROOT = 'D:/game';
 const KOJO_ROOT = 'D:/game/口上';
 const CHARA_DIR = 'D:/game/口上/灵梦';
-const SHRINE_PATH = 'D:/game/口上/灵梦/01-shrine.kojo2';
-const LEGACY_PATH = 'D:/game/口上/灵梦/02-legacy.kojo2';
-const DUP_PATH = 'D:/game/口上/灵梦/03-shrine-dup.kojo2';
+const SHRINE_PATH = 'D:/game/口上/灵梦/01-shrine.kojo';
+const LEGACY_PATH = 'D:/game/口上/灵梦/02-legacy.kojo';
+const DUP_PATH = 'D:/game/口上/灵梦/03-shrine-dup.kojo';
 
 const SHRINE_SOURCE = '【剧场：初见｜神社】\n# 视角 灵梦\n> 神社的初见\n';
 const SHRINE_DUP_SOURCE = '【剧场：初见｜神社】\n# 视角 灵梦\n> 神社的初见（重复定义）\n';

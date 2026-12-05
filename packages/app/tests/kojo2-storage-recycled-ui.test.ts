@@ -5,7 +5,7 @@
  * ② 动作 = `retryWithRecycledAllowed()`；成功清 `kojo2:storage` 问题簇 + toast 一次，
  *    失败按既有失败面（问题簇 + 一条 error）上屏；动作只出现一次；
  * ③ flag 关 = 零服务、零命令、零通知、零写；
- * ④ 会话内 `.kojo2` 变更 → 防抖合并 → `refreshDeclarations`；离开项目后不再触发；
+ * ④ 会话内 `.kojo` 变更 → 防抖合并 → `refreshDeclarations`；离开项目后不再触发；
  * ⑤ 刷新幂等：同声明零重复写盘；失败不拆已 opened 实例（fail-closed 但可见）；
  * ⑥ 命令表二次入口只在「没有可做的事」时补一句人话（成功/失败仍由服务上屏）。
  *
@@ -153,8 +153,8 @@ function harnessOf(storage: FakeStorage = new FakeStorage()): Harness {
 
 /* ============================== 文档 / adapter fixture ============================== */
 
-const URI = 'D:/proj/chara/me.kojo2';
-const OTHER_KOJO2 = 'D:/proj/chara/you.kojo2';
+const URI = 'D:/proj/chara/me.kojo';
+const OTHER_KOJO = 'D:/proj/chara/you.kojo';
 const PROJECT = 'D:/proj';
 const FINGERPRINT = 'kojo2-test-disc@1';
 const AT = '2026-10-22T00:00:00.000Z';
@@ -609,7 +609,7 @@ function probeOf(
   return { controller, calls, failures };
 }
 
-describe('K2-STORAGE-RECYCLED-UI · `.kojo2` 变更防抖', () => {
+describe('K2-STORAGE-RECYCLED-UI · `.kojo` 变更防抖', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -617,7 +617,7 @@ describe('K2-STORAGE-RECYCLED-UI · `.kojo2` 变更防抖', () => {
     vi.useRealTimers();
   });
 
-  it('.kojo2 变更：窗口内 pending=true，到点只刷新一次', async () => {
+  it('.kojo 变更：窗口内 pending=true，到点只刷新一次', async () => {
     const probe = probeOf();
     probe.controller.noteChange(URI);
     expect(probe.controller.getSnapshot().pending).toBe(true);
@@ -634,9 +634,9 @@ describe('K2-STORAGE-RECYCLED-UI · `.kojo2` 变更防抖', () => {
     const probe = probeOf();
     probe.controller.noteChange(URI);
     await vi.advanceTimersByTimeAsync(100);
-    probe.controller.noteChange(OTHER_KOJO2);
+    probe.controller.noteChange(OTHER_KOJO);
     await vi.advanceTimersByTimeAsync(100);
-    probe.controller.noteChange('D:/proj/chara/third.kojo2');
+    probe.controller.noteChange('D:/proj/chara/third.kojo');
     await vi.advanceTimersByTimeAsync(KOJO2_DECL_REFRESH_DEBOUNCE_MS - 1);
     expect(probe.calls).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
@@ -815,8 +815,8 @@ describe('K2-STORAGE-RECYCLED-UI · 会话内变更真的落账', () => {
       debounceMs: KOJO2_DECL_REFRESH_DEBOUNCE_MS,
     });
     controller.noteChange(URI);
-    controller.noteChange(OTHER_KOJO2);
-    controller.noteChange('D:/proj/chara/third.kojo2');
+    controller.noteChange(OTHER_KOJO);
+    controller.noteChange('D:/proj/chara/third.kojo');
     await vi.advanceTimersByTimeAsync(KOJO2_DECL_REFRESH_DEBOUNCE_MS);
 
     expect(h.storage.ops.map((op) => op.op)).toEqual(['get']); // 幂等：只读

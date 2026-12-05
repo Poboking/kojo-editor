@@ -15,8 +15,6 @@ const WORKFLOW_PANEL_IDS = new Set([
   'condition-matrix',
   'value-looker',
   'kojo-xml',
-  'sugar-preview',
-  'sugar-verdict',
   'kojo.kojo2preview',
 ]);
 
@@ -29,18 +27,13 @@ const WORKFLOW_PLUGIN_IDS = new Set([
   'ui-condition-matrix',
   'ui-value-looker',
   'ui-kojo-xml',
-  'ui-sugar-preview',
-  'ui-sugar-editor',
 ]);
 
 const WORKFLOW_COMMAND_IDS = new Set([
   'workbench.stateReplay',
   'workbench.snapshotInjector',
   'workbench.valueLooker',
-  'workbench.toggleSugarView',
   'workbench.jumpToState',
-  'workbench.kojo2Migrate',
-  'workbench.legacyRename',
 ]);
 
 /** 游戏项目入口由各 adapter 注册；共享宿主只识别其命名空间约定。 */

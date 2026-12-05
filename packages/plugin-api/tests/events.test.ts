@@ -13,7 +13,7 @@ describe('KERNEL_EVENT_NAMES（插件可 emit 的内核事件白名单）', () =
     expect(KERNEL_EVENT_CLASSIFICATION_GUARD).toBe(true);
   });
 
-  it('白名单 = 插件可 emit 的 26 个内核事件（快照守门）', () => {
+  it('白名单 = 插件可 emit 的 23 个内核事件（快照守门；kojo1 退场后 26→23）', () => {
     expect([...KERNEL_EVENT_NAMES].sort()).toEqual(
       [
         'file.changed',
@@ -28,9 +28,9 @@ describe('KERNEL_EVENT_NAMES（插件可 emit 的内核事件白名单）', () =
         'kojo.replayFunction',
         'kojo.snapshotSelected',
         'editor.activeFileChanged',
-        'editor.liftPreview.show',
-        'editor.liftPreview.hide',
-        'editor.sugarView.set',
+        // kojo1 退场（2026-12-05）：糖视图 / 糖提升预览三枚 emit 事件随糖插件整包删除——
+        // editor.sugarView.set、editor.liftPreview.show、editor.liftPreview.hide 已不存在，
+        // 白名单由 26 枚收敛为 23 枚（以 src/events.ts 的 PLUGIN_EMITTABLE_EVENT_NAMES 为唯一真源）。
         // 2026-11-29 KW-14：插件内存里的装饰真源变了（回放 publish），请宿主失效并重算
         'editor.decorationsInvalidated',
         'ui.overlay.open',
@@ -80,7 +80,9 @@ describe('KERNEL_EVENT_NAMES（插件可 emit 的内核事件白名单）', () =
     // 用户反馈 8 批新增 ui.tutorial.open（教程打开意图，欢迎页 → 教程提供方）⇒ 22 → 23。
     // P0-6 欢迎页一键重开批新增 ui.panel.reveal（面板定位意图）⇒ 23 → 24。
     // 2026-11-02 口上调试统一批新增 debug.snapshotInjected（存档刚被注入写盘）⇒ 24 → 25。
+    // 2026-12-05 kojo1 退场：删除 editor.sugarView.set / editor.liftPreview.show /
+    // editor.liftPreview.hide 三枚糖事件 ⇒ 26 → 23（与上方快照清单同批）。
     // 计数以本行结论为准（漏项的话编译期 guard 会红）。
-    expect(KERNEL_EVENT_NAMES.size).toBe(26);
+    expect(KERNEL_EVENT_NAMES.size).toBe(23);
   });
 });

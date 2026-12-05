@@ -19,7 +19,6 @@ import type {
   PluginContext,
   ProjectService,
   StateDependency,
-  SugarTranspileService,
   WorkspaceProject,
   WorkspaceService,
 } from '@kojo/plugin-api';
@@ -90,10 +89,9 @@ export function createMatrixStore(ctx: PluginContext, deps: {
   conditionExtractor: ConditionExtractorService;
   services: AdapterServices;
   io: Pick<FileIO, 'walkDir' | 'readTexts'>;
-  sugar?: Pick<SugarTranspileService, 'transpile'>;
   workspaces?: WorkspaceService;
 }): MatrixStore {
-  const { parser, project, conditionExtractor, services, io, sugar, workspaces } = deps;
+  const { parser, project, conditionExtractor, services, io, workspaces } = deps;
 
   // ---- 状态（React 外部源；面板组件读取并订阅） ----
   /** 上一次建索引所用的索引实例（去重判据：同一实例不重复全量遍历） */
@@ -202,7 +200,7 @@ export function createMatrixStore(ctx: PluginContext, deps: {
     void (async () => {
       try {
         const bundle = await loadWorkspaceIndex(
-          { io, parser, ...(sugar ? { sugar } : {}) },
+          { io, parser },
           pack.ref.rootPath,
         );
         if (gen !== workspaceMatrixGen) return;

@@ -83,8 +83,11 @@ describe('异步 acquire 期间的视图/光标串档闸（#3）', () => {
       expect(body).toMatch(/!==\s*entry\.model/);
     });
   }
-  it('publishCursor 放行糖 model（derivedView 广播不能被闸误杀）', () => {
-    expect(sliceFn('publishCursor')).toContain('sugarModelRef.current');
+  it('publishCursor 恒报源视图：糖派生视图已整条删除，derivedView 字段保留为通用探针并如实报 false', () => {
+    const body = sliceFn('publishCursor');
+    expect(body).toContain('derivedView: false');
+    // 糖 model 直挂已删：publishCursor 只走屏幕真 model 的归属闸，不许再出现 sugarModelRef
+    expect(body).not.toContain('sugarModelRef');
   });
 });
 
@@ -97,12 +100,12 @@ describe('面包屑的链归属（#4 · 1020 挪闸 / R9 撤闸）', () => {
    * 不成立。于是守点变成两条源码形状：清链只在真的没有 ed/path/model 时发生；④ 那条腿
    * 每次**先算出当前文件的符号**再上链。
    */
-  it('没有 model / 文件 / 走糖视图 ⇒ 立刻清链（旧链不许留着）', () => {
+  it('没有 model / 文件 ⇒ 立刻清链（旧链不许留着；kojo1 糖视图已删，不再有 sugarModelRef 析取）', () => {
     const start = BREADCRUMB.search(/crumbRefreshRef\.current = \(/);
     expect(start, '找不到 crumbRefresh 入口').toBeGreaterThanOrEqual(0);
     const block = BREADCRUMB.slice(start, start + 900);
     expect(block).toMatch(
-      /if \(!ed \|\| !path \|\| sugarModelRef\.current \|\| !model\) \{[\s\S]{0,80}crumbLastRef\.current = null[\s\S]{0,40}apply\(\[\]\)/,
+      /if \(!ed \|\| !path \|\| !model\) \{[\s\S]{0,80}crumbLastRef\.current = null[\s\S]{0,40}apply\(\[\]\)/,
     );
   });
   it('④ 那条腿不再按体量清链：照解析，且排在索引快路之后、落缓存之后才上链', () => {

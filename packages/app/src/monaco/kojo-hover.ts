@@ -21,9 +21,10 @@ import {
 } from '@kojo/plugin-erb-parser';
 import type { DictionaryLookup } from '@kojo/kojo-vocab/types';
 import { SYSTEM_FUNCTION_REVERSE } from '@kojo/kojo-vocab/system-functions';
-import { type KojoDocHeader, docHeaderOf, resolveNativeHover } from '@kojo/kojo-vocab/native-hover';
-import { buildFunctionName } from '@kojo/plugin-kojo-sugar';
-import { livePanes } from '../ui/editor-pane-registry';
+import { type KojoDocHeader, docHeaderOf } from '@kojo/kojo-vocab/native-hover';
+// kojo1 封存语法糖语言已删除：`buildFunctionName`（@kojo/plugin-kojo-sugar）与
+// `resolveNativeHover`（中文→原生糖写形反查，只服务 .kojo1）随糖腿退场；`livePanes`
+// 仅糖投影归属反查使用，一并移除。ERB 悬停判据仍走 @kojo/plugin-erb-parser。
 import { classifyKojoLine } from './kojo-native-zone';
 import { BLANK_CLASS_STR } from './kojo-completion-position';
 import { registerForLanguageServices } from './register-dialects';
@@ -314,6 +315,9 @@ function resolveHoverNameCore(
   filePath: string | null,
   surface: HoverSurface,
 ): HoverHit | undefined {
+  // kojo1 糖写形反查（resolveNativeFallback / resolveNativeHover + buildFunctionName）已删除：
+  // 本宿主只保留 ERB 悬停判据 resolveErbHoverAt。`header` 仍由 installHover 从文件头读取并透传
+  // 给公开纯函数 resolveHoverName 的签名（保留供调用方 / 测试），ERB 判据本身不消费它。
   return resolveErbHoverAt(
     lineText,
     column,
@@ -328,22 +332,7 @@ function resolveHoverNameCore(
     },
     filePath,
     surface,
-  ) ?? resolveNativeFallback(lineText, column, tables, header);
-}
-
-/**
- * 中文 → **原生形态**反查（ZH-D3；判据整块住 `@kojo/kojo-vocab/native-hover`，NAT-HOV 搬家批）
- * ——**只服务 `.kojo1` 的糖写形**：作者在 `.kojo` 里写的中文词（族头 / 中文函数名 / 时机分野与
- * 指令名）不在任何 ERB 判据里。宿主这一层只剩两格注入：转译器的拼名通道（词包不得值引插件）
- * 与当前项目的表。查不到即不显示（不猜）。
- */
-function resolveNativeFallback(
-  lineText: string,
-  column: number,
-  tables: HoverTables,
-  header: KojoDocHeader,
-): HoverHit | undefined {
-  return resolveNativeHover(lineText, column, { ...tables, buildFunctionName }, header);
+  );
 }
 
 /**
@@ -374,158 +363,43 @@ function modelUriPath(model: Monaco.editor.ITextModel): string | null {
   return null;
 }
 
-/**
- * 这份**派生预览** model 属于哪个实例、原文 model 是哪一份（登记簿的官方反查）。
- *
- * 这是 `.kojo` 糖面唯一需要而 Monaco 给不出的事实：投影 URI（`inmemory://sugar/…`）上没有文件，
- * 索引里也没有它。归属知识只问登记簿，本模块不猜。多实例同开一份文件时，`sugarModelRef`
- * 是全表比对里唯一不会认错的键（每个实例只持有自己那份投影）。
- */
-function sugarSurfaceOf(
-  model: Monaco.editor.ITextModel,
-): { readonly path: string | null; readonly source?: Monaco.editor.ITextModel } | null {
-  for (const pane of livePanes.values()) {
-    if (pane.sugarModelRef.current !== model) continue;
-    const path = pane.filePathRef.current.length > 0 ? pane.filePathRef.current : null;
-    let source = path === null ? undefined : pane.entriesRef.current.get(path)?.model;
-    if (source === undefined && path !== null) {
-      // 打开表的键与 `filePathRef` 可能来自不同腿（分隔符 / 大小写）——同一条归一
-      const key = normalizePathKey(path);
-      for (const [opened, entry] of pane.entriesRef.current) {
-        if (normalizePathKey(opened) === key) {
-          source = entry.model;
-          break;
-        }
-      }
-    }
-    return { path, ...(source !== undefined ? { source } : {}) };
-  }
-  return null;
-}
+// kojo1 封存语法糖语言已删除：糖预览派生面整族（sugarSurfaceOf / sugarPreviewPathFromUri /
+// hoverSurfaceOf / HoverPathSource / injectedHoverPathOf，依赖 livePanes.sugarModelRef 与
+// inmemory://sugar URI）整条退场。现在所有可写 model 都是源面，文件身份直接取 model.uri
+// （见 installHover 内联的 source 面事实），不再有派生预览坐标换算。
 
 /**
- * `inmemory://sugar/<组>/<编码后的源路径>` → 源路径（登记簿认不出时的退路）。
- * 只解**路径**，不碰行列：投影与原文的行列换算不归悬停管（那会折两遍）。
- */
-function sugarPreviewPathFromUri(model: Monaco.editor.ITextModel): string | null {
-  const uri = (model as { uri?: { scheme?: unknown; authority?: unknown; path?: unknown } }).uri;
-  if (uri === null || typeof uri !== 'object') return null;
-  if (uri.scheme !== 'inmemory' || uri.authority !== 'sugar' || typeof uri.path !== 'string') return null;
-  const segs = uri.path.split('/').filter((s) => s.length > 0);
-  const last = segs[segs.length - 1];
-  if (last === undefined) return null;
-  try {
-    return decodeURIComponent(last);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * 屏幕上这份 model 是**源面**还是**派生预览面**，以及「读原文某一行」的读腿。
+ * 为 ERB 注册**只读** hover provider（kojo1 封存语法糖语言已删除）。
  *
- * 判据只有两条：
- * - 登记簿说它是某实例的糖投影 ⇒ 派生面；文件身份 = 该实例正在编的源路径，读行腿 = 原文 model；
- * - 否则看 URI scheme：`file:` / 无 scheme = 源面（读行腿 = 当前 model）；其它 scheme = 派生面
- *   （糖 URI 能解出源路径就用，解不出就只给「没有文件身份」——`#DIM` 那路自然闭嘴，不猜）。
- *
- * **派生面绝不把 `readSourceLine` 指向预览 model**：预览第 N 行与源第 N 行是两个名字，
- * 那正是「坐标跨面」的事故形态。
- */
-function hoverSurfaceOf(model: Monaco.editor.ITextModel): {
-  readonly filePath: string | null;
-  readonly derived: boolean;
-  readonly readSourceLine?: (line: number) => string | undefined;
-} {
-  const sugar = sugarSurfaceOf(model);
-  if (sugar !== null) {
-    const source = sugar.source;
-    return {
-      filePath: sugar.path,
-      derived: true,
-      ...(source !== undefined ? { readSourceLine: (n: number) => safeModelLine(source, n) } : {}),
-    };
-  }
-  const uri = (model as { uri?: { scheme?: unknown } }).uri;
-  const scheme = uri !== null && typeof uri === 'object' ? uri.scheme : undefined;
-  const derived = typeof scheme === 'string' && scheme.length > 0 && scheme !== 'file';
-  if (derived) {
-    return { filePath: sugarPreviewPathFromUri(model) ?? modelUriPath(model), derived: true };
-  }
-  return {
-    filePath: modelUriPath(model),
-    derived: false,
-    readSourceLine: (n: number) => safeModelLine(model, n),
-  };
-}
-
-/**
- * 「本文件是哪一份文件」的注入位（悬停第 5.5 路唯一需要而 Monaco 给不出的事实）。
- *
- * 回 `null` = 宿主不改判据，本模块沿用 `model.uri`。存在理由不是"顺手留个钩子"：
- * 派生面（只读内存 model）的 URI 在 `ErbIndex.files` 里**必然**查不到——那条 URI 上没有文件，
- * 索引里也没有它 ⇒ `#DIM` 悬停在派生面上整路静默。而"这份 model 背后是哪个文件"是
- * **归属**知识（登记簿里那一次反查），本模块一行都不该认识，故由宿主换算后交进来。
- */
-export type HoverPathSource = (model: Monaco.editor.ITextModel) => string | null;
-
-/**
- * 注入腿的原始结果（null / 空串 / 抛错 = 没注入）。
- *
- * **不拿 `model.uri` 兜底**：兜底由 `hoverSurfaceOf` 的显示面事实负责（源面 = model.uri，
- * 派生面 = 糖 URI 反解 + 登记簿原文 model）。注入腿抛错不能没收整条悬停。
- */
-function injectedHoverPathOf(model: Monaco.editor.ITextModel, sourcePathOf?: HoverPathSource): string | null {
-  if (!sourcePathOf) return null;
-  try {
-    const injected = sourcePathOf(model);
-    return injected !== null && injected.length > 0 ? injected : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * 为 `.kojo1`（封存的 v1 糖面）注册**只读** hover provider。
- *
- * ERB-PARITY G1（2026-10-31）之后 ERB 不再由本安装器挂：判据整块搬进
- * `@kojo/plugin-erb-parser`，ERB 的悬停由共享收口那一枚（槽 `ui.editor.languageService`
- * 的 `hover` 腿）回答。本模块剩给自己的只有 `.kojo1` 的两条**糖写形**事实
- * （中文 → 原生形态反查、载体注册壳提示）——它们不是 ERB 判据，且作者只在 `.kojo` 里写。
- * 挂载口径用 `excludeNamed: 'hover'`：descriptor 点名了这一格的语言（今天的 ERB）
- * 不再叠一枚旧桥 provider（否则 Monaco 会把两份悬停正文同时摊开）。
+ * ERB-PARITY G1（2026-10-31）之后 ERB 判据整块住在 `@kojo/plugin-erb-parser`，本安装器经
+ * `registerForLanguageServices` 的 `excludeNamed: 'hover'` 只挂未被槽腿点名的语言，避免与
+ * 槽 `ui.editor.languageService` 的 hover 腿重复摊开。kojo1 糖写形反查（中文→原生）与糖预览
+ * 派生面（`sourcePathOf` 注入位 / `sugarSurfaceOf` / `inmemory://sugar` URI 反解）已随糖族删除。
  *
  * `getTables` 每次悬停时才调用（表按当前项目 adapterId 实时取，同 `refreshMarkers` 纪律）。
- * 文件头事实（`角色:` / `口上:`）同样**当场从模型读**（只读 `getLineContent` /
- * `getLineCount`，不缓存、不改文档），反向路据此拼出原生函数名。
+ * 文件头事实（`角色:` / `口上:`）当场从模型读（只读 `getLineContent` / `getLineCount`，不缓存、
+ * 不改文档）；反向拼名路已删，header 仅保留在 `resolveHoverName` 公开签名上。
  * 返回可释放句柄——宿主在编辑器卸载时调用 `dispose()`。
- *
- * `sourcePathOf`（additive 第三参）= **本文件身份**的注入位，详见 {@link HoverPathSource}。
- *
- * 坐标口径：`range` 永远落在**屏幕上那一行**（派生预览面就是预览行列）；声明 / 定义的
- * 落点与原文永远走**源坐标**（`HoverSurface`），两面之间没有行列换算。
  */
 export function installHover(
   monaco: typeof Monaco,
   getTables: () => HoverTables,
-  sourcePathOf?: HoverPathSource,
 ): Monaco.IDisposable {
   const provider: Monaco.languages.HoverProvider = {
     provideHover(model, position) {
       const lineCount = typeof model.getLineCount === 'function' ? model.getLineCount() : position.lineNumber;
       const header = docHeaderOf((n) => model.getLineContent(n), lineCount);
-      const surface = hoverSurfaceOf(model);
-      // 注入腿（宿主登记簿）优先；缺席时沿用显示面事实（源面 = model.uri，派生面 = 糖 URI 反解）
+      // kojo1 糖预览派生面已删：所有 model 都是源面，文件身份取 model.uri，读行腿读当前 model。
       const hit = resolveHoverName(
         model.getLineContent(position.lineNumber),
         position.column,
         getTables(),
         header,
-        injectedHoverPathOf(model, sourcePathOf) ?? surface.filePath,
+        modelUriPath(model),
         {
           line: position.lineNumber,
-          derived: surface.derived,
-          ...(surface.readSourceLine !== undefined ? { readSourceLine: surface.readSourceLine } : {}),
+          derived: false,
+          readSourceLine: (n: number) => safeModelLine(model, n),
         },
       );
       if (!hit) return undefined;

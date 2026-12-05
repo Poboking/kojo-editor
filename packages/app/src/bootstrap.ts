@@ -8,7 +8,6 @@ import type {
 } from '@kojo/plugin-api';
 import { createErbParserPlugin } from '@kojo/plugin-erb-parser';
 import { createEratwAdapterPlugin, createEratwEmitBackend, ERATW, ERATW_CAPABILITY, ERATW_DISPATCH_SELECTORS, ERATW_GAME_ADAPTER, ERATW_SOURCE_MAP, ERATW_TARGET_REGISTRY } from '@kojo/plugin-eratw-adapter'; // audit-allow: 组合根的 eraTW 常驻静态装载点（PS-10 口径，欢迎页就要它）
-import { projectEventArgs, type MigrateEventArgs } from '@kojo/kojo-core';
 import type {
   EmitFailure,
   GameAdapter as Kojo2GameAdapter,
@@ -66,36 +65,16 @@ export function kojo2AdapterForProject(
 }
 
 /**
- * 按当前项目取 2.0 事实的**最小投影**（LAU-1a，2026-10-25）：迁移向导与槽位账本原先
- * 各自动态 `import()` 那一枚**常驻适配器**并无条件拿它的事实——打开别的工程时
- * 事件面词/参数形状/存储期与指纹全是它的（§5.1 漏点表的同族 bug）。这三个
- * helper 与 {@link kojo2AdapterForProject} 同一条口径：
+ * 按当前项目取槽位账本需要的 2.0 事实**最小投影**（LAU-1a，2026-10-25）。
  *
- * - **键 = 当前项目的 `adapterId`**（无项目态 / 该项目没有 2.0 面 ⇒ 各自的空形态）；
- * - **绝不回落"某一枚"**（D12：未绑定 = 明确降级，不猜）；
- * - 失败形态沿用各消费点的既有 fail-soft：迁移腿给 `undefined`（只判面词、不猜参数形状）、
- *   存储腿给 `null`（本轮不写账本，宿主报一句人话）、扫描腿由宿主交 `undefined`（可见降级）。
+ * 与 {@link kojo2AdapterForProject} 同一条口径：
+ *
+ * - **键 = 当前项目的 `adapterId`**（无项目态 / 该项目没有 2.0 面 ⇒ `null`）；
+ * - **绝不回落“某一枚”**（D12：未绑定 = 明确降级，不猜）；
+ * - 存储腿给 `null`（本轮不写账本，宿主报一句人话）。
+ *
+ * （一键迁移向导及其事件面词 / 参数投影已随 2026-12-05 双轨切流退场删除。）
  */
-
-/** 迁移向导的事件面词名单（adapter `eventCatalog` 的名字投影）；无 2.0 面 ⇒ `undefined` */
-export function kojo2MigrateEventNames(
-  project: { readonly adapterId?: string } | null,
-): readonly string[] | undefined {
-  const adapter = kojo2AdapterForProject(project);
-  if (adapter === null) return undefined;
-  // 派生式与常驻包里的名单常量逐字同构（`events.map(spec => spec.event)`）：
-  // 换成从登记簿现取后，原常驻适配器工程的名录一字不变，别的工程拿到的是自己的事件目录。
-  return Object.freeze(adapter.eventCatalog.events.map((spec) => spec.event));
-}
-
-/** 迁移向导的事件参数形状投影（core 纯函数 `projectEventArgs`）；无 2.0 面 ⇒ `undefined` */
-export function kojo2MigrateEventArgs(
-  project: { readonly adapterId?: string } | null,
-): MigrateEventArgs | undefined {
-  const adapter = kojo2AdapterForProject(project);
-  if (adapter === null) return undefined;
-  return projectEventArgs(adapter.eventCatalog);
-}
 
 /** 槽位账本要的两格事实（存储期声明 + 游戏指纹）；无 2.0 面 ⇒ `null`（本轮不建账本） */
 export interface Kojo2StorageFacts {
@@ -337,14 +316,14 @@ registerKojo2CompileBundle({
  *   `erb-parser`（App 开机就取 `erb.parser` 服务并订 `kojo.functionChanged`）、
  *   `eratw-adapter`（开任何项目都要它认目录；欢迎页的教程卡片与向导浮层全挂在它的
  *   `ui.overlay` / `ui.tutorial.open` 上）。
- * - **项目级（动态 import + `kernel.registerPlugin`）**＝其余 20 个。它们的可见面
+ * - **项目级（动态 import + `kernel.registerPlugin`）**＝其余项目级插件。它们的可见面
  *   （面板 / 命令 / 状态栏 / 编辑器装饰器）只在项目态存在；拆分前的静态图里插件占
  *   2,817 KB 源码，两个常驻项只留 ~650 KB，剩下的没理由在 `boot.welcomeInteractive`
  *   之前被解析、求值。第二个 adapter（eraAkumaMaid）走项目级而非常驻：它在欢迎页
  *   没有任何贡献面（不像 eraTW 那样挂 `ui.overlay` / `ui.tutorial.open`），而
  *   `ensureProjectPlugins` 已保证它在 `project.open()` 之前入场。
  * - **装载时机**＝`App.openProject` 里 `kernel.project.open()` **之前**（见
- *   `ensureProjectPlugins`）：级联一开始 20 个插件就全部在场，所以面板顺序、命令面板
+ *   `ensureProjectPlugins`）：级联一开始项目级插件就全部在场，所以面板顺序、命令面板
  *   内容、事件扇出、`compute` 任务表与拆分前一字不差——变的是"什么时候装"，不是"装了什么"。
  */
 export async function bootstrapKernel(): Promise<Kernel> {
@@ -390,21 +369,14 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
   const { projectAdapters, createAdapterPlugin } = await import('./adapter-manifest');
   const adapterEntries = projectAdapters();
   const adapterModules = await Promise.all(adapterEntries.map((entry) => entry.load!()));
-  // kojo1 封存门（LAU-3b 插件门）：只有「v1-only / 双轨」两档才装 kojo1 那一家插件
-  // （转译 + 预览 + 升糖 + 糖编辑体验）。缺省档 `2.0-default` 下它们**不实例化、不激活**，
-  // 贡献表里也就没有 `.kojo` 的槽 / 命令 / 面板 / 装饰器。判据只读那一枚开关，
-  // 不在本文件另写阶段解析（`ui/kojo2-flag.ts` 是唯一真源；这里动态取，免得把切流
-  // 控制器拖进开机静态图）。
-  const legacySyntaxOn = (await import('./ui/legacy-plugin-gate')).legacyPluginFamilyEnabled();
-  const legacyImport = <T>(load: () => Promise<T>): Promise<T | null> =>
-    legacySyntaxOn ? load() : Promise.resolve(null);
+  // 2026-12-05 双轨切流 / 封存 / 一键迁移退场：kojo1 糖插件族（旧转译 / 旧语言面 /
+  // 升糖 / 糖预览 / 糖编辑）整包删除，不再有插件门与条件装载；Kojo 2.0 源文件由
+  // `@kojo/plugin-ui-kojo-new-file`（只产 `.kojo`）承接，ERB 语言面由 `@kojo/plugin-erb-lang` 承接。
   const [
     linter,
     extractor,
     savParser,
     stateReplay,
-    sugar,
-    kojoLang,
     uiStatus,
     uiConventionReport,
     uiKojoNavigator,
@@ -412,9 +384,6 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     uiStateReplay,
     uiArchiveBrowser,
     uiSnapshotInjector,
-    uiSugarLift,
-    uiSugarPreview,
-    uiSugarEditor,
     newKojoFile,
     market,
     uiMarket,
@@ -428,8 +397,6 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     import('@kojo/plugin-condition-extractor'),
     import('@kojo/plugin-sav-parser'),
     import('@kojo/plugin-state-replay'),
-    legacyImport(() => import('@kojo/plugin-kojo-sugar')),
-    import('@kojo/plugin-kojo-lang'),
     import('@kojo/plugin-ui-status'),
     import('@kojo/plugin-ui-convention-report'),
     import('@kojo/plugin-ui-kojo-navigator'),
@@ -437,10 +404,7 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     import('@kojo/plugin-ui-state-replay'),
     import('@kojo/plugin-ui-archive-browser'),
     import('@kojo/plugin-ui-snapshot-injector'),
-    legacyImport(() => import('@kojo/plugin-ui-sugar-lift')),
-    legacyImport(() => import('@kojo/plugin-ui-sugar-preview')),
-    legacyImport(() => import('@kojo/plugin-ui-sugar-editor')),
-    import('@kojo/plugin-ui-sugar-editor/new-file'),
+    import('@kojo/plugin-ui-kojo-new-file'),
     import('@kojo/plugin-kojo-market'),
     import('@kojo/plugin-ui-market'),
     import('@kojo/plugin-ui-kojo-xml'),
@@ -467,20 +431,8 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     // 状态回放（游戏无关；消费 snapshot.source + condition.extractor；
     // 具名索引字典来自当前 adapter 的 variableSchema）
     stateReplay.createStateReplayPlugin(),
-    // 语法糖转译（kojo1 封存档专属；LAU-3b 起未显式启用 kojo1 就整族不装）。
-    // 中文表层关键字是跨游戏语言层，住在 `@kojo/kojo-vocab`（ERB / kojo2 也在用）；
-    // 只有转译 / 预览 / 升糖这一套语义随 kojo1 一起封存。
-    ...(sugar === null ? [] : [sugar.createKojoSugarPlugin()]),
-    // Kojo 语言面插件（B2）：definition / documentSymbol 的**唯一供方**，经
-    // `ui.editor.languageService` 槽应答 `languageId: 'kojo2'` 的请求。
-    // 排在这里的理由：它不 require 任何服务（判据全在 `@kojo/kojo-lang`，零 IO、
-    // 零项目状态），所以位置不影响正确性；放在 sugar 之后是保持"语言面在前、
-    // 呈现面在后"的阅读顺序。宿主侧对应的原生 provider 已在 B2 批删除 ⇒
-    // 本插件缺席时这几项能力**无人应答**（可见退化，不是静默兜底）。
-    // 本批只接了 definition / documentSymbol 两项；其余三项（references /
-    // foldingRange / inlayHint）在 B3 批接上（它们各自的判据还没搬进包）。
-    kojoLang.createKojoLangPlugin(),
-    // LAU4-ERB-A：ERB 语言面插件；与 kojo2 同槽同契约（order 10），languageId 不重叠。
+    // LAU4-ERB-A：ERB 语言面插件（ERB 方言高亮 / 结构化扩选等），与 Kojo 2.0 语言面
+    // 同槽同契约（order 10），languageId 不重叠。
     erbLang.createErbLangPlugin(),
     // UI：面板（内核状态 + 校验结果 + 函数树导航 + 状态回放 + 归档浏览 + 状态注入）
     uiStatus.createUiStatusPlugin(),
@@ -491,17 +443,8 @@ async function loadProjectPlugins(): Promise<Plugin[]> {
     uiArchiveBrowser.createUiArchiveBrowserPlugin(),
     // 状态注入器（写链路在 sav-parser 的 snapshot.writer；面板只做呈现 + 意图）
     uiSnapshotInjector.createUiSnapshotInjectorPlugin(),
-    // 升糖预览器（识别在 kojo-sugar 的 sugar.lift；预览经 editor.liftPreview.show
-    // 交宿主就地折叠显示，**纯前端不写盘**。排在 kojo-sugar 之后：它 require sugar.lift）
-    ...(uiSugarLift === null ? [] : [uiSugarLift.createUiSugarLiftPlugin()]),
-    // 糖预览（只读观察面：转译 + 源映射 + 状态回放三向映射全在 kojo-sugar 的
-    // sugar.preview；面板只做呈现。排在 kojo-sugar 之后）
-    ...(uiSugarPreview === null ? [] : [uiSugarPreview.createUiSugarPreviewPlugin()]),
-    // 糖编辑体验（v0.3 S6）：编辑器波浪线（ui.editor.decorator 贡献，宿主消费为
-    // Monaco markers）+ 糖判定面板。语义全在 kojo-sugar 的 sugar.transpile（纯函数）
-    // ——排在 kojo-sugar 之后（它 require sugar.transpile）
-    ...(uiSugarEditor === null ? [] : [uiSugarEditor.createUiSugarEditorPlugin()]),
-    // 新建口上文件是 kojo2 兼容面，不能随 kojo1 旧语法插件封存；子路径只带新建贡献。
+    // 新建 Kojo 2.0 源文件（.kojo）向导：kojo1 退场后从 ui-sugar-editor 拆出，
+    // 只产 `.kojo`（按适配器分野表 / 角色号生成），不随旧语法插件删除。
     newKojoFile.createNewKojoFilePlugin(),
     // 口上市场 v1：服务 `market`（本地目录源装卸 + 逐文件 sha256 锚）。
     // appVersion 单一真源 = app 包清单（`packages/app/package.json`），插件源码不写版本号
@@ -550,9 +493,9 @@ export function prefetchProjectPlugins(): Promise<void> {
 /**
  * 进项目之前把项目级插件装好并注册（PS-10）。
  *
- * 名单里的**数量随切流阶段变**：kojo1 那一家四枚（`kojo-sugar` + 三枚 `ui-sugar-*`）
- * 只在显式启用 kojo1 时导入（见 `ui/legacy-plugin-gate.ts`）；缺省档 `2.0-default` 下
- * 它们连模块字节都不取。
+ * 2026-12-05 双轨切流退场后，kojo1 糖插件族（`kojo-sugar` / `kojo-lang` / 三枚
+ * `ui-sugar-*`）已整包删除，项目级名单不再随阶段变化；`.kojo` 新建由
+ * `@kojo/plugin-ui-kojo-new-file` 无条件承接。
  *
  * 时机是**硬约束**：必须赶在 `kernel.project.open()` 之前完成——插件们挂在
  * `project.opened` 那一拍上（级联、快照还原、各自的 `compute` 任务表），事件之后再注册

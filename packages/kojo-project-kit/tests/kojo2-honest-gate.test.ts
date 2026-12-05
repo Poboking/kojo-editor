@@ -13,7 +13,6 @@ import {
   planArtifacts,
   type ArtifactPlan,
   type Kojo2UntranspiledSource,
-  type KojoCompiler,
 } from '../src/index';
 import { createDeployKojoWizard, type DeployKojoWizardDeps } from '../src/deploy-wizard';
 
@@ -115,18 +114,14 @@ const NAME = '东方口上-灵梦 v1.0';
 const PKG_DIR = `/appdata/workspaces/p1/${NAME}`;
 const TARGET = 'D:/发布/东方口上-灵梦 v1.0.zip';
 const DEPLOY_DIR = 'C:/game/kojo/001 灵梦/东方口上-灵梦 v1.0';
-const fakeCompile: KojoCompiler = (source, label) => ({
-  bytes: enc.encode(`; from ${label}\n${source}`),
-  transpile: { erb: `; from ${label}\n${source}`, sourceMap: [], diagnostics: [] },
-});
 /** 用**真的** `planArtifacts` 造计划：闸读的就是这一枚字段，不在用例里手搓形状 */
 const planOf = (rels: readonly string[]): ArtifactPlan =>
-  planArtifacts(rels.map((relPath) => ({ relPath, bytes: enc.encode('x') })), fakeCompile);
+  planArtifacts(rels.map((relPath) => ({ relPath, bytes: enc.encode('x') })));
 const itemsOf = (plan: ArtifactPlan): readonly Kojo2UntranspiledSource[] => plan.untranspiledKojo2;
 
 const KOJO2_PLAN = planOf(['事件.kojo', '子/日常.kojo']);
 const MANY_KOJO2_PLAN = planOf(['a.kojo', 'b.kojo', 'c.kojo', 'd.kojo']);
-const CLEAN_PLAN = planOf(['事件.kojo1', '说明.txt']);
+const CLEAN_PLAN = planOf(['事件.ERB', '说明.txt']);
 
 /* ============================ ① 导出腿（对话框标题 + 结果通知） ============================ */
 
@@ -135,7 +130,7 @@ describe('① 导出腿：确认面与结果通知', () => {
     const titles: string[] = [];
     const io = {
       walkDir: async () =>
-        ['正文.kojo', '子/日常.kojo', '事件.kojo1'].map((rel) => ({
+        ['正文.kojo', '子/日常.kojo', '事件.ERB'].map((rel) => ({
           name: rel,
           path: `${PKG_DIR}/${rel}`,
           isDirectory: false,
@@ -150,7 +145,6 @@ describe('① 导出腿：确认面与结果通知', () => {
       io,
       log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
       notify: () => {},
-      compileKojo: fakeCompile,
     });
     actions.exportArtifact(PKG_DIR, NAME);
     await vi.waitFor(
@@ -160,7 +154,7 @@ describe('① 导出腿：确认面与结果通知', () => {
       { timeout: 3000, interval: 5 },
     );
     expect(titles).toHaveLength(1);
-    expect(titles[0]).toBe(exportDialogTitle(NAME, planOf(['事件.kojo1', '正文.kojo', '子/日常.kojo'])));
+    expect(titles[0]).toBe(exportDialogTitle(NAME, planOf(['事件.ERB', '正文.kojo', '子/日常.kojo'])));
     expect(titles[0]).toContain(`导出「${NAME}」为…`);
     expect(titles[0]).toContain('本包含 2 份');
   });
@@ -196,7 +190,7 @@ describe('① 导出腿：确认面与结果通知', () => {
 
   it('零 2.0 源 ⇒ 成功通知与历史逐字相同（旧消费方零改动的自证）', () => {
     expect(exportOkText(NAME, TARGET, CLEAN_PLAN)).toBe(
-      `已导出「${NAME}」1 个 .kojo1 转译为 .ERB、1 个文件原样打包 → ${TARGET}`,
+      `已导出「${NAME}」2 个文件原样打包 → ${TARGET}`,
     );
   });
 

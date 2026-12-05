@@ -80,7 +80,6 @@ import {
   type Viewport,
 } from './float-geometry';
 import { beginFloatDrag, beginFloatResize } from './float-drag';
-import { loadSugarViewPref, saveSugarViewPref } from './sugar-view';
 // 保存时整理空白（E2）：偏好真源在 localStorage（`format-pref.ts`），保存链路每次现读
 import { loadFormatOnSavePref, saveFormatOnSavePref } from './format-pref';
 // 状态栏即时开关（B 批）：自动换行三档（layout-pref）与空白符五档（editor-display-prefs）
@@ -178,7 +177,6 @@ import { applyGlassPref, useGlassTransparencyPref } from './glass-pref';
 // 主题（2026-10-17 主题系统）：真源在 theme-pref 的 localStorage，挂载/翻开关时写 <html data-theme>，
 // 由 themes/*.css 的 :root[data-theme=…] 读；与 glass/motion 同款分层（生效路径单源、可单测）
 import { applyThemePref, useThemePref } from './theme-pref';
-import { filterSealedPanels, useSealed } from './sealed';
 // 可选面板（用户 2026-10-27 反馈 5）：「缺省收起」的面板整只滤掉，设置页给开关请它出来
 import { filterHiddenPanels, usePanelVisibility } from './panel-visibility';
 import { useDirectMode } from './direct-mode';
@@ -317,13 +315,13 @@ export interface EditorStatusInfo {
   lines: number;
   /** 最近一次自动保存成功的时刻（epochMs；手动保存/切文件不写这条，链路复用 onStatusInfo 不新开协议） */
   autosavedAt?: number | null;
-  /** A9 选区/光标读数文案（`选中 …` 或 `行:列`；糖视图/无文件时 ''） */
+  /** A9 选区/光标读数文案（`选中 …` 或 `行:列`；无文件时 ''） */
   sel?: string;
   /**
    * EOL 读数此刻能不能点击切换（W7-H）。
    *
-   * 只有"可写 + 原文面"为 true：只读文件（写权限未批准 / 游戏目录 ERB 未解锁）与
-   * `.kojo` 预览面挂的是派生只读 model，切换改不到真文件 ⇒ 入口整条不画。
+   * 只有“可写 + 原文面”为 true：只读文件（写权限未批准 / 游戏目录 ERB 未解锁）
+   * 切换改不到真文件 ⇒ 入口整条不画。
    * 缺省（undefined）= 不可切换，旧上报方零改动。
    */
   eolSwitchable?: boolean;
@@ -865,7 +863,9 @@ export function EditorStatusReadout({
   return (
     <>
       {/* 语言模式格（S1）：只在有活动文件时出现；读数 = 当前 model 语言的**人读名**
-          （LAU-3：id 只进 `title`，作者不该在状态栏读到 `kojo-erb` / `kojo-legacy` 这种契约名） */}
+          （id 只进 `title`，作者不该在状态栏读到 `kojo-erb` / `kojo2` 这种契约名）。
+          档位形态：ERB（kojo-erb）/ Kojo 2.0（kojo2）/ 其他（json、plaintext 等），
+          无 legacy 档、无切流阶段。 */}
       {path !== null && modelLanguage !== null ? (
         <span className="sb-editor sb-lang" data-status-cell="">
           <span className="sb-eol-wrap">
@@ -898,7 +898,7 @@ export function EditorStatusReadout({
                     {languageLabelForId(id)}
                   </button>
                 ))}
-                {/* 封存的 / 没开的语言**列出来但点不动**，并说清去哪儿开（铁律 4：不许静默消失，
+                {/* 暂不可用的语言**列出来但点不动**，并说清原因（铁律 4：不许静默消失，
                     否则作者看到 `.kojo` 变成「纯文本」却找不到原因） */}
                 {unavailableLanguageDescriptors().map((descriptor) => {
                   const reason = unavailableReason(descriptor);
@@ -1340,14 +1340,12 @@ export function ShellLayout(props: Props): ReactElement {
     activeAdapterId = null,
   } = props;
 
-  /** 封存总闸（`sealed.ts`；默认封存）：封存态下 `SEALED_PANEL_IDS` 清单里的插件面板整只不进编排 */
-  const sealed = useSealed();
   /**
    * 可选面板的显隐（`panel-visibility.ts`；缺省收起）：「口上 XML」这类面板缺省不进活动栏，
    * 用户在设置页勾一下才请它出来。快照是 `id → 是否显示`，没变则同引用（memo 依赖才成立）。
    */
   const optionalPanelsVisible = usePanelVisibility();
-  /** 直连模式开关（`direct-mode.ts`；默认关）：设置页里经封存总闸 gated——封存态不渲染 */
+  /** 直连模式开关（`direct-mode.ts`；默认关）：设置页「游戏目录写入」组无条件渲染 */
   const directMode = useDirectMode();
   /**
    * 面板 UI 偏好：长列表视口化（`panel-prefs.ts`；默认关）。
@@ -1358,14 +1356,14 @@ export function ShellLayout(props: Props): ReactElement {
    */
   const panelVirtualize = usePanelVirtualize();
   /**
-   * 2.0 面投影（K2-EDITOR-OPEN-PATHS）：开关打开时把「扩展名」这一格下传给面板/浮层，
-   * 新建向导据此**追加**一个 2.0 文件选项（扩展名由宿主给，插件侧零字面量）。
-   * 开关关着 ⇒ `undefined`，`uiPrefs` 的形状与改动前逐字相同。
+   * Kojo 2.0 面投影（K2-EDITOR-OPEN-PATHS）：把「扩展名」这一格下传给面板/浮层，
+   * 新建向导据此提供 `.kojo` 文件选项（扩展名由宿主给，插件侧零字面量）。
+   * 2026-12-05 双轨退场后恒为 `{ extension: '.kojo' }`。
    */
   const kojo2Surface = useKojo2Surface();
-  /** 下传给面板的偏好投影（对象身份随开关稳定，开关不变则面板不因它白重渲染） */
+  /** 下传给面板的偏好投影（对象身份稳定，面板不因它白重渲染） */
   const uiPrefs = useMemo(
-    () => ({ panelVirtualize, ...(kojo2Surface ? { kojo2: kojo2Surface } : {}) }),
+    () => ({ panelVirtualize, kojo2: kojo2Surface }),
     [panelVirtualize, kojo2Surface],
   );
   const allPanels = useMemo(() => {
@@ -1376,9 +1374,11 @@ export function ShellLayout(props: Props): ReactElement {
       gameScopeByPlugin(kernel.slots.query('game.adapter')),
       activeAdapterId,
     );
-    // 可选面板闸（用户反馈 5）：「口上 XML」这类缺省收起的先滤掉，用户在设置页打开才进来
-    return filterSealedPanels(filterHiddenPanels(scoped, optionalPanelsVisible), sealed);
-  }, [kernel, builtinViews, sealed, activeAdapterId, optionalPanelsVisible]);
+    // 可选面板闸（用户反馈 5）：「口上 XML」这类缺省收起的先滤掉，用户在设置页打开才进来。
+    // 2026-12-05 封存总闸退场后，面板可见性只留这一道用户偏好闸（filterHiddenPanels）：
+    // 隐藏清单 + 用户显式打开的并集口径不变，语义不放宽、不写死。
+    return filterHiddenPanels(scoped, optionalPanelsVisible);
+  }, [kernel, builtinViews, activeAdapterId, optionalPanelsVisible]);
   const toolbarItems = useMemo(() => kernel.slots.query('ui.toolbar'), [kernel, builtinViews]);
   const statusbarItems = useMemo(() => kernel.slots.query('ui.statusbar'), [kernel, builtinViews]);
   /** 状态栏编码格的落地端口（S2 显式编码读写的真身装配；动作在点击时才拉 monaco 模型池） */
@@ -1406,7 +1406,7 @@ export function ShellLayout(props: Props): ReactElement {
   );
   const fullOrgRef = useRef(fullOrg);
   fullOrgRef.current = fullOrg;
-  // 总闸切换 / 换项目（游戏域面板闸换了一批可见面板）/ 设置页开了某只可选面板
+  // 换项目（游戏域面板闸换了一批可见面板）/ 设置页开了某只可选面板
   // 后面板集合增删，active/override 可能失效——重跑一次清洗器（首跑跳过，挂载时已清洗过）
   const panelSetSkipFirstRef = useRef(true);
   useEffect(() => {
@@ -1415,7 +1415,7 @@ export function ShellLayout(props: Props): ReactElement {
       return;
     }
     dispatch({ type: 'reconcile', org: fullOrgRef.current });
-  }, [sealed, activeAdapterId, optionalPanelsVisible]);
+  }, [activeAdapterId, optionalPanelsVisible]);
 
   // 持久化（壳层私事，localStorage；变更即存，体量小无需去抖）
   useEffect(() => saveLayout(layout), [layout]);
@@ -1530,25 +1530,6 @@ export function ShellLayout(props: Props): ReactElement {
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
   const settingsRef = useRef(settingsOpen);
   settingsRef.current = settingsOpen;
-  /**
-   * 语法糖视图开关（设置页里的那一项）。
-   *
-   * 状态所有者是**编辑器**（`EditorPane` 持有 + 落 localStorage）；这里只做
-   * "开面板时读一次当前值 + 改动时写偏好并发意图事件"——避免同一个开关有两个真源。
-   */
-  const [sugarViewOn, setSugarViewOn] = useState(() => loadSugarViewPref());
-  useEffect(() => {
-    if (settingsOpen) setSugarViewOn(loadSugarViewPref());
-  }, [settingsOpen]);
-  const applySugarViewPref = useCallback(
-    (on: boolean) => {
-      saveSugarViewPref(on);
-      setSugarViewOn(on);
-      kernel.bus.emit('editor.sugarView.set', { on });
-    },
-    [kernel],
-  );
-
   /**
    * 减弱动效开关（UI-5；设置页里的那一项）。
    *
@@ -1905,8 +1886,8 @@ export function ShellLayout(props: Props): ReactElement {
 
   /**
    * 书签命令族（C 批）：四条命令只做「取当前焦点编辑器 / 当前文件」的接线，判据与行号集合
-   * 全在 `./bookmarks`（纯逻辑、可单测）。三条取不到目标的路径一律给中文通知，不静默（铁律 4）：
-   * 无编辑器 / 无活动文件 / **预览面**（投影文本的行号不是原文行号，在它上面加书签只会错位）。
+   * 全在 `./bookmarks`（纯逻辑、可单测）。取不到目标的路径一律给中文通知，不静默（铁律 4）：
+   * 无编辑器 / 无活动文件。
    */
   const toggleBookmarkAtCursor = useCallback((): void => {
     const ctx = focusedCtx();
@@ -1914,10 +1895,6 @@ export function ShellLayout(props: Props): ReactElement {
     const path = ctx?.filePathRef.current ?? '';
     if (ed === null || ed.getModel() === null || path === '') {
       notifyRef.current({ kind: 'info', message: '先打开一个文件，再切换书签。' });
-      return;
-    }
-    if ((ctx?.sugarModelRef.current ?? null) !== null) {
-      notifyRef.current({ kind: 'info', message: '预览面是投影文本，书签只挂在原文上：先切回源码再加。' });
       return;
     }
     const line = ed.getPosition()?.lineNumber;
@@ -1936,10 +1913,6 @@ export function ShellLayout(props: Props): ReactElement {
     const path = ctx?.filePathRef.current ?? '';
     if (ed === null || ed.getModel() === null || path === '') {
       notifyRef.current({ kind: 'info', message: '先打开一个文件，再在书签间跳。' });
-      return;
-    }
-    if ((ctx?.sugarModelRef.current ?? null) !== null) {
-      notifyRef.current({ kind: 'info', message: '预览面是投影文本，书签只在原文上跳：先切回源码。' });
       return;
     }
     const from = ed.getPosition()?.lineNumber ?? 1;
@@ -2083,7 +2056,7 @@ export function ShellLayout(props: Props): ReactElement {
       { id: 'workbench.toggleWordWrap', title: '切换自动换行', keybinding: effectiveKeybindingOf('workbench.toggleWordWrap'), run: () => toggleWordWrap() },
       { id: 'workbench.toggleRenderWhitespace', title: '切换空白符显示', keybinding: effectiveKeybindingOf('workbench.toggleRenderWhitespace'), run: () => toggleRenderWhitespace() },
       // 文档内书签（C 批）：命令面板可搜、键位页可改（缺省键登记在键位表，选择依据见登记处注释）。
-      // 四条命令体都作用于**当前焦点编辑器**（focusedCtx），无编辑器 / 预览面给中文通知。
+      // 四条命令体都作用于**当前焦点编辑器**（focusedCtx），无编辑器给中文通知。
       { id: 'bookmarks.toggle', title: '切换书签', category: '书签', keybinding: effectiveKeybindingOf('bookmarks.toggle'), run: () => toggleBookmarkAtCursor() },
       { id: 'bookmarks.next', title: '跳到下一个书签', category: '书签', keybinding: effectiveKeybindingOf('bookmarks.next'), run: () => jumpToBookmark(1) },
       { id: 'bookmarks.prev', title: '跳到上一个书签', category: '书签', keybinding: effectiveKeybindingOf('bookmarks.prev'), run: () => jumpToBookmark(-1) },
@@ -3937,7 +3910,6 @@ export function ShellLayout(props: Props): ReactElement {
           commitMotionPref={commitMotionPref}
           panelVirtualize={panelVirtualize}
           glassTransparency={glassTransparency}
-          sealed={sealed}
           nameColorOn={nameColorOn}
           fontSize={fontSize}
           fontZoom={fontZoom}
@@ -3953,8 +3925,6 @@ export function ShellLayout(props: Props): ReactElement {
           commitInlineMinShowDelay={commitInlineMinShowDelay}
           inlineMaxCandidates={inlineMaxCandidates}
           commitInlineMaxCandidates={commitInlineMaxCandidates}
-          sugarViewOn={sugarViewOn}
-          applySugarViewPref={applySugarViewPref}
           formatOnSave={formatOnSave}
           commitFormatOnSave={commitFormatOnSave}
           codeLensOn={codeLensOn}

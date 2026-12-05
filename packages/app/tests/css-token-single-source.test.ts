@@ -124,8 +124,7 @@ const FALLBACK_PHANTOM_ROSTER: readonly string[] = [
   '--chip-fg',
   '--rx',
   '--ry',
-  // —— 语义色待转正（kojo2 的 diff 段、ui-kit 的行宽上限）——
-  '--diff-hunk',
+  // —— 语义色待转正（ui-kit 的行宽上限；kojo2 的 diff 段随迁移向导样式一起删除，已划掉 `--diff-hunk`）——
   '--kit-field-max-width',
 ];
 
@@ -144,7 +143,6 @@ const INJECTED_ROSTER: readonly [string, string][] = [
   ['--sb-idx-fill', 'app/src/ui/ShellLayout.tsx'],
   // P2-12（2026-10-27 性能批）：四枚进度系数 0..1 —— 进度条一律走合成属性，
   // `width` 由样式表固定 100% 作缩放基准，只有比例是"现算的、样式表不知道"的那一格
-  ['--kojo2-progress', 'app/src/ui/kojo2-migrate.tsx'], // 迁移向导的进度
   ['--ksp-progress', 'app/src/ui/SearchPanel.tsx'], // 检索进度（不定态时不注入，样式表让位给 keyframes）
   ['--cm-cov', 'plugins/ui-condition-matrix/src/index.ts'], // 条件矩阵状态栏的覆盖率
   ['--ud-progress', 'app/src/ui/UpdateProgress.tsx'], // 更新下载进度（2026-11-02 起三张面共用同一枚基元）

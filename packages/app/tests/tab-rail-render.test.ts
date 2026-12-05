@@ -2,9 +2,9 @@
  * 标签左侧语义色轨（KW16 标签色轨批 · 第二步，2026-11-02）。
  *
  * 钉两层：
- *  ① `tabRailsOf` 那侧的档位表——它经实例登记簿现扫解锁集合与派生面（真源仍是各 `EditorPane`
+ *  ① `tabRailsOf` 那侧的档位表——它经实例登记簿现扫解锁集合（真源仍是各 `EditorPane`
  *     自己的 ref），所以这里用假 pane 走同一条读路，不在测试里另拼一份判定；
- *  ② `TabBar` / `TabRow` 的落屏形状——四态各落哪一枚 class、只读未解锁**不许**带语义 class，
+ *  ② `TabBar` / `TabRow` 的落屏形状——两档各落哪一枚 class、只读未解锁**不许**带语义 class，
  *     以及固定针 / 标签 / 脏点 / 关闭钮的**顺序一位不动**（色轨是绝对定位伪元素，不进布局）。
  *
  * 形态照 `tabs-bar.test.ts` / `tab-chip.test.ts` 的 SSR 形状锁先例（真组件 + renderToStaticMarkup，
@@ -41,13 +41,11 @@ function fakeKernel(writable: readonly string[] = []): RailKernel {
 }
 
 /** 假 pane 档案：只填色轨要读的那几位（同一批 ref 壳的形态，与 `registerPane` 收的一致） */
-function mountPane(over: { path: string; unlocked?: readonly string[]; preview?: boolean }): string {
+function mountPane(over: { path: string; unlocked?: readonly string[] }): string {
   const refs = {
     editorRef: { current: null },
     entriesRef: { current: new Map() },
     filePathRef: { current: over.path },
-    sugarModelRef: { current: over.preview ? ({ isDisposed: () => false } as never) : null },
-    sugarLineMapRef: { current: [] as readonly number[] },
     pendingActionsRef: { current: new Map() },
     actionSeqRef: { current: 0 },
     crumbTreeCacheRef: { current: null },
@@ -75,7 +73,7 @@ function withDirectMode(on: boolean, run: () => void): void {
 
 /* ---------------- ① 档位表（经登记簿现扫，判据仍只有一处） ---------------- */
 
-describe('tabRailsOf · 四态各落哪一档', () => {
+describe('tabRailsOf · 两档各落哪一档', () => {
   it('作者作品区 = 主色档；游戏目录未解锁**不在表里**（不给语义色）', () => {
     const rails = tabRailsOf(fakeKernel(), ALL_PATHS);
     expect(rails.get(AUTHOR_FILE)?.grade).toBe('author');
@@ -106,19 +104,6 @@ describe('tabRailsOf · 四态各落哪一档', () => {
     }
   });
 
-  it('.kojo 预览挂派生 model 的那一格 = 中性档，且说明里点破"不是盘上那一份"', () => {
-    const id = mountPane({ path: GAME_PREVIEW, preview: true });
-    try {
-      const rail = tabRailsOf(fakeKernel(), [GAME_PREVIEW]).get(GAME_PREVIEW);
-      expect(rail?.grade).toBe('derived');
-      expect(rail?.railClass).toBe(RAIL_CLASS.derived);
-      expect(rail?.hint).toContain('派生只读面');
-      expect(rail?.hint).toContain('不是盘上那一份');
-    } finally {
-      unregisterPane(id);
-    }
-  });
-
   it('直连开门 + 写允许域放行 = 同一档警示；没放行就还是无色（直连不扩权）', () => {
     withDirectMode(true, () => {
       const rails = tabRailsOf(fakeKernel([GAME_DIRECT]), [GAME_DIRECT]);
@@ -132,16 +117,14 @@ describe('tabRailsOf · 四态各落哪一档', () => {
     });
   });
 
-  it('表里只收有轨的路径（四态读数一次看全：3 枚有轨 / 1 枚无轨）', () => {
+  it('表里只收有轨的路径（两档读数一次看全：2 枚有轨 / 3 枚无轨）', () => {
     const id = mountPane({ path: GAME_UNLOCKED, unlocked: [GAME_UNLOCKED] });
-    const id2 = mountPane({ path: GAME_PREVIEW, preview: true });
     try {
       const rails = tabRailsOf(fakeKernel([GAME_DIRECT]), ALL_PATHS);
       const grades = ALL_PATHS.map((p) => rails.get(p)?.grade ?? null);
-      expect(grades).toEqual(['author', null, 'unlocked', 'derived', null]);
+      expect(grades).toEqual(['author', null, 'unlocked', null, null]);
     } finally {
       unregisterPane(id);
-      unregisterPane(id2);
     }
   });
 });
@@ -179,25 +162,23 @@ describe('TabRow · 色轨的落屏形状', () => {
     const rails = new Map<string, { grade: EditorRailGrade; hint: string; railClass: string }>([
       [AUTHOR_FILE, { grade: 'author', hint: '作者区说明', railClass: RAIL_CLASS.author }],
       [GAME_UNLOCKED, { grade: 'unlocked', hint: '已解锁说明', railClass: RAIL_CLASS.unlocked }],
-      [GAME_PREVIEW, { grade: 'derived', hint: '派生面说明', railClass: RAIL_CLASS.derived }],
     ]);
     return rails;
   };
 
-  it('四种输入各落哪一档 class；未解锁的只读标签一枚语义 class 都没有', () => {
+  it('两档输入各落哪一档 class；未解锁的只读标签一枚语义 class 都没有', () => {
     const html = render({ rails: railsOf() });
     expect(html).toContain('rail-author');
     expect(html).toContain('rail-unlocked');
-    expect(html).toContain('rail-derived');
-    expect(tabSlice(html, GAME_LOCKED)).not.toMatch(/rail-(author|unlocked|derived)/);
-    // 三档彼此不串门
+    expect(tabSlice(html, GAME_LOCKED)).not.toMatch(/rail-(author|unlocked)/);
+    // 两档彼此不串门
     expect(tabSlice(html, AUTHOR_FILE)).not.toContain('rail-unlocked');
     expect(tabSlice(html, GAME_UNLOCKED)).not.toContain('rail-author');
   });
 
   it('不传 rails（缺省）⇒ 与改动前逐字同形：一枚语义 class 都不挂、title 就是路径', () => {
     const html = render();
-    expect(html).not.toMatch(/rail-(author|unlocked|derived)/);
+    expect(html).not.toMatch(/rail-(author|unlocked)/);
     expect(html).toContain(`title="${GAME_LOCKED}"`);
     expect(html).toContain('data-tab-rail="none"');
   });
@@ -225,15 +206,15 @@ describe('TabRow · 色轨的落屏形状', () => {
     const order = ['tab-label', 'tab-dirty', 'tab-close'].map((name) => slice.indexOf(name));
     expect(order.every((i) => i >= 0), `三枚都在：${JSON.stringify(order)}`).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    // 固定 + 色轨同框时类名并存（active / pinned / preview / 落点 / 色轨五态可叠加）
+    // 固定 + 色轨同框时类名并存（active / pinned / 落点 / 色轨可叠加）
     expect(pinnedSlice).toContain('editor-tab pinned rail-author');
     expect(pinnedSlice).toContain('（已固定） · 作者区说明');
     // 无轨的只读标签：子件一个不少、语义 class 一个不多
-    expect(slice).not.toMatch(/rail-(author|unlocked|derived)/);
+    expect(slice).not.toMatch(/rail-(author|unlocked)/);
   });
 
   it('活动标签顶部指示条与左缘色轨不同槽位：`.active` 与 `rail-*` 可以同框', () => {
-    const html = render({ rails: railsOf(), activeFile: GAME_PREVIEW });
-    expect(tabSlice(html, GAME_PREVIEW)).toContain('editor-tab active rail-derived');
+    const html = render({ rails: railsOf(), activeFile: GAME_UNLOCKED });
+    expect(tabSlice(html, GAME_UNLOCKED)).toContain('editor-tab active rail-unlocked');
   });
 });

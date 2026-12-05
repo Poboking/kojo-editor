@@ -3,14 +3,14 @@
  *
  * ## 钉什么
  *
- * 1. **挂载点**：底部区那只内建视图（flag 关 ⇒ 连 tab 都没有）、宿主组件在
+ * 1. **挂载点**：底部区那只内建视图（切流 flag 退场后恒在）、宿主组件在
  *    「无入口 / 未就绪 / 就绪」三态下的产出，以及切标签后的卸载；
  * 2. **一次编译两处消费**：诊断那次 core 编译的成品留在缓存里，预览**只读**它
  *    （对象同一性 + 诊断调用计数都不许涨）；缓存有界、按 `pathKey` 命中、能撤下；
  * 3. **刷新链**：编辑器事件 → 诊断 → `onCompile` → 入口 `refresh`/`setFile` → 面板 props；
  * 4. **真壳冒烟**（假 Monaco + 假编辑器 + **真 core 编译** + 真诊断接线 + 真预览入口 +
- *    真面板渲染）：只出 2.0 来源、切标签撤条、失败 toast 一次、面板挂载/卸载、flag 关时
- *    预览面板不挂（切流面）而诊断照跑（语言面）；
+ *    真面板渲染）：只出 2.0 来源、切标签撤条、失败 toast 一次、面板挂载/卸载；
+ *    切流 flag 退场后预览入口恒在（语言面），旧 v1-only 计划不再关面板；
  * 5. **retarget**：另存为 / 改名后仍活着的 model 立刻重判语言面（判据纯函数、可单测）。
  *
  * 仓库测试环境是 node（无 jsdom）：面板渲染走 `react-dom/server` 静态渲染（与
@@ -79,7 +79,7 @@ const FIXTURE = readFileSync(
   'utf8',
 );
 
-const KOJO2_PATH = 'D:/p/口上/神社.kojo2';
+const KOJO2_PATH = 'D:/p/口上/神社.kojo';
 const ERB_PATH = 'D:/p/口上/场景.erb';
 
 const SEVERITY = { Hint: 1, Info: 2, Warning: 4, Error: 8 } as const;
@@ -342,7 +342,7 @@ function mountHarness(options: HarnessOptions = {}): Harness {
       : fake.editor.onDidChangeModel(() => {
           const model = fake.editor.getModel();
           const next = model === null ? '' : pathOfKojo2Model(model, path);
-          entry.setFile(next.endsWith('.kojo2') || next.endsWith('.KOJO2') ? next : null);
+          entry.setFile(next.endsWith('.kojo') || next.endsWith('.KOJO') ? next : null);
         });
 
   const diagnose: Kojo2DiagnoseFn =
@@ -421,9 +421,12 @@ function renderHost(): string {
 /* ============================== ① 挂载点 ============================== */
 
 describe('挂载点：底部区内建视图（flag 闸）', () => {
-  it('flag 关 ⇒ 视图贡献为 null（底部区连 tab 都不出现，零挂载）', () => {
+  it('切流 flag 已退场：即便盘上留着 v1-only 旧计划，底部预览视图仍恒在（语言面无条件）', () => {
     stubFlag(false);
-    expect(kojo2PreviewBottomView()).toBeNull();
+    // 2026-12-05 双轨切流 / 封存退场后 kojo2PreviewEnabled 恒 true：旧 kill-switch 不再参与判定。
+    const view = kojo2PreviewBottomView();
+    expect(view).not.toBeNull();
+    expect((view as UIPanelContribution).id).toBe(KOJO2_PREVIEW_VIEW_ID);
   });
 
   it('flag 开 ⇒ 底部区贡献：稳定 id / 标题 / 预览图标 / order 45 / 不抢默认激活', () => {
@@ -456,10 +459,12 @@ describe('挂载点：底部区内建视图（flag 闸）', () => {
     expect(defaultActiveOf(org).bottom.active).toBe('kojo.problems');
   });
 
-  it('flag 关 ⇒ 宿主组件渲染 0 字节（即使桥上已发布入口）', () => {
+  it('切流 flag 已退场：旧 flag 关不再让宿主渲染 0 字节（宿主按入口就绪态画 idle / 面板）', () => {
     const harness = mountHarness({ flagOn: true });
-    stubFlag(false); // 装配后把开关关掉：宿主必须立刻不挂
-    expect(renderHost()).toBe('');
+    stubFlag(false); // 旧 v1-only 计划不再参与预览判定
+    const html = renderHost();
+    expect(html).not.toBe('');
+    expect(html).toContain('kojo2-preview');
     harness.dispose();
   });
 
@@ -483,7 +488,7 @@ describe('挂载点：底部区内建视图（flag 闸）', () => {
     harness.dispose();
   });
 
-  it('切到非 .kojo2 标签 ⇒ 入口 setFile(null)，宿主退回 idle（面板卸载）', async () => {
+  it('切到非 `.kojo` 标签 ⇒ 入口 setFile(null)，宿主退回 idle（面板卸载）', async () => {
     const harness = mountHarness();
     await flushMicrotasks();
     expect(renderHost()).toContain('class="kojo2-preview"');
@@ -527,7 +532,7 @@ describe('一次编译两处消费：缓存是预览的唯一数据源', () => {
     const compilation = compilationOfDiagnostics(CORE_DIAGNOSTICS.diagnose({ source: FIXTURE, filePath: KOJO2_PATH }))!;
     expect(compilation).not.toBeNull();
     cache.remember(KOJO2_PATH, compilation);
-    expect(cache.getLastCompile('d:\\p\\口上\\神社.kojo2')).toBe(compilation);
+    expect(cache.getLastCompile('d:\\p\\口上\\神社.kojo')).toBe(compilation);
     expect(cache.getLastCompile(KOJO2_PATH.toUpperCase())).toBe(compilation);
     expect(cache.getLastCompile('D:/p/口上/别的.kojo2')).toBeNull();
     expect(cache.getLastCompile('')).toBeNull();
@@ -671,7 +676,7 @@ describe('真壳冒烟：假 Monaco + 假编辑器 + 真 core 编译', () => {
     harness.dispose();
   });
 
-  it('切标签撤条：.kojo2 → .erb ⇒ 旧 markers 清空、问题条目撤下、缓存撤下、预览卸载', async () => {
+  it('切标签撤条：.kojo → .erb ⇒ 旧 markers 清空、问题条目撤下、缓存撤下、预览卸载', async () => {
     const harness = mountHarness();
     await flushMicrotasks();
     expect(harness.cache.size).toBe(1);
@@ -690,7 +695,7 @@ describe('真壳冒烟：假 Monaco + 假编辑器 + 真 core 编译', () => {
     harness.dispose();
   });
 
-  it('切回 .kojo2 标签 ⇒ 立即重编译、重新挂上预览（缓存命中同一路径）', async () => {
+  it('切回 `.kojo` 标签 ⇒ 立即重编译、重新挂上预览（缓存命中同一路径）', async () => {
     const harness = mountHarness();
     await flushMicrotasks();
     const erb = fakeModel(ERB_PATH, '; x\n');
@@ -726,18 +731,18 @@ describe('真壳冒烟：假 Monaco + 假编辑器 + 真 core 编译', () => {
     harness.dispose();
   });
 
-  it('flag 关 ⇒ 预览面板仍不挂（切流面）；但 `.kojo2` 诊断照跑（语言面无条件）', async () => {
+  it('切流 flag 已退场：旧 v1-only 计划不再关预览入口；`.kojo` 诊断仍无条件照跑（语言面）', async () => {
     const harness = mountHarness({ flagOn: false });
     await flushMicrotasks();
-    // 预览面板属于切流面（编译成品给作者看，只随切流打开）：开关关 = 没有入口、宿主 0 字节
-    expect(harness.entry).toBeNull();
-    expect(renderHost()).toBe('');
-    // 诊断是语言面：`.kojo2` 一打开就归 2.0 管，不看阶段
+    // 切流 kill-switch 已退场：入口恒在、首屏诊断照常编译一份并落缓存。
+    expect(harness.entry).not.toBeNull();
+    expect(harness.compiled).toEqual([KOJO2_PATH]);
+    expect(harness.cache.size).toBe(1);
+    // 诊断是语言面：`.kojo` 一打开就归 2.0 管，不看阶段；内容变更挂防抖（未到点不重复编译）。
     expect(harness.fake.contentListeners()).toBe(1);
     harness.fake.fireContent();
     await flushMicrotasks();
     expect(harness.compiled).toEqual([KOJO2_PATH]);
-    expect(harness.cache.size).toBe(1);
     harness.dispose();
   });
 

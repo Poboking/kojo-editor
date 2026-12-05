@@ -11,7 +11,6 @@ import {
   KOJO2_TUTORIAL_OVERLAY_ID,
   KOJO_TUTORIAL_OVERLAY_ID,
   REFERENCE_TUTORIAL_OVERLAY_ID,
-  SUGAR_TUTORIAL_OVERLAY_ID,
   createLazyTutorialOverlay,
   loadTutorialOverlay,
 } from '../../plugins/eratw-adapter/src/tutorial-lazy';
@@ -78,22 +77,20 @@ function activateWithOverlays(): OverlayContribution[] {
 }
 
 const TUTORIAL_IDS = [
-  SUGAR_TUTORIAL_OVERLAY_ID,
   KOJO_TUTORIAL_OVERLAY_ID,
   KOJO2_TUTORIAL_OVERLAY_ID,
   REFERENCE_TUTORIAL_OVERLAY_ID,
 ];
 
 describe('PS-10 教程懒装载：可观察面不变、正文只在打开时进来', () => {
-  it('activate 仍注册八个 overlay，教程四本的 id / order / size 一字不改（kojo2 顺延 33）', () => {
+  it('activate 注册七个 overlay，教程三本的 id / order / size 一字不改（kojo2 顺延 33）', () => {
     const overlays = activateWithOverlays();
-    expect(overlays).toHaveLength(8);
+    expect(overlays).toHaveLength(7);
     const byId = new Map(overlays.map((o) => [o.id, o]));
     expect(TUTORIAL_IDS.every((id) => byId.has(id))).toBe(true);
-    expect(byId.get(SUGAR_TUTORIAL_OVERLAY_ID)!.order).toBe(30);
     expect(byId.get(KOJO_TUTORIAL_OVERLAY_ID)!.order).toBe(31);
     expect(byId.get(REFERENCE_TUTORIAL_OVERLAY_ID)!.order).toBe(32);
-    // 新一本只许追加号位，不许把旧三本的档位挪开（挪了就是动了既有可观察面）
+    // 新一本只许追加号位，不许把旧两本的档位挪开（挪了就是动了既有可观察面）
     expect(byId.get(KOJO2_TUTORIAL_OVERLAY_ID)!.order).toBe(33);
     for (const id of TUTORIAL_IDS) {
       expect(byId.get(id)!.size).toBe('wide');
@@ -104,7 +101,6 @@ describe('PS-10 教程懒装载：可观察面不变、正文只在打开时进�
   it('语义 id 映射照旧指向这四个 overlay 贡献（欢迎页与面板两条入口共用一份）', () => {
     expect(TUTORIAL_OVERLAY_BY_ID).toEqual({
       kojo: KOJO_TUTORIAL_OVERLAY_ID,
-      sugar: SUGAR_TUTORIAL_OVERLAY_ID,
       kojo2: KOJO2_TUTORIAL_OVERLAY_ID,
       reference: REFERENCE_TUTORIAL_OVERLAY_ID,
     });

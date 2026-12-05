@@ -12,10 +12,10 @@
  * 「删除口上XML按钮，默认关闭，需要在设置里显示开启」。关插件不行——那会让另一类工程
  * 连面板都拿不到；壳层按**面板 id** 收着它，才是"位置"的事，不是"能力"的事。
  *
- * ## 纪律（与 `sealed.ts` / `panel-prefs.ts` 同款）
+ * ## 纪律（与 `panel-prefs.ts` 同款）
  *
  * - **壳层私事**：写 WebView localStorage，`kojo.ui.panelVisible.<面板 id>.v1`，
- *   不进内核存储域（与 `kojo.ui.layout.v1` / `kojo.ui.sealed.v1` 同族）；
+ *   不进内核存储域（与 `kojo.ui.layout.v1` 同族）；
  * - **只做减法**：缺省只看 `HIDDEN_BY_DEFAULT_PANEL_IDS` 这一张 id 表；不在这张表上的
  *   面板一律照旧显示——否则将来每加一个插件面板都要回来改这里（第二张白名单）；
  * - **脏数据的失败方向是"少露"**：读不到 / 坏值 → 回缺省；
@@ -137,7 +137,7 @@ export function usePanelVisibility(): Record<string, boolean> {
 /**
  * 编排前的闸：把"缺省收起且用户没打开"的面板整只滤掉；其余面板原样返回（含顺序）。
  *
- * 抽成纯函数的理由与 `filterSealedPanels` 一样：这条"只作用于 id 表内那几只"的口径
+ * 抽成纯函数的理由：这条“只作用于 id 表内那几只”的口径
  * 需要能被单测正面证明（表内那枚消失、别的一枚不动），而它在壳层里本来嵌在一句 useMemo 里。
  */
 export function filterHiddenPanels<T extends { id: string }>(

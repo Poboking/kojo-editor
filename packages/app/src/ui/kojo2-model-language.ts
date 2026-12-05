@@ -1,58 +1,47 @@
 /**
- * Kojo 2.0 · **model 语言重挂**（K2-CUTOVER-THEME）。
+ * Kojo 2.0 · **model 语言重挂**。
  *
  * ## 为什么需要"重挂"
  *
- * 认路判据只在**建 model 那一刻**答一次，而下面两件事会迟到：
- *
- * 1. **路径变了**（另存为 / 树里改名）：`.kojo1` ↔ `.kojo` 换了扩展名，语言就该跟着换；
- * 2. **阶段 / per-file override 变了**：封存层开合、override 把某份文件钉到另一侧——
- *    已打开的 model 要重判；`2.0-default → dual` 时纯文本的 `.kojo1` 也在这里被重新认领。
- *
- * 正文**不参与**认路（LAU-3b-FLIP：只看扩展名）；内容变化只触发一次防抖重判，结论仍是
- * 同一枚扩展名判据——重判幂等，通常直接 skip。
+ * 认路判据只在**建 model 那一刻**答一次，而路径会迟到：另存为 / 树里改名后扩展名变了，
+ * 语言就该跟着换。内容变化只触发一次防抖重判，结论仍是同一枚扩展名判据
+ * （`.kojo` ⇒ `kojo2`，其余回落 `languageFor(path)`）——重判幂等，通常直接 skip。
  *
  * ## 约束（每条都有测试）
  *
- * 1. **只在开关开时动作**：`isEnabled()` 为 false ⇒ 不订阅、不排定时器（v1 行为逐字不变）；
+ * 1. **启用时才动作**：`isEnabled()` 为 false ⇒ 不订阅、不排定时器（测试注入关闭档时零动作）；
  * 2. **防抖**：击键只排一个尾沿定时器，窗口内多次变化合并成一次；
  * 3. **幂等**：目标语言与 `model.getLanguageId()` 相同 ⇒ 不调 `setModelLanguage`；
  * 4. **不碰 model 池**：只读 / 只 `setModelLanguage`，从不建 / dispose / acquire / release；
  * 5. **纯逻辑可单测**：路由、调度、`setModelLanguage` 全部注入，不 import `monaco/entry`；
  * 6. **门不回头改语言**（LAU-3 / §4.4）：重挂时把当前语言交给
- *    {@link languageIdForKojo2Model} 的第三格；门封掉一门语言后**已认领**的 model 保持原语言，
- *    只有新开的落 `plaintext`。判据住在 `monaco/language-registry.ts::keepClaimedLanguageWhenGated`。
+ *    {@link languageIdForKojo2Model} 的第三格；语言可用性门封掉一门语言后**已认领**的 model
+ *    保持原语言，只有新开的落 `plaintext`。判据住在 `monaco/language-registry.ts::keepClaimedLanguageWhenGated`。
  *
  * 真身装配在 `ui/editor-model-pool-instance.ts`：建完 model 立刻 `attach`，与建 model 用
- * 同一枚 {@link languageIdForKojo2Model}。阶段变化时 `refreshAll()` 重判所有挂着的 model。
+ * 同一枚 {@link languageIdForKojo2Model}。生产装配恒启用；`refreshAll()` 供宿主在需要时
+ * 重判所有挂着的 model。
  */
 
 import { KOJO2_LANGUAGE_ID } from '@kojo/kojo-lang/constants';
 import { keepClaimedLanguageWhenGated } from '../monaco/language-registry';
 import { languageFor } from './editor-model-pool';
-import { getKojo2CutoverController } from './kojo2-cutover';
-import { isKojo2CutoverEnabled } from './kojo2-flag';
+import { isKojo2Path } from './kojo2-open';
 
 /* ============================== 判据 ============================== */
 
 /**
- * 一份文件该挂哪个 Monaco 语言 id（建 model 与重挂**共用****这一枚**）。
+ * 一份文件该挂哪个 Monaco 语言 id（建 model 与重挂**共用这一枚**）。
  *
- * 判据顺序：
- * 1. 切流阶段停在 `v1-only`（开关关）⇒ 恒等于 `languageFor(path)`；语言面与工具链无关；
- * 2. 开关开 ⇒ 交给切换控制器路由：
- *    - `resolved` 且 parser 是 `kojo2` ⇒ `kojo2`（`.kojo` / `.kojo2` 恒走这一条）；
- *    - `resolved` 且 parser 是 v1 ⇒ `languageFor(path)`（`.kojo1`）；
- *    - `blocked`（`v1-only` 下把非 kojo 文件显式钉成 2.0）⇒ `plaintext`：不拿 v1 词法
- *      去啃 2.0 文本，也不假装那条 override 已经可用；
- *    - `not-kojo`（以及历史成员 `ambiguous` / `needs-content`）⇒ `languageFor(path)`。
+ * 判据（2026-12-05 切流退场后无条件成立）：
+ * 1. `.kojo` ⇒ `kojo2`（{@link KOJO2_LANGUAGE_ID}）；
+ * 2. 其余路径 ⇒ `languageFor(path)`（ERB / JSON / plaintext 等既有语言面）。
  *
  * ## 第三格 `currentLanguageId`（LAU-3 / §4.4：门不回头改语言）
  *
- * **只有重挂路径传它**（建 model 那一刻没有"当前语言"）。传了 ⇒ 结论再过一道
- * {@link keepClaimedLanguageWhenGated}：语言可用性门把 kojo1（封存层）关掉之后，
- * 一份封存的 `.kojo1` 会答 `plaintext`；若照单重挂，作者眼前这份在编文件当场丢高亮与
- * 四面——比"这一层暂时不可用"严重得多。守门后的口径：**已认领的保持原语言，新开的落兜底**。
+ * **只有重挂路径传它**（建 model 那一刻没有“当前语言”）。传了 ⇒ 结论再过一道
+ * {@link keepClaimedLanguageWhenGated}：语言可用性门封掉一门语言后，已认领的 model 保持
+ * 原语言，只有新开的落兜底，避免作者眼前在编文件当场丢高亮与四面。
  */
 export function languageIdForKojo2Model(
   filePath: string,
@@ -64,21 +53,8 @@ export function languageIdForKojo2Model(
 }
 
 /** 不带守门的原始判据（{@link languageIdForKojo2Model} 的内层；单独导出只为可读性） */
-function resolveKojo2ModelLanguage(filePath: string, text: string): string {
-  if (!isKojo2CutoverEnabled()) return languageFor(filePath);
-  const route = getKojo2CutoverController().route({ filePath, source: text });
-  switch (route.kind) {
-    case 'resolved':
-      return route.parser === 'kojo2' ? KOJO2_LANGUAGE_ID : languageFor(filePath);
-    case 'ambiguous':
-      // 唯一兜底是 v1（`route.fallback`）；提示由打开链路露给作者，这里不另造文案。
-      return languageFor(filePath);
-    case 'blocked':
-      return 'plaintext';
-    case 'needs-content':
-    case 'not-kojo':
-      return languageFor(filePath);
-  }
+function resolveKojo2ModelLanguage(filePath: string, _text: string): string {
+  return isKojo2Path(filePath) ? KOJO2_LANGUAGE_ID : languageFor(filePath);
 }
 
 /* ============================== 端口类型 ============================== */
@@ -108,7 +84,7 @@ export interface Kojo2Disposable {
 
 /** 控制器注入面（真身见 `ui/editor-model-pool-instance.ts`；测试逐格替换） */
 export interface Kojo2ModelLanguageDeps {
-  /** 2.0 预演开关（读 localStorage；**每次动作现判**，运行中关掉立即失效） */
+  /** 启用判据（生产装配恒 `() => true`；测试可注入关闭档；**每次动作现判**） */
   readonly isEnabled: () => boolean;
   /**
    * 目标语言判据（真身 = {@link languageIdForKojo2Model}）。
@@ -171,7 +147,7 @@ export interface Kojo2ModelLanguageStats {
 /** 模型语言重挂控制器 */
 export interface Kojo2ModelLanguageController {
   /**
-   * 挂上一份 model。flag 关 ⇒ 返回一个 no-op 手柄（不订阅、不重判、零副作用）。
+   * 挂上一份 model。`isEnabled()` 为 false ⇒ 返回一个 no-op 手柄（不订阅、不重判、零副作用）。
    * 同一 model 重复 attach ⇒ 返回同一个手柄（不重复订阅）。
    */
   attach(
@@ -180,13 +156,13 @@ export interface Kojo2ModelLanguageController {
     options?: Kojo2ModelLanguageAttachOptions,
   ): Kojo2ModelLanguageHandle;
   /**
-   * 全部挂载立即重判一次（切流阶段 / per-file override / flag 变化后调）。
-   * 与 `refresh()` 同一条幂等路径；flag 关时逐份 no-op 并计入 `skipped`。
+   * 全部挂载立即重判一次（宿主在语言偏好 / 路径事实变化后调）。
+   * 与 `refresh()` 同一条幂等路径；未启用时逐份 no-op 并计入 `skipped`。
    */
   refreshAll(): void;
   /**
    * 按 model 改路径（"另存为 / 改名改了扩展名"的**接线口**，调用方不必持手柄）。
-   * 命中一份挂载 ⇒ 立即按新路径重判并返回 `true`；未挂 / flag 关 / 已解绑 ⇒ `false`。
+   * 命中一份挂载 ⇒ 立即按新路径重判并返回 `true`；未挂 / 未启用 / 已解绑 ⇒ `false`。
    */
   retarget(model: Kojo2LanguageModelLike, nextPath: string): boolean;
   /** 当前读数（每次现算） */
@@ -222,7 +198,7 @@ function noopHandle(filePath: string): Kojo2ModelLanguageHandle {
   return {
     path: filePath,
     retarget(): void {
-      /* flag 关：v1 判据不依赖路径变化，零动作 */
+      /* 未启用：判据不依赖路径变化，零动作 */
     },
     refresh(): void {
       /* 同上 */
@@ -268,7 +244,7 @@ export function createKojo2ModelLanguageController(
       return;
     }
     // 当前语言**先取一次**：既作幂等判据，也交给判据那一格做 §4.4 的守门
-    // （门把 kojo1 封掉时，不许把这份在编文件刷成 `plaintext`）。
+    // （语言门封掉某门语言时，不许把这份在编文件刷成 `plaintext`）。
     const current = attachment.model.getLanguageId();
     let desired: string;
     try {
@@ -301,7 +277,7 @@ export function createKojo2ModelLanguageController(
   function scheduleReconcile(attachment: Attachment): void {
     if (attachment.detached) return;
     if (!deps.isEnabled()) {
-      skipped += 1; // flag 关：连定时器都不排（零动作）
+      skipped += 1; // 未启用：连定时器都不排（零动作）
       return;
     }
     if (attachment.cancelPending !== null) return;
@@ -343,7 +319,7 @@ export function createKojo2ModelLanguageController(
     if (disposed) return noopHandle(filePath);
     const existing = attachments.get(model);
     if (existing !== undefined) return existing.handle;
-    // flag 关 ⇒ 不订阅、不重判：与没有任何 2.0 面时逐字等价
+    // 未启用 ⇒ 不订阅、不重判：零副作用
     if (!deps.isEnabled()) return noopHandle(filePath);
 
     // handle 与 attachment 互相引用：先建 handle（闭包延迟读 attachment），再补骨架
@@ -430,7 +406,7 @@ export function createKojo2ModelLanguageController(
 export interface Kojo2ModelPathRetargetDeps {
   /** 按路径取**活着的** model（真身 = `editorModelPool.liveModel`，判等走 `pathKey`） */
   readonly liveModel: (filePath: string) => Kojo2LanguageModelLike | undefined;
-  /** 真身 = `kojo2ModelLanguage.retarget`（未挂 / flag 关 ⇒ `false`） */
+  /** 真身 = `kojo2ModelLanguage.retarget`（未挂 / 未启用 ⇒ `false`） */
   readonly retarget: (model: Kojo2LanguageModelLike, nextPath: string) => boolean;
 }
 
@@ -440,17 +416,16 @@ export interface Kojo2ModelPathRetargetDeps {
  * ## 为什么要有这一格（而不是让调用方自己拼两句）
  *
  * 路径改写发生在壳层（`App` 的盘上事实收尾：`{ from, to }` 一对），而 model 住在池里；
- * 判据（路径相等 / 空路径 / 池里没有 / flag 关）与失败方向必须只有一份。改名把
- * `.kojo` 变成 `.kojo2` 时，`languageIdForKojo2Model` 的答案会跟着变——不重判就是
- * "文件已经叫 2.0 了，词法还挂在 v1 上"（整篇假错误）。
+ * 判据（路径相等 / 空路径 / 池里没有 / 未启用）与失败方向必须只有一份。改名改了扩展名时，
+ * `languageIdForKojo2Model` 的答案会跟着变——不重判就是“文件已经换了语言面，词法还挂旧档”。
  *
  * ## 口径
  *
  * - `from === to` / `nextPath` 为空 ⇒ `false`（没有可改的事实，零动作）；
  * - 池里没有这份（改名链路重建了 model 的常见情形）⇒ `false`：新 model 建的时候
  *   `attach` 已经按新路径判过，这里再猜一次只会瞎改；
- * - 任何一格抛错 ⇒ `false`（`false` 只是"没改"，不是失败；绝不抛进壳层的事件链）；
- * - flag 关 ⇒ 控制器那一格自己就是 `false`（没有挂载，零监听），本函数不做第二判定。
+ * - 任何一格抛错 ⇒ `false`（`false` 只是“没改”，不是失败；绝不抛进壳层的事件链）；
+ * - 控制器未启用 ⇒ 控制器那一格自己就是 `false`（没有挂载，零监听），本函数不做第二判定。
  */
 export function retargetKojo2ModelPath(
   input: { readonly fromPath: string; readonly nextPath: string },

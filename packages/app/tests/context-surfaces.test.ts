@@ -36,6 +36,13 @@ describe('CONTEXT_SURFACE_MANIFEST · 权威清单', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('面表条数钉死为 31（kojo1 退场：糖预览面 sugar-preview 整条删除，不是数字减一凑数）', () => {
+    // 2026-12-05 kojo1 退场：`sugar-preview` 糖预览面随糖插件整包删除，清单 32 → 31。
+    // 新增 / 删除面必须在此显式改数并写明原因，防止静默缩水或膨胀。
+    expect(CONTEXT_SURFACE_MANIFEST).toHaveLength(31);
+    expect(CONTEXT_SURFACE_MANIFEST.map((entry) => entry.id)).not.toContain('sugar-preview');
+  });
+
   it('无障碍名一律中文（英文 = 读屏里冒出生肉）', () => {
     for (const entry of CONTEXT_SURFACE_MANIFEST) {
       expect(isChineseMenuLabel(entry.ariaLabel), entry.id).toBe(true);

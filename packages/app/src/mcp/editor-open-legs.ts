@@ -80,8 +80,6 @@ export interface EditorOpenPaneObservation {
   readonly hasTargetTab: boolean;
   /** 此刻上屏的 model 是否**正是**目标那一份原文 model（挡住 `EditorPane.tsx` 那条「新路径 + 旧 model」竞态）。 */
   readonly displaysTargetModel: boolean;
-  /** 此刻上屏的是不是这一份文档的糖投影（派生视图；原文标签也在表里才算）。 */
-  readonly displaysTargetSugar: boolean;
   /** 该实例的标签数（失败账用：证明「登记簿确实在动」）。 */
   readonly tabCount: number;
   /** 目标那一份原文 model 的读数（标签在表里才读得到；拿不到 ⇒ null，不编造）。 */
@@ -176,7 +174,7 @@ function deadlineOf(args: Record<string, unknown>): number {
 
 /** 一条观察读数是否等于「这份文档真的上屏了」。 */
 export function isOpenedInPane(p: EditorOpenPaneObservation): boolean {
-  return p.filePathIsTarget && (p.displaysTargetModel || p.displaysTargetSugar);
+  return p.filePathIsTarget && p.displaysTargetModel;
 }
 
 /* ------------------------------- 生产观察腿（动态 import，ps10 纪律） ------------------------------- */
@@ -186,7 +184,6 @@ interface OpenPaneCtxLike {
   editorRef: { current: unknown };
   entriesRef: { current: Map<string, { model?: unknown }> };
   filePathRef: { current: string };
-  sugarModelRef: { current: unknown };
 }
 
 function lineCountOf(model: unknown): number | null {
@@ -274,15 +271,12 @@ export async function productionObserveEditorPanes(targetAbs: string): Promise<E
         }
       }
     }
-    const sugar = ctx?.sugarModelRef?.current ?? null;
     out.push({
       paneId: typeof ctx?.paneId === 'string' && ctx.paneId !== '' ? ctx.paneId : mapKey,
       filePath,
       filePathIsTarget: filePath !== null && fold(filePath) === want,
       hasTargetTab: targetKey !== null,
       displaysTargetModel: targetModel !== null && displayedModel !== null && displayedModel === targetModel,
-      displaysTargetSugar:
-        sugar !== null && displayedModel !== null && displayedModel === sugar && targetKey !== null,
       tabCount: entries && typeof entries.size === 'number' ? entries.size : 0,
       lineCount: lineCountOf(targetModel),
       language: languageOf(targetModel),
@@ -428,7 +422,6 @@ function openReceipt(input: {
   alreadyOpen: boolean;
 }): Record<string, unknown> {
   const p = input.pane;
-  const derivedView = p.displaysTargetSugar && !p.displaysTargetModel;
   return {
     /** 唯一判据：登记簿里某个实例的活动文件就是这条 path，且上屏的 model 就是它那一份。 */
     opened: true,
@@ -438,8 +431,6 @@ function openReceipt(input: {
     paneId: p.paneId,
     /** 「此刻是不是该实例的活动文档」＝判据本身（false 的情形一律走显式失败，不在这儿出现）。 */
     active: p.filePathIsTarget,
-    /** 此刻上屏的是不是糖投影（派生视图）：是 ⇒ editor.setValue / editor.type 那一族照旧显式拒。 */
-    derivedView,
     /** 目标那一份标签的读数（标签在表里才读得到；读不到 ⇒ null，不编造）。 */
     lineCount: p.lineCount,
     language: p.language,
@@ -464,9 +455,7 @@ function openReceipt(input: {
     persisted: false,
     persistNote:
       '本工具只在编辑器里打开文档：磁盘一字节未读写、模型未改。落盘仍只走 fileTree.update（第四张表 approvedRoots × 内核 writablePaths 双闸）或 exportFile 对话框。',
-    next: derivedView
-      ? `实例 ${p.paneId} 此刻显示的是这份文档的糖投影（派生视图）：写正文的 editor.setValue / editor.type 在投影上会显式拒绝，定位类读数请按派生视图口径回读。`
-      : `后续定位请用 editor.setCursor / editor.revealLine，并把 paneId="${p.paneId}" 带上（两枚都有读回核对）。本工具刻意不兼任「一步定位」：那条组合面（editor.revealPosition）判为已被这两枚覆盖，见台账。`,
+    next: `后续定位请用 editor.setCursor / editor.revealLine，并把 paneId="${p.paneId}" 带上（两枚都有读回核对）。本工具刻意不兼任「一步定位」：那条组合面（editor.revealPosition）判为已被这两枚覆盖，见台账。`,
   };
 }
 

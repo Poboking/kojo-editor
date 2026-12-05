@@ -27,7 +27,7 @@ import type {
 } from '@kojo/kojo-core';
 import { compileKojoSource, isEmitFailure } from '@kojo/kojo-core';
 
-import { createKojo2TranspileService } from '@kojo/plugin-kojo-sugar';
+import { createKojo2TranspileService } from '@kojo/kojo-core';
 
 import { ERATW_DOMAIN_SYMBOLS, ERATW_GAME_ADAPTER } from '../../src/kojo2/index.js';
 import { createEratwEmitBackend, eratwLoweringProfile } from '../../src/kojo2/backend.js';

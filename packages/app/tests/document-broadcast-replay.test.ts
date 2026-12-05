@@ -242,18 +242,9 @@ describe('⑥ 糖视图（derived 只读 model）抑制，切回原码立即补�
 /* ==================== ⑦ 接线形状（EditorPane 侧，仓里没有挂载设施）==================== */
 
 describe('⑦ 宿主接线形状（切文件 / 首开 / 失焦 / 抑制 / 后台标签）', () => {
-  it('切文件 effect：先 setModel 再 applySugarView（补发的是**新 model** 的文本）', () => {
-    const sw = between(SOURCE, "const stopApply = perf.start('switch.apply');", 'stopApply();');
-    expect(anchor(sw, 'ed.setModel(entry.model)')).toBeLessThan(anchor(sw, 'applySugarView();'));
-  });
-
-  it('applySugarView 里的 flush 在糖视图可用门**之前**：非糖 / 零段文件切过去同样立即补发', () => {
-    const apply = between(SOURCE, 'const applySugarView = useCallback(', '// 开关变化：记住偏好');
-    expect(apply).toContain('documentBroadcaster.flush(path, () => readDocumentTruth(path));');
-    expect(anchor(apply, 'documentBroadcaster.flush(path')).toBeLessThan(anchor(apply, 'sugarViewAllowed({'));
-    // 首开窗口里 entry 还没落账 ⇒ 整次作废（不拿残影冒充真相）
-    expect(anchor(apply, 'if (!ed || !entry) return;')).toBeLessThan(anchor(apply, 'documentBroadcaster.flush(path'));
-  });
+  // 2026-12-05 kojo1 退场：切文件 effect 的 applySugarView 糖投影补发（先 setModel 再 applySugarView、
+  // flush 先于 sugarViewAllowed 门）随糖派生视图整组删除；切文件补发仍由现存的
+  // documentBroadcaster.flush(path, () => readDocumentTruth(path)) 承接（见下方 readDocumentTruth 用例）。
 
   it('readDocumentTruth 走 entriesRef 的真 model：text = getValue()、dirty = computeDirty()', () => {
     const fn = between(SOURCE, 'const readDocumentTruth = useCallback(', 'const currentFileModel =');
@@ -263,10 +254,13 @@ describe('⑦ 宿主接线形状（切文件 / 首开 / 失焦 / 抑制 / 后台
     expect(fn).toContain('isDisposed()');
   });
 
-  it('广播器：抑制谓词 = 糖 model 在场；ref 化 memo（跨拍存活，去重台账不重置）', () => {
-    expect(SOURCE).toContain('suppressed: () => sugarModelRef.current !== null');
+  it('广播器 ref 化 memo（跨拍存活，去重台账不重置）；kojo1 糖抑制谓词已随糖派生视图删除', () => {
     expect(SOURCE).toContain('const documentBroadcaster = useMemo(');
     expect(SOURCE).toContain('useEffect(() => () => documentBroadcaster.dispose(), [documentBroadcaster]);');
+    // 糖 model 在场抑制（suppressed: () => sugarModelRef.current !== null）已随糖派生视图删除，
+    // 宿主广播器只保留 emit 这一宿主事实；通用 suppressed 选项仍由 describe⑥ 纯逻辑单测覆盖。
+    expect(SOURCE).not.toContain('sugarModelRef');
+    expect(SOURCE).not.toContain('suppressed: () =>');
   });
 
   it('脏监听只在**本 pane 的活动文件**上排程：后台标签的编辑不进总线（切过去由 flush 补）', () => {

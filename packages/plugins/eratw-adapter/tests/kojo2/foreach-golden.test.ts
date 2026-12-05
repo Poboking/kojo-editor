@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { KojoExprText } from '@kojo/kojo-core';
-import { createKojo2TranspileService } from '@kojo/plugin-kojo-sugar';
+import { createKojo2TranspileService } from '@kojo/kojo-core';
 
 import { ERATW_GAME_ADAPTER } from '../../src/kojo2/index.js';
 import { createEratwEmitBackend } from '../../src/kojo2/backend.js';

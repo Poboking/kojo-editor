@@ -7,7 +7,7 @@
  * - `@织` 接管冲突、被压监听、未知事件 / 不可监听 / 优先级模型不支持的映射；
  * - 存储期同名（项目级 vs 单元级）、换盘指纹；
  * - 空项目 / 单文件 / 坏文件 / 重复注入 / 输入顺序无关；
- * - 采集器的 IO 边界（只读 2.0 源 `.kojo` / `.kojo2`、`.kojo1` 不读、允许根、
+ * - 采集器的 IO 边界（切流后只读唯一 2.0 源 `.kojo`、`.kojo1` 封存不读、允许根、
  *   开关关零动作、读炸只跳一份、上限截断）；
  * - 扫描器同一轮里"不二次读盘 + 一文件一次 publish + v1 与 2.0 合并 + 计时读数"；
  * - 万级 `@函` 的判定耗时上界（口径见该用例内注释）。
@@ -47,11 +47,11 @@ import type { EditorProblem } from '../src/ui/problem-store';
 /* ============================== 夹具 ============================== */
 
 const ROOT = 'D:/proj';
-const A = `${ROOT}/a.kojo2`;
-const B = `${ROOT}/b.kojo2`;
+const A = `${ROOT}/a.kojo`;
+const B = `${ROOT}/b.kojo`;
 /** 封存层的 v1 文件（LAU-3b-FLIP 后它才是"非 2.0 的 kojo 源"） */
 const C = `${ROOT}/c.kojo1`;
-const OUTSIDE = 'D:/elsewhere/x.kojo2';
+const OUTSIDE = 'D:/elsewhere/x.kojo';
 
 const doc = (path: string, lines: readonly string[], layerId?: string): Kojo2ProjectDocument => ({
   path,
@@ -427,7 +427,7 @@ describe('空项目 · 单文件 · 坏文件', () => {
 describe('collectKojo2ProjectDocuments · IO 边界', () => {
   const textOf = `${'# 机 开场'}`;
 
-  it('只读允许根内的 2.0 源（.kojo / .kojo2）：.kojo1 不读、根外拒读（并说出拒了几份）', async () => {
+  it('只读允许根内的 2.0 源（切流后唯一 `.kojo`）：`.kojo1` 封存不读、根外拒读（并说出拒了几份）', async () => {
     const MODERN = `${ROOT}/d.kojo`;
     const files: Record<string, string> = {
       [A]: textOf,
@@ -446,7 +446,7 @@ describe('collectKojo2ProjectDocuments · IO 边界', () => {
       },
     });
     expect(collected.enabled).toBe(true);
-    // `.kojo` 是 2.0 的主扩展名 ⇒ 一起读；`.kojo1` 是封存层 ⇒ 不碰。
+    // 切流后 `.kojo` 是唯一 2.0 源扩展名 ⇒ 一起读；`.kojo1` 是封存层 ⇒ 不碰。
     expect(collected.documents.map((document) => document.path)).toEqual([A, B, MODERN]);
     expect(reads).toEqual([A, B, MODERN]);
     expect(collected.stats).toMatchObject({ listed: 5, considered: 3, read: 3, outOfRoots: 1 });
@@ -487,7 +487,7 @@ describe('collectKojo2ProjectDocuments · IO 边界', () => {
   });
 
   it('上限截断发生在排序之后：清单反序也取到同一段', async () => {
-    const all = [`${ROOT}/1.kojo2`, `${ROOT}/2.kojo2`, `${ROOT}/3.kojo2`, `${ROOT}/4.kojo2`];
+    const all = [`${ROOT}/1.kojo`, `${ROOT}/2.kojo`, `${ROOT}/3.kojo`, `${ROOT}/4.kojo`];
     const run = (list: readonly string[]) =>
       collectKojo2ProjectDocuments({
         listFiles: () => list,
@@ -567,7 +567,7 @@ function harness(opts: {
   return { scanner: createProjectScanner(deps), published, reads, timings };
 }
 
-describe('扫描器 · .kojo2 项目级结论并进既有上账通道', () => {
+describe('扫描器 · `.kojo` 项目级结论并进既有上账通道', () => {
   const FILES: Record<string, string> = {
     [A]: ['# 机 开场', '@函 共同()', '    @返 1', '> BAD 文本'].join('\n'),
     [B]: ['# 机 开场', '@函 共同()', '    @返 2', '> BAD 文本'].join('\n'),
@@ -579,7 +579,7 @@ describe('扫描器 · .kojo2 项目级结论并进既有上账通道', () => {
     const out = await h.scanner.run();
     expect(out.status).toBe('complete');
     expect(out).toMatchObject({ scanned: 3, published: 3, skipped: 0 });
-    // .kojo 只有 v1 那一条；.kojo2 的文件 A 只有 v1；文件 B 多出跨文件重名
+    // `.kojo` 文件 A 只有 v1 那一条；文件 B 多出跨文件重名（项目级结论）
     expect(h.published.get(C)).toHaveLength(1);
     expect(h.published.get(A)).toHaveLength(1);
     expect(h.published.get(B)?.map((problem) => problem.code)).toEqual([
@@ -607,7 +607,7 @@ describe('扫描器 · .kojo2 项目级结论并进既有上账通道', () => {
     expect(out.kojo2!.timing.totalMs).toBeGreaterThanOrEqual(0);
   });
 
-  it('开关关：`.kojo2` 走 v1 原路（publish 立即发生一次、判据点一次都不调）', async () => {
+  it('开关关：`.kojo` 走 v1 原路（publish 立即发生一次、判据点一次都不调）', async () => {
     const isKojo2 = vi.fn(() => true);
     const timings: Kojo2ProjectTiming[] = [];
     const h = harness({

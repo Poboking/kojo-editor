@@ -29,10 +29,14 @@ import {
  */
 function componentSources(dir: URL): string[] {
   const out: string[] = [];
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    const url = new URL(ent.name, dir);
-    if (ent.isDirectory()) out.push(...componentSources(url));
-    else if (ent.name.endsWith('.tsx')) out.push(readFileSync(fileURLToPath(url), 'utf8'));
+  for (const ent of readdirSync(fileURLToPath(dir), { withFileTypes: true })) {
+    if (ent.isDirectory()) {
+      // 目录 URL 必须带尾斜杠：否则 new URL(子项, dir) 会把最后一段目录名当成文件名丢掉，
+      // 例如 src/ui/editor-pane/ 下的 erb-unlock-dialogs.tsx 会被错解成 src/ui/erb-unlock-dialogs.tsx。
+      out.push(...componentSources(new URL(`${ent.name}/`, dir)));
+    } else if (ent.name.endsWith('.tsx')) {
+      out.push(readFileSync(fileURLToPath(new URL(ent.name, dir)), 'utf8'));
+    }
   }
   return out;
 }
@@ -136,7 +140,9 @@ describe('searchSettings', () => {
 
   it('中文子串命中；大小写与空格不参与比对', () => {
     expect(searchSettings('缩略图').map((e) => e.id)).toEqual(['editor.minimap']);
-    expect(searchSettings('CTRL+ALT+T').map((e) => e.id)).toContain('editor.sugarView');
+    // 糖视图快捷键 editor.sugarView（CTRL+ALT+T）随 kojo1 / 糖 UI 退场删除；
+    // 改钉存活快捷键的归一化口径：大小写与空格不参与比对（'CTRL + K' 命中写作模式的 ctrl+k）。
+    expect(searchSettings('CTRL + K').map((e) => e.id)).toContain('general.zen');
     expect(searchSettings('minimap').map((e) => e.id)).toContain('editor.minimap');
   });
 

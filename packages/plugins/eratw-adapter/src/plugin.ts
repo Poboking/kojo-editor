@@ -11,7 +11,6 @@ import type {
   OpJournal,
   Plugin,
   ProjectService,
-  SugarTranspileService,
   VariableSchema,
   WorkspaceArtifact,
   WorkspaceProject,
@@ -42,7 +41,7 @@ import { readPackageAttribution, readSourceAttribution, type AttributionState as
 import { createPackageActions, listKojo2Sources } from '@kojo/kojo-project-kit';
 import { resolveNewItemPath, type NewItemKind } from '@kojo/kojo-project-kit';
 import { workspaceChangeOf } from '@kojo/kojo-project-kit';
-import type { KojoCompiler, WizardProjectKind } from '@kojo/kojo-project-kit';
+import type { WizardProjectKind } from '@kojo/kojo-project-kit';
 import {
   ERATW_SCAFFOLD_DEPS,
   NEW_KOJO_PROJECT_OVERLAY_ID,
@@ -59,7 +58,6 @@ import {
   KOJO2_TUTORIAL_OVERLAY_ID,
   KOJO_TUTORIAL_OVERLAY_ID,
   REFERENCE_TUTORIAL_OVERLAY_ID,
-  SUGAR_TUTORIAL_OVERLAY_ID,
   createLazyTutorialOverlay,
 } from './tutorial-lazy';
 import type { TutorialId } from './tutorial-content';
@@ -78,7 +76,6 @@ import { pickAndRequestImport, registerImportCommand } from '@kojo/kojo-project-
  */
 export const TUTORIAL_OVERLAY_BY_ID: Readonly<Record<TutorialId, string>> = {
   kojo: KOJO_TUTORIAL_OVERLAY_ID,
-  sugar: SUGAR_TUTORIAL_OVERLAY_ID,
   kojo2: KOJO2_TUTORIAL_OVERLAY_ID,
   reference: REFERENCE_TUTORIAL_OVERLAY_ID,
 };
@@ -343,27 +340,10 @@ export function createEratwAdapterPlugin(): Plugin {
       /* ---- 包操作（P-D 导出；P-E 部署复用同一控制器与底部状态条） ---- */
 
       /**
-       * `.kojo` → 产物字节。**故意延迟到点击时才 `tryInject`**：
-       * ① 语法糖插件被停用时，游戏识别/浏览/导出无 `.kojo` 的包都应照常工作——
-       *    写成 `requires` 硬依赖会把整个 adapter 一起拖下线；
-       * ② adapter 通常早于糖插件激活，activate 当场取会取到 undefined，
-       *    放到调用时取，激活顺序就与功能无关了。
-       * 取不到时抛中文错误，由 `planArtifacts` 包装成「某个 .kojo1 转译失败，未生成制品」——
-       * 宁可拒绝，也不把 `.kojo` 原样塞进游戏目录（那是"装了不生效"）。
-       */
-      const compileKojo: KojoCompiler = (source, label) => {
-        const sugar = ctx.tryInject<SugarTranspileService>(WellKnownServices.SugarTranspile);
-        if (!sugar) {
-          throw new Error(`「${label}」需要 .kojo 转译服务（kojo-sugar 插件未启用），无法转成 .ERB`);
-        }
-        return sugar.compileToBytes(source, undefined, label);
-      };
-
-      /**
        * 市场服务（**惰性取**；KM-14 模板包 / KM-15 字典包共用）。
        *
        * `kojo-market` 可能比本插件晚激活 ⇒ 一律在"用到的那一刻"`tryInject`，
-       * 与 `compileKojo` 同款理由。缺席 / 取出失败 ⇒ `null`（调用方按"没有市场"降级，
+       * 与市场服务同款理由。缺席 / 取出失败 ⇒ `null`（调用方按"没有市场"降级，
        * 绝不让项目加载或向导挂掉）。
        */
       const tryMarket = (): MarketService | null => {
@@ -393,7 +373,6 @@ export function createEratwAdapterPlugin(): Plugin {
         io,
         log: ctx.log,
         notify: notifyWs,
-        compileKojo,
         journal: tryJournal(),
       });
       ctx.onDispose(() => actions.dispose());
@@ -979,8 +958,7 @@ export function createEratwAdapterPlugin(): Plugin {
         component: createPublishKojoWizard({
           workspaces,
           io,
-          compileKojo,
-          // 市场服务惰性取：`kojo-market` 可能晚激活 / 被停用（同 compileKojo 的理由）
+            // 市场服务惰性取：`kojo-market` 可能晚激活 / 被停用
           market: tryMarket,
           close: () =>
             ctx.bus.emit('ui.overlay.close', { id: PUBLISH_KOJO_OVERLAY_ID, source: 'eratw-adapter' }),
@@ -992,7 +970,7 @@ export function createEratwAdapterPlugin(): Plugin {
       /* ---- 内置教程（E6）：语法糖 + 口上 + Kojo 2.0 + 语法全表附录；入口在「我的口上项目」面板底部 ---- */
 
       /**
-       * 教程打开意图（用户反馈 8 批）：欢迎页等发起方只发语义 id（kojo/sugar/kojo2/reference），
+       * 教程打开意图（用户反馈 8 批）：欢迎页等发起方只发语义 id（kojo/kojo2/reference），
        * 本插件映射到自己的 overlay 贡献后打开——发起方不知道模态叫什么（与
        * `market.publishRequested` 同款分工）。退订挂 `ctx.onDispose`：插件停用后，
        * 总线上的意图不再打开本插件的浮层。
@@ -1015,23 +993,11 @@ export function createEratwAdapterPlugin(): Plugin {
       };
 
       /**
-       * 四个教程浮层（PS-10 首屏批立时三个，`kojo2` 为 additive 追加）：贡献照旧在此刻注册——
-       * 旧三本的 id / order / size 一字不动，面板顺序与 `ui.tutorial.open` 映射的语义完全不变；
+       * 三本教程浮层（口上 / Kojo 2.0 / 语法全表）：贡献照旧在此刻注册——
+       * 各本的 id / order / size 一字不动，面板顺序与 `ui.tutorial.open` 映射的语义完全不变；
        * 只有**正文**走懒装载壳，浮层真被打开那一刻才 `import()` 那数百 KB 文案
        * （开机默认不开教程 ⇒ 欢迎页不该为它付解析与求值的钱）。
        */
-      ctx.slots.register('ui.overlay', {
-        id: SUGAR_TUTORIAL_OVERLAY_ID,
-        order: 30,
-        size: 'wide',
-        component: createLazyTutorialOverlay({
-          tutorial: 'sugar',
-          close: () =>
-            ctx.bus.emit('ui.overlay.close', { id: SUGAR_TUTORIAL_OVERLAY_ID, source: 'eratw-adapter' }),
-          openReference: openReferenceOverlay,
-        }),
-      });
-
       ctx.slots.register('ui.overlay', {
         id: KOJO_TUTORIAL_OVERLAY_ID,
         order: 31,

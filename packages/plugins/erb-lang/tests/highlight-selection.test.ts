@@ -16,10 +16,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EditorLanguageServiceContribution, PluginContext } from '@kojo/plugin-api';
 import {
-  provideDocumentHighlights as provideKojo2Highlights,
-  provideSelectionRanges as provideKojo2Selections,
-} from '@kojo/plugin-kojo-lang';
-import {
   createErbLangPlugin,
   isErbRequest,
   provideDocumentHighlights,
@@ -171,11 +167,8 @@ describe('双向弃权：同一请求永远只有一家作答', () => {
       languageId: 'kojo2',
     } as never;
     expect(provideDocumentHighlights(kojo2Ask)).toBeUndefined();
-    expect(provideKojo2Highlights(kojo2Ask)).toBeDefined();
 
-    const erbAsk = highlightRequest(3, 6);
-    expect(provideKojo2Highlights(erbAsk)).toBeUndefined();
-    expect(provideDocumentHighlights(erbAsk)).toBeDefined();
+    expect(provideDocumentHighlights(highlightRequest(3, 6))).toBeDefined();
   });
 
   it('扩选那条腿同样双向弃权（`undefined` 是整条能力弃权，不是"整排空链"）', () => {
@@ -188,11 +181,8 @@ describe('双向弃权：同一请求永远只有一家作答', () => {
       positions: [{ line: 2, column: 4 }],
     } as never;
     expect(provideSelectionRanges(kojo2Ask)).toBeUndefined();
-    expect(provideKojo2Selections(kojo2Ask)).toBeDefined();
 
-    const erbAsk = selectionRequest([{ line: 6, column: 17 }]);
-    expect(provideKojo2Selections(erbAsk)).toBeUndefined();
-    expect(provideSelectionRanges(erbAsk)).toBeDefined();
+    expect(provideSelectionRanges(selectionRequest([{ line: 6, column: 17 }]))).toBeDefined();
   });
 });
 

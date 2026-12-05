@@ -28,7 +28,7 @@
  */
 
 import type { Kernel } from '@kojo/kernel';
-import { isErbLike } from './lift-preview';
+import { isErbLike } from './file-kind';
 import { isUnderAnyRoot, workspaceProjectDirsOf } from './workspace-roots';
 
 /** 可写性分野的三区（状态栏胶囊与编辑器 readOnly 共用的坐标） */

@@ -31,7 +31,7 @@ export const ERATW_HEART_HINT = '心形';
 
 /**
  * `(心形)` → `HPH_PRINT(@"…", "<模式>")`。
- * 模式四象限（原型语料实证，v1 tutorial-reference-lines 同口径）：
+ * 模式四象限（原型语料实证）：
  * - 台词：等待 `w` / `续` `l`；
  * - 旁白：等待 `dw` / `续` `dl`。
  */

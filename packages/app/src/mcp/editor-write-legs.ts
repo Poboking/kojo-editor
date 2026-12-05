@@ -49,11 +49,9 @@ import type { DebugEditEditorLike, DebugEditModelLike } from '../debug/install-d
 
 /* ------------------------------- pane 反查 seam ------------------------------- */
 
-/** 归属 pane 的最窄投影：编辑器 + 该 pane 正在显示的糖投影 model（派生视图闸）+ 路径读数。 */
+/** 归属 pane 的最窄投影：编辑器 + 路径读数。 */
 export interface EditorWritePaneHandle {
   readonly editor: unknown;
-  /** 该实例**当前**显示的糖投影 model（与 `editor.getModel()` 同一对象即派生视图）；无投影 ⇒ null。 */
-  readonly sugarModel: unknown;
   /** pane 当前文件路径（只作回报读数；读不到 ⇒ null，不拿来当判据）。 */
   readonly path: string | null;
   /**
@@ -251,17 +249,6 @@ function requireText(args: Record<string, unknown>, key: string, tool: string, m
   return raw;
 }
 
-/** 派生视图（糖投影）闸：投影上改一个字节不等于改源文件，与 quickFix 同一判据。 */
-function assertNotDerivedView(handle: EditorWritePaneHandle, paneId: string): void {
-  if (handle.sugarModel === null || handle.sugarModel === undefined) return;
-  const model = modelOf(handle.editor);
-  if (!model || model !== (handle.sugarModel as DebugEditModelLike)) return;
-  throw new McpFailure(
-    'NOT_WIRED',
-    `[E_EDITOR_DERIVED_VIEW] 实例 ${paneId} 当前显示的是糖投影（派生视图）model：在投影上写正文不等于写源文件，MCP 面不开放（显式缺口，不假成功）。`,
-  );
-}
-
 /** 只读闸（仅内容写两枚）：只读项目下改正文不是本面开放的副作用。 */
 function assertWritable(handle: EditorWritePaneHandle, paneId: string, tool: string): void {
   if (!readOnlyOf(handle.editor)) return;
@@ -306,7 +293,6 @@ function successReport(input: {
 
 interface EditorWritePaneCtxLike {
   editorRef: { current: unknown };
-  sugarModelRef: { current: unknown };
   filePathRef: { current: string };
   /** 本实例的标签池（`path → { model }`）——脏态基线比较的就是这条 model。 */
   entriesRef: { current: Map<string, { model?: { getAlternativeVersionId?: () => number } }> };
@@ -371,7 +357,6 @@ export async function productionResolveEditorPane(paneId: string): Promise<Edito
   };
   return {
     editor,
-    sugarModel: ctx.sugarModelRef?.current ?? null,
     path,
     readDirty,
   };
@@ -453,7 +438,6 @@ export function createEditorSetValueLeg(deps: McpEditorWriteDeps = {}): McpReade
     const paneId = requirePaneId(args);
     const text = requireText(args, 'text', 'editor.setValue', 4_000_000);
     const handle = await resolveHandle(deps, paneId, 'editor.setValue');
-    assertNotDerivedView(handle, paneId);
     assertWritable(handle, paneId, 'editor.setValue');
     const model = modelOf(handle.editor);
     if (!model) {
@@ -502,7 +486,6 @@ export function createEditorTypeLeg(deps: McpEditorWriteDeps = {}): McpReaderFn 
     const paneId = requirePaneId(args);
     const text = requireText(args, 'text', 'editor.type', 200_000);
     const handle = await resolveHandle(deps, paneId, 'editor.type');
-    assertNotDerivedView(handle, paneId);
     assertWritable(handle, paneId, 'editor.type');
     const model = modelOf(handle.editor);
     if (!model) {

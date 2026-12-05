@@ -36,7 +36,7 @@ import {
   buildScaffoldKojo2Stub,
   buildScaffoldReadme,
   faceTemplateExample,
-  KOJO_LEGACY_SOURCE_EXTENSION,
+  KOJO_SOURCE_EXTENSION,
   type KojoFaceTable,
   type ScaffoldFaceSpec,
   type ScaffoldIdentity,
@@ -53,7 +53,7 @@ import { ERAAKUMAMAID_EVENT_NAMES } from './kojo2/event-catalog';
 export interface ErakumamaidScaffoldOptions extends ScaffoldIdentity {
   /** 作者主页/发布页（可选，只进 README；空串 = 不渲染该行） */
   homepage?: string;
-  /** 默认沿用适配器直接调用的 kojo1 档；向导显式选择语言档。 */
+  /** 不传语言时的缺省档（= 2.0，`.kojo`）；向导会显式选择语言档。 */
   langDoc?: KojoLangDoc;
   /** 默认生成 README；普通新项目可关闭。 */
   includeReadme?: boolean;
@@ -79,16 +79,12 @@ export interface AMScaffoldFileSpec {
   readonly alwaysHints: readonly string[];
 }
 
-/**
- * 空壳扩展名（工作区唯一源；部署时转译成 `.ERB`）。
- *
- * LAU-3b-FLIP（2026-10-27）：`.kojo` 归 2.0，本包空壳正文是 kojo1 写法 ⇒ 落 `.kojo1`。
- */
-export const AM_FACE_STUB_EXT = KOJO_LEGACY_SOURCE_EXTENSION;
+/** 空壳扩展名（工作区唯一源）。kojo1 退场后只剩原生 / 2.0 两档，值 = `.kojo`。 */
+export const AM_FACE_STUB_EXT = KOJO_SOURCE_EXTENSION;
 
-/** 当前语言档的源扩展名；直接调用仍保持旧 kojo1 缺省。 */
+/** 当前语言档的源扩展名；缺省 = Kojo 2.0 档。 */
 export function amFaceStubExt(langDoc: KojoLangDoc | undefined): string {
-  return kojoLangDocExtension(langDoc ?? 'sugar');
+  return kojoLangDocExtension(langDoc ?? 'kojo2');
 }
 
 /**
@@ -240,12 +236,14 @@ export function buildAMFileStub(
     blurb: spec.blurb,
   };
   const hints = spec.alwaysHints.map((l) => l.replaceAll('{n}', String(opts.charaNo)));
-  if ((opts.langDoc ?? 'sugar') === 'kojo2') {
+  if ((opts.langDoc ?? 'kojo2') === 'kojo2') {
     return buildScaffoldKojo2Stub({
       face: faceSpec,
       identity: opts,
       metaLead: [],
       notes: hints,
+      functionShape:
+        spec.face === '' ? null : faceTemplateExample(faceTable, spec.face, opts.charaNo),
       starter:
         spec.stem === AM_SCAFFOLD_FILES[0]!.stem
           ? { machine: KOJO2_STARTER_MACHINE, body: KOJO2_STARTER_BODY }
@@ -275,23 +273,17 @@ export function buildAMFileStub(
 export function buildAMReadme(opts: ErakumamaidScaffoldOptions): string {
   const no = opts.charaNo;
   const name = opts.charaName.trim();
-  const langDoc = opts.langDoc ?? 'sugar';
+  const langDoc = opts.langDoc ?? 'kojo2';
   const ext = amFaceStubExt(langDoc);
   const files = opts.includeCoreFaces === false ? AM_SCAFFOLD_FILES.slice(0, 1) : AM_SCAFFOLD_FILES;
   const languageNote = langDoc === 'native'
-    ? [
-        `新建时选的是**原生写法**：文件是 \`${ext}\`，只写原生语法，导出或部署时原样带走。`,
-        `想混排糖写法可改用 \`${KOJO_LEGACY_SOURCE_EXTENSION}\` 新建；编辑器会在导出或部署时统一转译。`,
-      ]
+    ? [`新建时选的是**原生写法**：文件是 \`${ext}\`，只写原生语法，导出或部署时原样带走。`]
     : langDoc === 'kojo2'
       ? [
           `新建时选的是 **Kojo 2.0 写法**：首件文件是 \`${ext}\`，带 \`# 机 ${KOJO2_STARTER_MACHINE}\` 与一行旁白，可直接续写。`,
           '当前导出 / 部署 / 转译链不处理 Kojo 2.0；源文件不会被转译，游戏也不会读取它们。要直接产出游戏可读文件请改用原生写法。',
         ]
-      : [
-          `扩展名是 \`${ext}\`：kojo1 写法与原始 ERB 写法可以写在同一个文件里，`,
-          '导出或部署时会自动转译成游戏认得的 `.ERB`，工作区里始终只有这一份源。',
-        ];
+      : [];
   const metaRows = [
     { label: '作者', value: opts.authorName.trim() },
     { label: '版本', value: opts.version.trim() },
@@ -310,12 +302,7 @@ export function buildAMReadme(opts: ErakumamaidScaffoldOptions): string {
     '',
     ...(langDoc === 'native'
       ? [`手工放置也可以：把 \`${ext}\` 连同 \`CSV/\` 复制到游戏根即可（不需要转译）。`]
-      : langDoc === 'kojo2'
-        ? [`当前不能把 \`${ext}\` 转译成游戏读取的 \`.ERB\`；请改用原生写法新建。`]
-        : [
-            `手工放置也可以：先把 \`${ext}\` 全部转译成同名 \`.ERB\`，再把 \`CSV/\` 与 \`ERB/\` 两棵子树`
-              + '覆盖到游戏根。**直接把源文件放进游戏目录是不生效的**——引擎只读 `.ERB`。',
-          ]),
+      : [`当前不能把 \`${ext}\` 转译成游戏读取的 \`.ERB\`；请改用原生写法新建。`]),
   ];
 
   return buildScaffoldReadme({

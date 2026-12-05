@@ -1,6 +1,5 @@
 import {
   ERB_BODY_EXTENSIONS,
-  KOJO_LEGACY_SOURCE_EXTENSION,
   KOJO_SOURCE_EXTENSION,
   isPathUnder,
   pathKey,
@@ -215,11 +214,10 @@ export function workspaceProjectStatKey(
 
 /**
  * 正文扩展名的优先级（全部来自契约单源，折叠小写比较）：
- * `.kojo` / `.kojo1` / `.ERB` / `.erm`。
+ * `.kojo` / `.ERB` / `.erm`。
  */
 const BODY_EXTENSION_ORDER: readonly string[] = [
   KOJO_SOURCE_EXTENSION,
-  KOJO_LEGACY_SOURCE_EXTENSION,
   ...ERB_BODY_EXTENSIONS,
 ].map((e) => e.toLowerCase());
 
@@ -230,7 +228,7 @@ function lowerExtname(name: string): string {
 }
 
 /**
- * 只挑**正文文件**：按 `.kojo → .kojo1 → .ERB → .erm` 的优先级找，同档取字典序最小；
+ * 只挑**正文文件**：按 `.kojo → .ERB → .erm` 的优先级找，同档取字典序最小；
  * 没有正文 ⇒ null（调用方可据此再往制品目录找，而不是先把 README 交出去）。
  */
 export function pickFirstBodyName(names: readonly string[]): string | null {

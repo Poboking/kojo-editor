@@ -121,10 +121,6 @@ export const MCP_ERROR_COPY: Record<string, McpCodeCopy> = {
     human: '写完后回读内容没变，按失败处理',
     hint: '检查文档是否只读或被立刻还原，再重试',
   },
-  E_EDITOR_DERIVED_VIEW: {
-    human: '目标是派生视图，改写它不会改到源文件',
-    hint: '改源文件本身，不要改预览或派生视图',
-  },
   E_EDITOR_READ_ONLY: {
     human: '这个文档是只读的，不能改',
     hint: '先解除只读，或换一个可写文档',
@@ -188,10 +184,6 @@ export const MCP_ERROR_COPY: Record<string, McpCodeCopy> = {
   E_QUICKFIX_PANE_GONE: {
     human: '动作所属的编辑器已经不在了',
     hint: '重新打开文档并重新列清单',
-  },
-  E_QUICKFIX_DERIVED_VIEW: {
-    human: '修复落在派生视图上，改了也不算数',
-    hint: '在源文件上重新发起修复',
   },
   E_QUICKFIX_RUN_INTENT: {
     human: '这条动作要跑命令，当前没有开放该通道',

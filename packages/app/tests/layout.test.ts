@@ -221,8 +221,6 @@ describe('游戏域面板闸（活动栏两枚「工作区」图标修复）', (
       panel('condition-matrix', { pluginId: 'ui-condition-matrix' }),
       panel('value-looker', { pluginId: 'ui-value-looker' }),
       panel('kojo-xml', { pluginId: 'ui-kojo-xml' }),
-      panel('sugar-preview', { pluginId: 'ui-sugar-preview' }),
-      panel('sugar-verdict', { pluginId: 'ui-sugar-editor' }),
       panel('kojo.kojo2preview'),
     ];
     expect(filterGameScopedPanels(all, games, null).map((p) => p.id)).toEqual([
@@ -241,8 +239,6 @@ describe('游戏域面板闸（活动栏两枚「工作区」图标修复）', (
       'condition-matrix',
       'value-looker',
       'kojo-xml',
-      'sugar-preview',
-      'sugar-verdict',
       'kojo.kojo2preview',
     ]);
   });
@@ -280,8 +276,6 @@ describe('游戏域面板闸（活动栏两枚「工作区」图标修复）', (
       { id: 'workbench.openFile' },
       { id: 'workbench.enableKojoWorkflow' },
       { id: 'workbench.stateReplay' },
-      { id: 'workbench.toggleSugarView' },
-      { id: 'workbench.kojo2Migrate' },
       { id: 'kojo.newKojoFile' },
       { id: 'kojo2.project.compile' },
     ];
@@ -558,13 +552,13 @@ describe('ProjectView 的 ERB-first 工作流入口', () => {
   });
 
   it('空态保留普通 ERB 编辑 / 保存口径，开启前不展示口上教学或新建口上入口', () => {
-    expect(source).toContain('普通 ERB 文件按当前写权限编辑、保存');
+    expect(source).toContain('普通 ERB 的编辑和保存方式不变');
     expect(source).not.toContain('（口上域全量）');
     expect(source).toMatch(/kojoWorkflowEnabled && workbench\?\.hasCommand\(WellKnownCommands\.NewKojoFile\)/);
   });
 
   it('工作流状态参与内建视图重算，但不伪造游戏 adapter 上下文', () => {
-    expect(source).toContain('[fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView, kojoWorkflowEnabled, workflow, sessionRoot]');
+    expect(source).toContain('[fileTreeComponent, problemComponent, searchComponent, outlineComponent, kojo2PreviewView, gitComponent, kojoWorkflowEnabled, workflow, sessionRoot]');
     expect(source).toContain('activeAdapterId={project?.adapterId ?? null}');
   });
 });

@@ -129,7 +129,7 @@ function idleHint(reason: string): ReactElement {
   );
 }
 
-const IDLE_NO_FILE = '当前没有可预览的 Kojo 2.0 文件（活动文件是 .kojo2 且编译完成后这里会显示产物）。';
+const IDLE_NO_FILE = '当前没有可预览的 Kojo 2.0 文件（活动文件是 .kojo 且编译完成后这里会显示产物）。';
 
 /**
  * 预览面板的宿主组件（内建底部视图的 `component`：模块级函数 ⇒ 组件身份恒定，

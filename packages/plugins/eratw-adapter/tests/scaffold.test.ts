@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CORE_FACES,
   FACE_STUB_EXT,
+  KOJO2_STARTER_FACE,
   buildFaceStub,
   buildReadme,
   scaffoldDirName,
@@ -63,17 +64,6 @@ describe('脚手架产物', () => {
     expect(scaffoldStubExt(undefined)).toBe(scaffoldStubExt('kojo2'));
   });
 
-  /**
-   * 封存糖档 `.kojo1` 是超集（语法糖与原始 ERB 可混排），`.ERB` 只能写原生。
-   * 这条断言同时守住另一半：**糖档工作区里不该出现 .ERB**，否则同一份内容两个权威源。
-   */
-  it('显式糖档：核心面空壳一律封存 .kojo1，产物里没有任何 .ERB（工作区唯一源）', () => {
-    const r = scaffoldKojoProject({ ...base, license: 'template', langDoc: 'sugar' });
-    const names = Object.keys(r.files);
-    for (const face of CORE_FACES) expect(names).toContain(`${face.stem}.kojo1`);
-    expect(names.filter((n) => /\.ERB$/i.test(n))).toEqual([]);
-  });
-
   it('选占位模板 → 多一个 LICENSE 文件；选 none → 不多文件', () => {
     expect(scaffoldKojoProject({ ...base, license: 'template' }).files['LICENSE']).toContain('某作者');
     expect(scaffoldKojoProject({ ...base, license: 'none' }).files['LICENSE']).toBeUndefined();
@@ -92,15 +82,15 @@ describe('脚手架产物', () => {
     ]);
   });
 
-  it('糖档空壳内容纯注释：无活函数（@ 开头行）、无空行以外的非注释行', () => {
-    const r = scaffoldKojoProject({ ...base, langDoc: 'sugar' });
-    const ext = scaffoldStubExt('sugar');
-    for (const face of CORE_FACES) {
+  it('2.0 档空壳除起手面外纯 // 注释：无活函数（@ 开头行）', () => {
+    const r = scaffoldKojoProject({ ...base, langDoc: 'kojo2' });
+    const ext = scaffoldStubExt('kojo2');
+    for (const face of CORE_FACES.filter((f) => f.stem !== KOJO2_STARTER_FACE)) {
       const text = r.files[`${face.stem}${ext}`]!;
       const lines = text.split('\n');
       for (const line of lines) {
         if (line.trim() === '') continue;
-        expect(line.startsWith(';'), `${face.stem}${ext} 出现非注释行：${line}`).toBe(true);
+        expect(line.startsWith('//'), `${face.stem}${ext} 出现非注释行：${line}`).toBe(true);
       }
       expect(text).not.toContain('\n@');
     }
@@ -123,11 +113,11 @@ describe('脚手架产物', () => {
   });
 
   it('空壳注释引用分野表函数形态（角色号代入；游戏知识来自 face-templates）', () => {
-    const r = scaffoldKojoProject({ ...base, langDoc: 'sugar' });
-    expect(r.files['事件.kojo1']).toContain('M_KOJO_EVENT_K1_{i}');
-    expect(r.files['绝顶.kojo1']).toContain('M_KOJO_MESSAGE_PALAMCNG_B_K1');
-    expect(r.files['刻印取得.kojo1']).toContain('M_KOJO_MESSAGE_MARKCNG_K1');
-    expect(r.files['性交指令.kojo1']).toContain('M_KOJO_MESSAGE_${com}_K1_{i}');
+    const r = scaffoldKojoProject({ ...base, langDoc: 'kojo2' });
+    expect(r.files['事件.kojo']).toContain('M_KOJO_EVENT_K1_{i}');
+    expect(r.files['绝顶.kojo']).toContain('M_KOJO_MESSAGE_PALAMCNG_B_K1');
+    expect(r.files['刻印取得.kojo']).toContain('M_KOJO_MESSAGE_MARKCNG_K1');
+    expect(r.files['性交指令.kojo']).toContain('M_KOJO_MESSAGE_${com}_K1_{i}');
   });
 
   it('README 含作品信息、面清单与部署说明', () => {

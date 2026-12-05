@@ -195,7 +195,7 @@ async function releaseThenAbort(h: Harness, n: number): Promise<void> {
 }
 
 const keysOf = (rep: { issues: readonly ConventionIssue[] }): string[] => rep.issues.map((i) => i.key ?? '');
-/** 只取本轮那条逐文件规则的条目（内置那条分区规则在纯 `.ERB` 夹具里恒零条目，留着做反恒真） */
+/** 只取本轮注入的 g.cancel 逐文件规则条目（内置 duplicate-function 在唯一函数名夹具里恒零条目） */
 const mine = (rep: { issues: readonly ConventionIssue[] }): string[] =>
   rep.issues.filter((i) => i.ruleId === 'g.cancel').map((i) => i.filePath ?? '');
 
@@ -223,11 +223,11 @@ describe.each(ROUTES)('叫停一轮校验 · %s', (_name, makeCompute) => {
     expect(h.finished).toHaveLength(IN_FLIGHT);
     expect([...h.finished].sort()).toEqual([...h.started].sort());
     expect(rep.incomplete, '被叫停的一轮必须自称不完整').toEqual({
-      unitsDone: IN_FLIGHT + COUNT, // 本条规则 12 棵 + 内置分区规则那 20 棵不适用贡献
-      unitsTotal: COUNT * 2,
+      unitsDone: IN_FLIGHT, // 本轮只有 g.cancel 一条逐文件规则：手里 12 棵算完
+      unitsTotal: COUNT, // 20 棵逐文件单元；内置糖分区规则已随 kojo1 退场（见 partition.test.ts）
     });
     expect([...mine(rep)].sort()).toEqual(ALL_PATHS.slice(0, IN_FLIGHT).sort());
-    expect(rep.ruleCount).toBe(2); // 内置两条整项目规则有完整结论；本轮那条逐文件规则一条都没有
+    expect(rep.ruleCount).toBe(1); // 内置 duplicate-function 整项目规则有完整结论；g.cancel 逐文件规则被叫停、无完整结论
     expect(rep.failedRules).toEqual([]);
     // 订阅面不被半轮覆盖：叫停这一轮只把真相交给叫停它的那一手（`run` 的返回值）
     expect(reported).toEqual([null]);
@@ -288,7 +288,7 @@ describe.each(ROUTES)('叫停一轮校验 · %s', (_name, makeCompute) => {
     h.controller.abort();
     const rep = await h.engine.run({ force: true, signal: h.controller.signal });
     expect(h.started).toEqual([]);
-    expect(rep.incomplete).toEqual({ unitsDone: 0, unitsTotal: COUNT * 2 });
+    expect(rep.incomplete).toEqual({ unitsDone: 0, unitsTotal: COUNT });
     expect(mine(rep)).toEqual([]);
     expect(rep.ruleCount).toBe(0);
     expect(h.mainSaves).toEqual([]);

@@ -38,7 +38,6 @@ import { aggregateIndex } from '../src/snapshot';
 import { definitionTargetsAt } from '../src/symbols';
 import { buildReferenceIndex, functionNameTokenAt, scanFileRefs, type FileRefs } from '../src/references';
 import { ERATW_LIBRARY_FUNCTIONS } from '../../eratw-adapter/src/library-table';
-import { SYSTEM_FUNCTION_REVERSE } from '../../kojo-sugar/src/system-functions';
 
 const SMOKE = process.env.KOJO_SMOKE_PROJECT ?? process.env.KOJO_CORPUS_DIR;
 const HAS_CJK = /[^\x20-\x7e]/;
@@ -291,7 +290,7 @@ describe('F12 记号尺 · 真实语料 A/B（命中率前/后 + 误命中面）
           改后率: `${(proseAfterShare * 100).toFixed(3)}%`,
           冒号退让挡掉: colonBlocked,
         },
-        库表: { 条目: entries.length, 中文原生名: cjkNative.length, 恒等: echoCjkNative.length, 在索引: cjkNativeInIndex.length, ASCII同现索引: asciiBoth.length, ASCII恒等: asciiEchoBoth.length, 系统表中文键: [...SYSTEM_FUNCTION_REVERSE.keys()].filter((k) => HAS_CJK.test(k)).length },
+        库表: { 条目: entries.length, 中文原生名: cjkNative.length, 恒等: echoCjkNative.length, 在索引: cjkNativeInIndex.length, ASCII同现索引: asciiBoth.length, ASCII恒等: asciiEchoBoth.length, },
       };
       console.log('F12-A-B ' + JSON.stringify(summary, null, 1));
     },

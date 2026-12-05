@@ -1418,8 +1418,7 @@ textarea {
 .panel-close:focus-visible,
 .floating-panel-action:focus-visible,
 .floating-panel-resize:focus-visible,
-.toolbar-btn:focus-visible,
-.sugar-toggle:focus-visible {
+.toolbar-btn:focus-visible {
   outline: 1px solid var(--focus-ring);
   outline-offset: 1px;
 }

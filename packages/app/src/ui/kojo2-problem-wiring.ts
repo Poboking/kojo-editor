@@ -370,7 +370,7 @@ export function createSlotKojo2Diagnose(options: Kojo2SlotDiagnoseOptions): Kojo
     }
     if (contribution === undefined) {
       throw new Error(
-        '2.0 文档级诊断的供方没有注册（@kojo/plugin-kojo-lang 未装载 / 未激活）：' +
+        '2.0 文档级诊断的供方没有注册（ui.editor.decorator 诊断贡献未装载 / 未激活）：' +
           '本文件不做 2.0 诊断（不回退到任何宿主内实现）。',
       );
     }
@@ -606,8 +606,6 @@ export interface Kojo2ProblemWiringOptions {
   readonly kernel: Kernel;
   /** 兜底路径（model URI 缺席时用；`onDidChangeModel` 那一拍它可能还是上一个标签的值） */
   readonly filePathRef: { current: string };
-  /** 糖投影 model 是派生物（没有可诊断的语义）⇒ 跳过；非糖视图可省略 */
-  readonly sugarModelRef?: { current: Monaco.editor.ITextModel | null };
   readonly markerHost: Kojo2MarkerHost;
   readonly severitySource: Kojo2MarkerSeveritySource;
   /** 宿主通知中心（失败可见）；缺省 = 只写问题面板 + console.error */
@@ -808,7 +806,7 @@ export function installKojo2ProblemWiring(options: Kojo2ProblemWiringOptions): (
   }
 
   /**
-   * 当前该诊断的目标：活动 model 且**路由**判定归 2.0 管（糖投影 = 派生物，跳过）。
+   * 当前该诊断的目标：活动 model 且**路由**判定归 2.0 管。
    *
    * 判据与语言面同一个入口（`kojo2-diagnostics-gate` 的 `kojo2RouteForPath`）：LAU-3b-FLIP
    * 之后扩展名即归属——`.kojo` / `.kojo2` ⇒ 接管，`.kojo1` / 非 kojo ⇒ 不接管。
@@ -818,7 +816,6 @@ export function installKojo2ProblemWiring(options: Kojo2ProblemWiringOptions): (
   const resolveTarget = (readSource: boolean): WiringTarget | null => {
     const model = editor.getModel();
     if (!model || model.isDisposed()) return null;
-    if (options.sugarModelRef?.current === model) return null;
     const filePath = pathOfKojo2Model(model, options.filePathRef.current);
     // 便宜预筛：`.erb` / `.json` 之类每次击键都不该摸阶段与正文
     if (filePath.length === 0 || !isKojo2RouteablePath(filePath)) return null;

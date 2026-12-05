@@ -1,5 +1,5 @@
 import type { EditorSymbolLocation, ErbReference, ErbReferenceKind } from '@kojo/plugin-api';
-import { KOJO_SOURCE_EXTENSION, KOJO_V1_SOURCE_EXTENSIONS, splitModelLines } from '@kojo/plugin-api';
+import { KOJO_SOURCE_EXTENSION, splitModelLines } from '@kojo/plugin-api';
 import { ERB_NAME_RUN_SOURCE } from '@kojo/plugin-api/erb-lexical';
 import { KOJO2_SOURCE_EXTENSION } from '@kojo/kojo-lang/constants';
 
@@ -49,37 +49,19 @@ export type ReferenceLanguage = 'erb' | 'kojo';
 export { KOJO_SOURCE_EXTENSION };
 
 /**
- * 是否是 kojo 家族的源文件（`.kojo` / `.kojo2` = 2.0，`.kojo1` = 封存层；宿主各处唯一判据）。
+ * 是否是 kojo 家族的源文件（`.kojo` / `.kojo2` = Kojo 2.0；宿主各处唯一判据）。
  *
- * LAU-3b-FLIP 之后 `.kojo` 归 2.0，但它仍是「kojo 这一门语言」的源——台账只关心
+ * `.kojo` 归 2.0，它仍是「kojo 这一门语言」的源——台账只关心
  * "这份文件走 kojo 语义腿还是 ERB 语义腿"，不关心版本。
  */
 export function isKojoSourcePath(path: string): boolean {
   const lower = path.toLowerCase();
-  if (lower.endsWith(KOJO_SOURCE_EXTENSION) || lower.endsWith(KOJO2_SOURCE_EXTENSION)) return true;
-  return KOJO_V1_SOURCE_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  return lower.endsWith(KOJO_SOURCE_EXTENSION) || lower.endsWith(KOJO2_SOURCE_EXTENSION);
 }
 
 /** 路径属于台账的哪一侧（`.kojo` = 糖源，其余按方言面） */
 export function languageOfPath(path: string): ReferenceLanguage {
   return isKojoSourcePath(path) ? 'kojo' : 'erb';
-}
-
-/**
- * 是不是**糖源的 v1 源文件**（`.kojo1`）——改名 / 台账**跨语言候选的唯一口径**
- * （ERB-PARITY G7）。
- *
- * 与 {@link isKojoSourcePath} 问的不是同一件事：那枚回答"台账走 kojo 语义腿还是 ERB 语义腿"
- * （`.kojo` / `.kojo2` 归 2.0，语言族同属 kojo）；这一枚回答"**哪份源会把 `.erb` 生成回来**"
- * ——只有 v1 糖源（转译产物 = 同名 `.ERB`，判据单源 `resolveSugarTarget` 同样只认 `.kojo1`）。
- * 2.0 源不产出 `.erb`：`.kojo` 里的同名记号是 2.0 自己的名字（有它自己的引用 / 改名腿），
- * 把 2.0 源列进候选就是"列得出、判不了"——轻则被糖线判成不可证明而整批拒绝，
- * 重则按 2.0 的引用面改写与本动作无关的文件。扩展名清单取契约层
- * `KOJO_V1_SOURCE_EXTENSIONS`（与 `resolveSugarTarget` 同一枚常量），宿主不另抄字面量。
- */
-export function isSugarSourcePath(path: string): boolean {
-  const lower = path.toLowerCase();
-  return KOJO_V1_SOURCE_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
 /* ============================== 台账本体 ============================== */

@@ -221,15 +221,16 @@ describe('接线：动作句柄、焦点组转发、状态上报同一链路', (
   });
 
 
-  it('switchEol 只认可写原文面：预览判据 + 写权限 + 只读门（与保存/readOnly 同一把尺子）', () => {
+  it('switchEol 只认可写原文面：写权限 + 只读门（与保存/readOnly 同一把尺子）', () => {
     expect(SWITCH_EOL).toContain('eolSwitchAllowed(path)');
     expect(SWITCH_EOL).toContain('applyEolToModel(entry.model, eol)');
     expect(SWITCH_EOL).toContain('entry.eol = eol');
     expect(SWITCH_EOL).toContain('pushSelStatus(true)');
-    // 判据本体：预览面 / 写权限 / sourceReadOnlyGate（与换文件 effect 同一门）
-    expect(SOURCE).toContain('if (sugarModelRef.current !== null) return false;');
+    // 判据本体：写权限 + sourceReadOnlyGate（糖预览门随 kojo1 退场已删；与换文件 effect 同一门）
     expect(SOURCE).toContain('if (!kernel.io.isWritable(path)) return false;');
     expect(SOURCE).toContain('return !sourceReadOnlyGate(path, { inWorkspace: inWorkspace(path), canEdit });');
+    // 已删的糖预览门不许回潮
+    expect(SOURCE).not.toContain('sugarModelRef');
   });
 
   it('动作句柄注册了 switchEol（状态栏菜单经宿主转发到编辑器）', () => {
