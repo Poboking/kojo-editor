@@ -352,6 +352,26 @@ const FORM_TRIPLE: ReadonlyArray<{ sym: string; note: string }> = [
 ];
 const PRINTFORM_HEAD = /^PRINTFORM/i;
 
+/**
+ * 命中点所在行是否以 `PRINTFORM` 开头。
+ *
+ * 与旧写法 `trimmed = line.trim(); PRINTFORM_HEAD.test(trimmed)` **同口径**：
+ * 只对**命中点**切一次行（命中数远小于行数），所以这里的一次 `slice + trim` 不构成成本。
+ */
+function isPrintformLineAt(text: string, idx: number): boolean {
+  const lineStart = text.lastIndexOf('\n', idx) + 1;
+  const nl = text.indexOf('\n', idx);
+  const lineEnd = nl < 0 ? text.length : nl;
+  return PRINTFORM_HEAD.test(text.slice(lineStart, lineEnd).trim());
+}
+
+/** 命中点所在的行号（1 基）；只在该符号**首次**命中时调一次，每文件至多四次 */
+function lineNumberAt(text: string, idx: number): number {
+  let line = 1;
+  for (let at = text.indexOf('\n'); at >= 0 && at < idx; at = text.indexOf('\n', at + 1)) line++;
+  return line;
+}
+
 export const formTripleSymbolRule: ConventionRule = {
   id: FORM_RULE,
   description: 'PRINTFORM 串出现三连符号（引擎会替换为角色名；用作分隔线/AA 画会串味或报错）',
@@ -359,25 +379,39 @@ export const formTripleSymbolRule: ConventionRule = {
   source: 'eratw4.980-词法与表达式.md §FORM 三连符号 + 引擎 LexicalAnalyzer.cs:1207 / StrForm.cs:65',
   // 只看该文件正文 ⇒ 可由引擎按文件复用结论（实测这条占校验段 55%，是最值得增量化的规则）
   scope: 'file',
+  /**
+   * **不切行**的扫描（2026-12-08 冷路径批）。
+   *
+   * 旧写法 `readLines` → `text.split(EOL)` 再逐行 `trim()` + 正则：成本随**行数**线性涨，
+   * 每行至少两枚临时字符串（切段 + trim 副本），2,285 文件上就是百万级分配。
+   * 现在改成对整篇正文做四次原生 `indexOf`（V8 里是 SIMD 字节扫描），只在**命中点**
+   * 才回溯行首、切一行判 PRINTFORM——命中数比行数小两三个数量级。
+   *
+   * 语义逐位不变：命中仍按 `sym.length` 步进（`====` 只算一处）、仍要求该行 trim 后
+   * 以 PRINTFORM 开头（故注释行天然排除）、仍按"每文件每符号一条"聚合首次行号。
+   */
   async checkFile(ctx, file): Promise<ConventionIssue[]> {
-    const lines = await readLines(ctx, file.path);
-    // 读失败**抛错**而不是返回空数组：空数组会被引擎当"这个文件判过了、没问题"存进桶，
-    // 于是偶发的 IO 故障会被固化成"直到下次编辑都报不出问题"。抛错 ⇒ 引擎不留桶 ⇒ 下次重算。
-    if (!lines) throw new Error(`读取失败：${file.path}`);
+    let text: string;
+    try {
+      text = await ctx.readFile(file.path);
+    } catch (err) {
+      ctx.log.warn(`convention: failed to read ${file.path}: ${String(err)}`);
+      // 读失败**抛错**而不是返回空数组：空数组会被引擎当"这个文件判过了、没问题"存进桶，
+      // 于是偶发的 IO 故障会被固化成"直到下次编辑都报不出问题"。抛错 ⇒ 引擎不留桶 ⇒ 下次重算。
+      throw new Error(`读取失败：${file.path}`);
+    }
     const issues: ConventionIssue[] = [];
     /** sym → { count, firstLine } */
     const found = new Map<string, { count: number; firstLine: number }>();
-    for (let i = 1; i <= lines.length; i++) {
-      const trimmed = (lines[i - 1] ?? '').trim();
-      if (isCommentOrBlank(trimmed) || !PRINTFORM_HEAD.test(trimmed)) continue;
-      for (const { sym } of FORM_TRIPLE) {
-        let idx = trimmed.indexOf(sym);
-        while (idx >= 0) {
+    for (const { sym } of FORM_TRIPLE) {
+      let idx = text.indexOf(sym);
+      while (idx >= 0) {
+        if (isPrintformLineAt(text, idx)) {
           const entry = found.get(sym);
           if (entry) entry.count++;
-          else found.set(sym, { count: 1, firstLine: i });
-          idx = trimmed.indexOf(sym, idx + sym.length);
+          else found.set(sym, { count: 1, firstLine: lineNumberAt(text, idx) });
         }
+        idx = text.indexOf(sym, idx + sym.length);
       }
     }
     for (const { sym, note } of FORM_TRIPLE) {

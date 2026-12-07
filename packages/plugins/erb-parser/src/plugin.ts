@@ -207,12 +207,14 @@ const isDialect = isErbDialectPath;
 /** 索引三段（walk 之外）的窗口并发度：stat 轻、parse 重 */
 const STAT_CONCURRENCY = 32;
 /**
- * 解析窗口的并发度 = **计算池容量上限**（宿主装配 `min(4, cores−1)` 个 worker 槽，
- * 见 `app/src/bootstrap.ts`）。旧值 12 是池出现前"内联轮转"时代的数字：对 4 槽池
- * 它只是让 8 份载荷提前结构化克隆进队列排着——多付 12× 克隆/驻留、零吞吐增益；
- * 内联回退（无通道）时 CPU 在单线程上本来也串。PS-3 对齐到池顶。
+ * 解析窗口的并发度 = **计算池容量上限**（宿主装配 `min(8, cores−1)` 个 worker 槽，
+ * 见 `app/src/bootstrap.ts` 的 `MAX_COMPUTE_SLOTS`）。旧值 12 是池出现前"内联轮转"
+ * 时代的数字：对 4 槽池它只是让 8 份载荷提前结构化克隆进队列排着——多付 12×
+ * 克隆/驻留、零吞吐增益；内联回退（无通道）时 CPU 在单线程上本来也串。PS-3 对齐到池顶。
+ * 2026-12-08 池顶从 4 抬到 8，这里跟着对齐（池小的时候多出来的载荷照样排队，
+ * **总工时不变**，只是提前克隆，故不构成小机器上的回退）。
  */
-const PARSE_CONCURRENCY = 4;
+const PARSE_CONCURRENCY = 8;
 /** 片预算：半个 60fps 帧（与计算池默认一致） */
 const SLICE_MS = 8;
 /**

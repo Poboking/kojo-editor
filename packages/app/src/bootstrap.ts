@@ -557,16 +557,26 @@ export function ensureLauncherPlugin(kernel: Kernel): Promise<void> {
 }
 
 /**
- * 并行运输层接线（2026-10-12「内核优化」批）。
+ * 并行运输层接线（2026-10-12「内核优化」批；2026-12-08 冷路径批抬高封顶）。
  *
- * 槽数 = `hardwareConcurrency - 1`（封顶 4、至少 1）：给主线程留一个核；
+ * 槽数 = `hardwareConcurrency - 1`（封顶 8、至少 1）：给主线程留一个核；
  * 单槽只是"换个线程跑"**不减少总 CPU**，多槽才有真提速（见
  * `plugin-api/src/compute-worker.ts` 头注）。worker 崩溃由池回退本地实现，
  * 不会让索引构建失败。
+ *
+ * **为什么从 4 抬到 8**（2026-12-08）：消费方的窗口宽度早就写着 8
+ * （`condition-extractor` 的 `EXTRACT_CONCURRENCY = 8`），而 `createWorkerTransport`
+ * 是**严格轮转、不排队**——多派出去的载荷只是在各 worker 的消息队列里排着，
+ * 吞吐恒等于槽数。于是旧封顶 4 让抽取的 8 宽窗口永远只能填一半，索引解析
+ * （`PARSE_CONCURRENCY`）也被钉在 4 上。槽是**惰性 spawn** 的（`worker: null`，
+ * 首次 invoke 才起），调大不增加开机成本，只在实际并发时才多占内存。
+ * 8 核及以上的机器吃满 8 槽；4 核机仍是 `cores - 1 = 3`，行为不变。
  */
+const MAX_COMPUTE_SLOTS = 8;
+
 function installComputeTransport(kernel: Kernel): void {
   const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency ?? 4) : 4;
-  const size = Math.max(1, Math.min(4, cores - 1));
+  const size = Math.max(1, Math.min(MAX_COMPUTE_SLOTS, cores - 1));
   kernel.compute.attachTransport(createWorkerTransport(() => new ComputeWorker(), { size }));
 }
 

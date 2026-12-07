@@ -110,13 +110,14 @@ export const SCAN_BULK_CHUNK_MIN = 16;
  * 同时在飞的块数（C 批遗留，2026-10-29）：R4b 交付时**一次只在飞一块**，
  * 6.2s 全压在一个 worker 上，池子里另外三个从头闲到尾。
  *
- * 计算池的槽数 = `min(hardwareConcurrency - 1, 4)`（`bootstrap.installComputeTransport`），
+ * 计算池的槽数 = `min(hardwareConcurrency - 1, 8)`（`bootstrap.installComputeTransport`
+ * 的 `MAX_COMPUTE_SLOTS`；2026-12-08 冷路径批从 4 抬到 8），
  * 而 `createWorkerTransport` 是**严格轮转 + 不排队**（`cursor = (slot + 1) % size`）：
  * 调用方不并发 `invoke`，槽就永远只有一个在干活。
  *
- * 取 4 = 槽数上限：派得更密不会更快（多出来的块在同一条 worker 的消息队列里排队），
- * 只会多占内存与取消窗口。槽更少时也不亏——多出来的块照样排队，**总工时不变**，
- * 只是上下文的克隆税按块数走（4 块 × 4.1ms 已是这一点点的上限）。
+ * 此处仍取 4（**刻意不跟到池顶 8**）：一块载荷是 `SCAN_BULK_CHUNK` 份正文，同时在飞
+ * 8 块会把峰值驻留抬一倍，而结构扫描的收益（约 1.6s → 0.8s）尚无真语料读数支撑。
+ * 留作下一刀，改前先量峰值内存。
  */
 export const SCAN_BULK_INFLIGHT = 4;
 
