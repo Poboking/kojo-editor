@@ -1141,7 +1141,13 @@ export function validateGameAdapter(adapter: GameAdapter): readonly KojoDiagnost
     const periods = new Set<StoragePeriod>();
     for (const spec of rawClasses as readonly (Partial<StorageClassSpec> | undefined)[]) {
       const period = spec?.period;
-      if (spec === undefined || period === undefined || !(period in STORAGE_LABELS)) {
+      // `in` 会把原型链成员（toString / constructor / __proto__）当合法存储期：
+      // 坏 adapter 能借 Object.prototype 的自有属性蒙过校验。只认自有键。
+      if (
+        spec === undefined ||
+        period === undefined ||
+        !Object.prototype.hasOwnProperty.call(STORAGE_LABELS, period)
+      ) {
         push('core/decl/unknown-storage', 'storageClasses 含未知存储期。');
         continue;
       }

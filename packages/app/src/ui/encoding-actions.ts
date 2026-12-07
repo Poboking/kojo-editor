@@ -59,7 +59,10 @@ export function listEncodings(): EncodingOption[] {
 
 /** 运行时校验：未知编码直接报错（与内核同一句原话口径，绝不静默按别的编码写） */
 function assertKnownEncoding(encoding: FileEncoding): void {
-  if (!(encoding in ENCODING_LABELS)) {
+  // 不能用 `encoding in ENCODING_LABELS`：普通对象字面量连原型链一起认，
+  // `toString` / `constructor` / `__proto__` 会被当成合法编码写下去。
+  // 白名单直接取 ENCODING_ORDER——菜单与校验从此共用同一份全集，新增编码不会两处漂移。
+  if (!ENCODING_ORDER.includes(encoding)) {
     throw new Error(`不支持的编码：${String(encoding)}（可选：${ENCODING_ORDER.join(' / ')}）`);
   }
 }

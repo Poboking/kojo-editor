@@ -48,6 +48,11 @@ export interface FileOpsIo {
   copyFile(from: string, to: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   removeFile(path: string): Promise<void>;
+  /**
+   * 目录回滚通道（内核 `FileIO.removeDir`：递归移入回收站，可恢复）。
+   * additive 可选：没有这条腿的宿主仍可跑复制，只是目录失败时清不掉半成品，会如实写进回执。
+   */
+  removeDir?(path: string): Promise<void>;
   walkDir(path: string, opts?: WalkOptions): Promise<DirEntry[]>;
   /** 写前本地历史（覆盖退路）；没有这一格的宿主 ⇒ 覆盖一律不做（不静默吃掉现状） */
   backup?(path: string): Promise<string | null>;
@@ -200,6 +205,27 @@ async function copyOneFile(
   }
 }
 
+/**
+ * 收回刚建出来的半成品目录。内核 removeDir = 移入回收站（可恢复，不是硬删），
+ * 与 copyOneFile 失败时 removeFile 的退路同一口径。清理失败不能改写"复制失败"这条主因，
+ * 但必须进回执（铁律 4：不静默）。
+ */
+async function rollbackDir(io: FileOpsIo, root: string): Promise<boolean> {
+  if (io.removeDir === undefined) return false;
+  try {
+    await io.removeDir(root);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function rollbackTail(rolledBack: boolean): string {
+  return rolledBack
+    ? '；刚建出来的半成品目录已收回（回收站可找回）'
+    : '；刚建出来的半成品目录没能收回，请手动清理';
+}
+
 async function copyOneDir(
   io: FileOpsIo,
   from: string,
@@ -224,7 +250,12 @@ async function copyOneDir(
   try {
     entries = await io.walkDir(from, { includeFiles: true, includeDirs: true });
   } catch (e: unknown) {
-    return { ok: false, reason: `读不出这个文件夹的内容（${errorText(e)}）` };
+    // 根是独占创建出来的（ ours ），失败时收回；源一个字节没动。
+    const rolledBack = await rollbackDir(io, root);
+    return {
+      ok: false,
+      reason: `读不出这个文件夹的内容（${errorText(e)}）${rollbackTail(rolledBack)}`,
+    };
   }
   const problems: string[] = [];
   for (const entry of entries) {
@@ -241,7 +272,11 @@ async function copyOneDir(
     }
   }
   if (problems.length > 0) {
-    return { ok: false, reason: `文件夹建出来了，但里面 ${problems.length} 项没成：${problems.join('；')}` };
+    const rolledBack = await rollbackDir(io, root);
+    return {
+      ok: false,
+      reason: `文件夹建出来了，但里面 ${problems.length} 项没成：${problems.join('；')}${rollbackTail(rolledBack)}`,
+    };
   }
   return { ok: true, to: root };
 }

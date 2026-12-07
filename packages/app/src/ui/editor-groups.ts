@@ -205,7 +205,9 @@ export function closeTabsInGroup(
   if (dropGroup) groups = groups.filter((g) => g.id !== groupId);
 
   let activeGroupId = state.activeGroupId;
-  if (dropGroup && state.activeGroupId === groupId) activeGroupId = neighborGroupId({ ...state, groups }, groupId);
+  // 邻居必须在**回收前**的排列序上算：传删过的 groups 会让 findIndex 得 -1，
+  // 焦点于是跳回第一组，而不是右邻 / 末尾左邻（与 closeGroup 同一口径）。
+  if (dropGroup && state.activeGroupId === groupId) activeGroupId = neighborGroupId(state, groupId);
   return { groups, activeGroupId, orientation: state.orientation };
 }
 

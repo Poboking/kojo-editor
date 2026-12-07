@@ -503,3 +503,27 @@ describe('freezeAdapter', () => {
     expect(Object.isFrozen(frozen.eventCatalog.events[0]?.args)).toBe(true);
   });
 });
+
+/**
+ * 2026-12-07 审查批：`period in STORAGE_LABELS` 会把原型链成员当合法存储期。
+ * 这里刻意让 init/persisted 等其余字段都自洽 ⇒ 若只靠"别处顺便报错"遮住，这条会红。
+ */
+describe('adapter 契约校验：原型链成员不是合法存储期', () => {
+  it('period = toString / constructor / __proto__ ⇒ core/decl/unknown-storage', () => {
+    const scene = FIXTURE_ADAPTER.storageClasses.classes[0]!;
+    // 把 init 也设成**继承自 Object.prototype 的同一枚值**：这样 expectedInit[period] 的
+    // 原型链副作用不会顺手报出一条 unknown-storage 把真正的洞遮住。此时唯一该拦的就是 period 自身。
+    const inheritedValues: ReadonlyArray<readonly [string, unknown]> = [
+      ['toString', Object.prototype.toString],
+      ['constructor', Object],
+      ['__proto__', Object.prototype],
+    ];
+    for (const [bogus, inherited] of inheritedValues) {
+      const storage: StorageClasses = {
+        ...FIXTURE_ADAPTER.storageClasses,
+        classes: [{ ...scene, period: bogus as never, init: inherited as never }],
+      };
+      expect(codesOf(fixtureWith({ storageClasses: storage })), bogus).toContain('core/decl/unknown-storage');
+    }
+  });
+});

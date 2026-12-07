@@ -37,6 +37,8 @@ class FakeFs {
   failCopyOnce = false;
   /** 下一次 walkDir 抛错 */
   failWalkOnce = false;
+  /** 被回滚收回的目录（归一化路径；半成品目录清理判据） */
+  readonly removedDirs: string[] = [];
 
   seedFile(path: string, content: string): void {
     this.files.set(norm(path), content);
@@ -163,6 +165,22 @@ class FakeFs {
         return out;
       },
     };
+    // 内核 FileIO 有 removeDir（递归移入回收站）；当前 FileOpsIo 端口尚未声明它，
+    // 这里用 Object.assign 挂上，好让"目录复制失败要回滚"这条先红在断言上。
+    Object.assign(io, {
+      async removeDir(path: string): Promise<void> {
+        fs.calls.push(`removeDir:${norm(path)}`);
+        const key = norm(path);
+        fs.removedDirs.push(key);
+        for (const k of [...fs.files.keys(), ...fs.dirs]) {
+          if (k === key || k.startsWith(`${key}/`)) {
+            fs.files.delete(k);
+            fs.dirs.delete(k);
+            fs.display.delete(k);
+          }
+        }
+      },
+    });
     if (withBackup) {
       io.backup = async (path: string): Promise<string | null> => {
         fs.calls.push(`backup:${norm(path)}`);
@@ -421,6 +439,43 @@ describe('执行层 · 复制文件夹', () => {
     });
     expect(r.done).toBe(0);
     expect(r.failed[0]?.reason).toContain('项没成');
+  });
+
+  it('子树复制到一半失败 ⇒ 刚建出来的半成品目录整个收回，不留一份假副本', async () => {
+    fs.seedFile(`${SRC}/sub/a.ERB`, 'A');
+    fs.seedFile(`${SRC}/sub/b.ERB`, 'B');
+    fs.failCopyOnce = true;
+    const r = await runFileOps({
+      io: fs.io(),
+      plan: planOf({ sources: [d(`${SRC}/sub`)], targetEntries: [] }),
+      decision: 'keepBoth',
+      targetWritable: true,
+    });
+    expect(r.done).toBe(0);
+    expect(r.failed[0]?.reason).toContain('项没成');
+    expect(fs.removedDirs, '目标根必须被收回（内核 removeDir = 移入回收站，可恢复）').toEqual([
+      norm(`${DST}/sub`),
+    ]);
+    expect(fs.hasDir(`${DST}/sub`)).toBe(false);
+    expect(
+      [...fs.files.keys()].some((k) => k.startsWith(`${norm(`${DST}/sub`)}/`)),
+      '半成品文件不许留在目标目录里',
+    ).toBe(false);
+  });
+
+  it('读不出子树 ⇒ 先建出来的目标根也要收回', async () => {
+    fs.seedFile(`${SRC}/sub/a.ERB`, 'A');
+    fs.failWalkOnce = true;
+    const r = await runFileOps({
+      io: fs.io(),
+      plan: planOf({ sources: [d(`${SRC}/sub`)], targetEntries: [] }),
+      decision: 'keepBoth',
+      targetWritable: true,
+    });
+    expect(r.done).toBe(0);
+    expect(r.failed[0]?.reason).toContain('读不出这个文件夹的内容');
+    expect(fs.removedDirs).toEqual([norm(`${DST}/sub`)]);
+    expect(fs.hasDir(`${DST}/sub`)).toBe(false);
   });
 });
 

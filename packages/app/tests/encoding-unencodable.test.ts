@@ -202,3 +202,28 @@ void _writeBytesShape;
 /** 类型面：`readTextWithEncoding` 仍在契约里（本批没动它，只是别被重构顺手删掉） */
 const _readShape: ((path: string, enc: FileEncoding) => Promise<TextFile>) | undefined = undefined;
 void _readShape;
+
+/**
+ * 2026-12-07 审查批：`in` 判普通对象会连原型链一起当合法键。
+ * `toString` / `constructor` / `__proto__` 等不是编码，必须在任何 IO 之前被拒。
+ */
+describe('显式编码入口：原型链成员不是合法编码', () => {
+  const bogusEncodings = ['toString', '__proto__', 'constructor', 'valueOf'] as unknown as FileEncoding[];
+  const models = {
+    liveModel: () => ({ getValue: () => '正文', setValue: () => undefined, getAlternativeVersionId: () => 7 }),
+    setBaseline: () => undefined,
+    setSavedBase: () => undefined,
+  };
+
+  it('三条入口都在编码/写盘之前拒（calls 为空 = 一个字节都没碰）', async () => {
+    for (const encoding of bogusEncodings) {
+      const { io, calls } = fakeIo();
+      const actions = createEncodingActions({ io, models });
+
+      await expect(writeTextWithEncoding(io, 'a.erb', '本文', encoding), encoding).rejects.toThrow('不支持的编码');
+      await expect(actions.saveWithEncoding('a.erb', encoding), encoding).rejects.toThrow('不支持的编码');
+      await expect(actions.reopenWithEncoding('a.erb', encoding), encoding).rejects.toThrow('不支持的编码');
+      expect(calls, encoding).toEqual([]);
+    }
+  });
+});

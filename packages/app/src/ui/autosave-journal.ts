@@ -34,6 +34,13 @@ export const AUTOSAVE_DIR_NAME = 'autosave';
 export const AUTOSAVE_MANIFEST_FILE = 'manifest.json';
 export const AUTOSAVE_HEARTBEAT_FILE = 'heartbeat.json';
 
+/**
+ * 快照文件名的**唯一合法形态**（`snapshotFileName` 恒产出 `snap-<hex>.txt`）。
+ * manifest 是磁盘数据，不是可信输入：`join(dir, '../x')` 会解析出 autosave 目录之外的路径，
+ * 于是坏 manifest 能把无关文件内容装进恢复缓冲区或时间线预览。解析时只收这一形状。
+ */
+export const SNAPSHOT_FILE_RE = /^snap-[A-Za-z0-9_-]{1,64}\.txt$/;
+
 export interface JournalEntry {
   /** 快照文件名（本目录内平铺） */
   file: string;
@@ -136,7 +143,7 @@ export function parseManifest(raw: string | undefined): JournalManifest {
       if (typeof p !== 'string' || p === '') continue;
       if (typeof e !== 'object' || e === null) continue;
       const t = e as Record<string, unknown>;
-      if (typeof t.file !== 'string' || t.file === '') continue;
+      if (typeof t.file !== 'string' || !SNAPSHOT_FILE_RE.test(t.file)) continue;
       entries[p] = {
         file: t.file,
         encoding: typeof t.encoding === 'string' ? t.encoding : 'utf-8',
@@ -236,14 +243,14 @@ export class AutosaveJournal {
     }
     this.liveFiles = names;
     await this.io.writeTextFile(await this.path(AUTOSAVE_MANIFEST_FILE), serializeManifest(manifest));
-    await this.io.writeTextFile(await this.path('heartbeat.json'), JSON.stringify({ t: nowMs }));
+    await this.io.writeTextFile(await this.path(AUTOSAVE_HEARTBEAT_FILE), JSON.stringify({ t: nowMs }));
     this.hasEntries = records.length > 0;
   }
 
   /** 心跳：只在会话内写过快照时刷（干净会话绝不制造"疑似崩溃"的证据） */
   async heartbeat(nowMs = Date.now()): Promise<void> {
     if (!this.hasEntries) return;
-    await this.io.writeTextFile(await this.path('heartbeat.json'), JSON.stringify({ t: nowMs }));
+    await this.io.writeTextFile(await this.path(AUTOSAVE_HEARTBEAT_FILE), JSON.stringify({ t: nowMs }));
   }
 
   /** 会话内善终清空：本会话没写过快照 = no-op（保护上一次会话的崩溃证据不被新会话抹掉） */
@@ -259,7 +266,7 @@ export class AutosaveJournal {
 
   private async writeEmpty(): Promise<void> {
     await this.io.writeTextFile(await this.path(AUTOSAVE_MANIFEST_FILE), serializeManifest(emptyManifest(null)));
-    await this.io.removeFile(await this.path('heartbeat.json')).catch(() => undefined);
+    await this.io.removeFile(await this.path(AUTOSAVE_HEARTBEAT_FILE)).catch(() => undefined);
     this.hasEntries = false;
   }
 
