@@ -115,6 +115,23 @@ describe('编辑器组态 · 关标签与组空即收', () => {
     expect(s.activeGroupId).toBe(firstId);
   });
 
+  it('关空中间组 ⇒ 焦点落右邻组，不是跳回第一组', () => {
+    let s = initialEditorGroups();
+    s = openInActiveGroup(s, 'a.erb');
+    s = splitActiveRight(s); // 第二组
+    s = openInActiveGroup(s, 'b.erb');
+    s = splitActiveRight(s); // 第三组（焦点）
+    const firstId = s.groups[0]!.id;
+    const middleId = s.groups[1]!.id;
+    const rightId = s.groups[2]!.id;
+    s = setActiveGroup(s, middleId); // 关的就是焦点组
+    expect(s.activeGroupId).toBe(middleId);
+
+    s = closeTabsInGroup(s, middleId, ['a.erb', 'b.erb']);
+    expect(s.groups.map((g) => g.id)).toEqual([firstId, rightId]);
+    expect(s.activeGroupId, '被关的是中间组，焦点应落右邻那组').toBe(rightId);
+  });
+
   it('唯一组关空：组保留（空态由渲染层显示），不回收', () => {
     let s = initialEditorGroups();
     s = openInActiveGroup(s, 'a.erb');

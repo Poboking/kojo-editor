@@ -325,7 +325,7 @@ function structureSemanticProvider(
 /**
  * 折叠 provider。**两种供法，按 descriptor 二选一**（R5，2026-10-29 折叠单源）：
  *
- * - `descriptor.structure.folds !== false` → 结构层自己算（今天只剩 `.kojo1`）；
+ * - `descriptor.structure.folds !== false` → 结构层自己算（kojo1 封存语法糖语言已删除，现仅 Kojo 2.0 结构层走此腿）；
  * - `=== false`（ERB）→ 折叠已经由 `ui.editor.languageService` 槽上的 `erb-folding` 供了，
  *   这里**同步交回空表**，只把这份文档的解析**排上队**（`client.warmUp`）。
  *

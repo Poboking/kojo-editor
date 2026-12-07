@@ -361,8 +361,9 @@ describe('分区复用引擎机械（PERF-12b）', () => {
  * 要重算**时按 ruleId 懒取那一条；整包复用轮完全不碰它。
  */
 describe('分区贡献独立存储键的懒取与生命周期（PERF-12c）', () => {
-  /** 引擎内置规则里带 partition 的那条（装配后与 adapter 规则一起各占一条键） */
-  const SUGAR = 'sugar.static-conventions';
+  // 注：原内置糖分区规则 `sugar.static-conventions` 已随 kojo1 退场（src/rules/sugar-conventions.ts
+  // 删除）；引擎内置规则现仅 duplicate-function（无 partition），下列用例的 partition 规则均由
+  // adapter 注入。prune 保留集 = 当前规则集里所有声明 partition 的 ruleId。
 
   it('装了端口 ⇒ 主快照不再携带贡献；贡献按规则落在自己那条键上', async () => {
     const disk = unitsDisk();
@@ -374,7 +375,7 @@ describe('分区贡献独立存储键的懒取与生命周期（PERF-12c）', ()
     expect(main.partitionKeys).toBeUndefined();
     expect(disk.saves).toContain('g.part');
     expect(Object.keys(disk.blobs['g.part']!.units).sort()).toEqual([A, B].sort());
-    expect(disk.prunes[disk.prunes.length - 1]!.sort()).toEqual(['g.part', SUGAR].sort());
+    expect(disk.prunes[disk.prunes.length - 1]!.sort()).toEqual(['g.part'].sort());
   });
 
   it('整包复用轮（新引擎 + 指纹未变）⇒ 贡献一次都不懒取', async () => {
@@ -483,7 +484,7 @@ describe('分区贡献独立存储键的懒取与生命周期（PERF-12c）', ()
     expect(rep.failedRules.map((f) => f.ruleId)).toContain('g.badkey');
     expect(disk.saves).toContain('g.ok');
     expect(disk.saves).not.toContain('g.badkey'); // 坏判据那条不写盘
-    expect(disk.prunes[disk.prunes.length - 1]!.sort()).toEqual(['g.badkey', 'g.ok', SUGAR].sort());
+    expect(disk.prunes[disk.prunes.length - 1]!.sort()).toEqual(['g.badkey', 'g.ok'].sort());
   });
 
   it('没装端口 ⇒ 仍走 v3 同键形态（老装配零改动，贡献随主快照读写）', async () => {
@@ -522,14 +523,13 @@ describe('分区贡献独立存储键的懒取与生命周期（PERF-12c）', ()
     expect(rep.failedRules).toEqual([]);
     expect(rep.issues.filter((i) => i.ruleId === 'g.part')).toHaveLength(2); // 结论仍来自复用
     expect(r2.units).toEqual([]); // 旧贡献被丢掉，但绝不拿它凑、也没重算任何东西
-    expect(disk.loads).toEqual([SUGAR]); // 只有真建了计划的那条去懒取；`g.part` 一次都没碰
+    expect(disk.loads).toEqual([]); // g.part 走整包复用不建计划；内置糖分区规则已退场，无其它分区规则
     // 本轮一件都没重算 ⇒ 只因 droppedUnits 而改写：主快照从此不带贡献
     expect(h.saves).toHaveLength(1);
     expect(h.saves[0]!.projectUnits).toBeUndefined();
     expect(h.saves[0]!.partitionKeys).toBeUndefined();
-    // 唯一建了计划的是内置那条（它的结论本来就不在这份旧快照里）；
-    // 本轮走复用的 `g.part` 一条贡献都没写 ⇒ 拆键的意义就在于此
-    expect(disk.saves).toEqual([SUGAR]);
+    // g.part 整包复用、一条贡献都没写；内置糖分区规则已退场 ⇒ 本轮 units 端口零写入
+    expect(disk.saves).toEqual([]);
     expect(h.saves[0]!.projectResults['g.part']).toHaveLength(2); // 结论照常带走
   });
 });

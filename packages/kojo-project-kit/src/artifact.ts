@@ -73,9 +73,7 @@ import {
   compareContent,
   extname,
   KOJO_SOURCE_EXTENSION,
-  resolveSugarTarget,
   type FileIO,
-  type SugarCompiledBytes,
 } from '@kojo/plugin-api';
 
 /** 工作区里的一个源文件（`relPath` 用 `/` 分隔，相对包目录） */
@@ -102,19 +100,6 @@ export interface ArtifactEntry {
   text?: string;
 }
 
-/** 被判定为派生产物而跳过一个同名 `.ERB` 的记录（additive，2026-10-18 反馈修复批） */
-export interface IgnoredDerivedArtifact {
-  /** 被跳过的 `.ERB` 相对路径（保留磁盘上的大小写，`/` 分隔） */
-  relPath: string;
-  /** 生成它的 `.kojo` 源相对路径 */
-  sourceRel: string;
-  /**
-   * 仅在**字节并不完全相同**、靠规范化文本判等才跳过时出现。
-   * `encoding` = 仅 BOM / 换行风格差异，规范化文本一致。
-   */
-  reason?: 'encoding';
-}
-
 /**
  * 制品里**没被转译**的一份 Kojo 2.0 源（additive，2026-11-02 发布诚实闸）。
  *
@@ -133,12 +118,6 @@ export interface ArtifactPlan {
   /** 字节级原样携带的文件数 */
   passthrough: number;
   /**
-   * 判定为 `.kojo` 编译产物、因而不进制品的同名 `.ERB`（additive）。
-   * 只有与当前编译结果逐字节一致（或仅 BOM / 换行差异）的才会出现在这里；
-   * 内容对不上 = 过期 / 被手改，直接抛错，不会静默跳过。
-   */
-  ignoredDerived: readonly IgnoredDerivedArtifact[];
-  /**
    * 包里**不会被转译**的 Kojo 2.0 源（additive，2026-11-02 发布诚实闸；顺序 = 源顺序）。
    *
    * 它们仍然照规矩 2 原样进制品（`passthrough` 的计数一字未动）——这份清单不改变产物，
@@ -148,22 +127,9 @@ export interface ArtifactPlan {
   untranspiledKojo2: readonly Kojo2UntranspiledSource[];
 }
 
-/** 把 `.kojo` 源文本编成产物字节 —— 由 `SugarTranspileService.compileToBytes` 提供 */
-export type KojoCompiler = (source: string, label: string) => SugarCompiledBytes;
-
 /** 相对路径归一：反斜杠 → 正斜杠，去掉首部斜杠（walkDir 各家形态不一） */
 export function toRelPath(path: string): string {
   return path.replaceAll('\\', '/').replace(/^\/+/, '');
-}
-
-/**
- * 是否**糖源**文件（大小写不敏感）。
- *
- * LAU-3b-FLIP（2026-10-27）：`.kojo` 已归 2.0，糖（kojo1）的源只剩封存层 `.kojo1`；
- * 与 `resolveSugarTarget` 的接收集合同口径（认的是一个才不会有"认出来却推不出产物名"）。
- */
-export function isKojoSource(relPath: string): boolean {
-  return /\.kojo1$/i.test(relPath);
 }
 
 /**
@@ -289,12 +255,8 @@ function scanFunctionNames(text: string): string[] {
  * @param compile `.kojo` → 产物字节（注入，便于单测用替身驱动 fail-closed）
  * @throws Error 命名冲突 / 派生产物过期 / 函数名冲突 / 转译失败（消息为中文，直接呈现给作者）
  */
-export function planArtifacts(
-  sources: readonly ArtifactSource[],
-  compile: KojoCompiler,
-): ArtifactPlan {
+export function planArtifacts(sources: readonly ArtifactSource[]): ArtifactPlan {
   const entries: ArtifactEntry[] = [];
-  const ignoredDerived: IgnoredDerivedArtifact[] = [];
   const untranspiledKojo2: Kojo2UntranspiledSource[] = [];
   const taken = new Map<string, string>(); // 归一化名 → 来源路径（报冲突时指认另一方）
   const fnOwners = new Map<string, { rel: string; name: string }>(); // 折叠函数名 → 首个来源
@@ -344,87 +306,18 @@ export function planArtifacts(
     files.push({ rel, src });
   }
 
-  /** 归一化目标（小写、`/` 分隔）→ `.kojo` 源。`.ERB` 命中这里 = 派生产物候选 */
-  const targets = new Map<string, string>();
-  for (const { rel } of files) {
-    if (!isKojoSource(rel)) continue;
-    const target = resolveSugarTarget(rel);
-    if (target === null) throw new Error(`无法从「${rel}」推导产物文件名。`);
-    // 同一目标被两个 `.kojo` 命中的真冲突留给阶段 3 的 claim 报（此处覆盖无妨）
-    targets.set(toRelPath(target).toLowerCase(), rel);
-  }
-
-  /* ---------- 阶段 2：先编译全部 `.kojo`（顺序 = 源顺序；任一失败整包不产） ---------- */
-
-  const compiled = new Map<string, SugarCompiledBytes>();
   for (const { rel, src } of files) {
-    if (!isKojoSource(rel)) continue;
-    let result: SugarCompiledBytes;
-    try {
-      result = compile(decodeSource(src.bytes), rel);
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`「${rel}」转译失败，未生成制品：${reason}`);
-    }
-    compiled.set(rel, result);
+    claim(rel, rel);
+    // 引擎会编译的产物（.ERB/.ERH）也要扫函数名；只解码，字节照旧原样进制品
+    if (isErbArtifact(rel)) claimNames(rel, decodeSource(src.bytes));
+    entries.push({ relPath: rel, bytes: src.bytes, sourceRel: rel });
+    passthrough += 1;
+    // Kojo 2.0 源（`.kojo`）此刻正静静躺在制品里——转译腿没接上，本层不拦（拦了就等于
+    // 替作者删文件），但**必须留名**：两腿的确认框与结果通知都读这份清单（规矩 3）。
+    if (isKojo2Source(rel)) untranspiledKojo2.push({ relPath: rel });
   }
 
-  /* ---------- 阶段 3：按原始源顺序回填（派生产物在此判等） ---------- */
-
-  for (const { rel, src } of files) {
-    if (!isKojoSource(rel)) {
-      // 与某个 `.kojo` 编译目标同路径的文件 = 派生产物候选（不依赖枚举顺序）。
-      // 目标表只含 `.kojo` 推导出的 `.ERB`，不需要另写扩展名正则（单一真源在 resolveSugarTarget）。
-      const derivedFrom = targets.get(rel.toLowerCase());
-      if (derivedFrom !== undefined) {
-        const result = compiled.get(derivedFrom);
-        if (result === undefined) throw new Error(`内部错误：找不到「${derivedFrom}」的编译结果。`);
-        // 字节态与行态从同一次比对派生（BOM 已由 decodeSource 剥掉；行态折叠 CRLF）
-        const equality = compareContent(
-          { bytes: src.bytes, text: decodeSource(src.bytes) },
-          { bytes: result.bytes, text: decodeSource(result.bytes) },
-        );
-        if (equality.bytesEqual === true) {
-          ignoredDerived.push({ relPath: rel, sourceRel: derivedFrom });
-          continue;
-        }
-        if (equality.linesEqual === true) {
-          // 文本一致、只是编码差异（BOM / 换行）——仍是同一份派生产物，跳过并标注
-          ignoredDerived.push({ relPath: rel, sourceRel: derivedFrom, reason: 'encoding' });
-          continue;
-        }
-        // 内容对不上 = 过期或被手改：绝不静默二选一，给出两条可执行路径
-        throw new Error(
-          `「${rel}」是「${derivedFrom}」的编译产物，但内容与当前编译结果不一致（可能过期或被手改）。` +
-            `请重新保存 ${derivedFrom} 刷新产物，或把 ${rel} 改名/移出包目录后再发布。`,
-        );
-      }
-
-      claim(rel, rel);
-      // 引擎会编译的产物（.ERB/.ERH）也要扫函数名；只解码，字节照旧原样进制品
-      if (isErbArtifact(rel)) claimNames(rel, decodeSource(src.bytes));
-      entries.push({ relPath: rel, bytes: src.bytes, sourceRel: rel });
-      passthrough += 1;
-      // Kojo 2.0 源（`.kojo`）此刻正静静躺在制品里——转译腿没接上，本层不拦（拦了就等于
-      // 替作者删文件），但**必须留名**：两腿的确认框与结果通知都读这份清单（规矩 3）。
-      if (isKojo2Source(rel)) untranspiledKojo2.push({ relPath: rel });
-      continue;
-    }
-
-    // 目标名由单一真源推导；非 .kojo 走到这里不可能，但仍兜一层不静默
-    const target = resolveSugarTarget(rel);
-    if (target === null) throw new Error(`无法从「${rel}」推导产物文件名。`);
-    const relTarget = toRelPath(target);
-    claim(relTarget, rel);
-    const result = compiled.get(rel);
-    if (result === undefined) throw new Error(`内部错误：找不到「${rel}」的编译结果。`);
-    // 产物全文里扫函数名（`.kojo` 只活在内存，其函数名与别处的冲突同样要挡）
-    claimNames(rel, result.transpile.erb);
-    entries.push({ relPath: relTarget, bytes: result.bytes, sourceRel: rel, text: result.transpile.erb });
-    transpiled += 1;
-  }
-
-  return { entries, transpiled, passthrough, ignoredDerived, untranspiledKojo2 };
+  return { entries, transpiled: 0, passthrough, untranspiledKojo2 };
 }
 
 /**

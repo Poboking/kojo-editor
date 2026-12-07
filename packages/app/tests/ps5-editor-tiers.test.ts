@@ -170,13 +170,13 @@ describe('PS-5 档位补齐：每条体量轴的键都必须逐档有值（**清
  * 于是 huge 投影的折行 / 折叠 / 找同词一路骑到下一份小文件上。
  */
 describe('档位写入口只有 applySizeTier 一个（EditorPane.tsx 静态取证）', () => {
-  it('三个写入点都走 applySizeTier：切标签 / 挂投影 / 撤投影', () => {
+  it('唯一写入点走 applySizeTier：切标签按屏幕上那份原文行数落档（糖投影挂/撤两点已随 kojo1 退场删除）', () => {
     const src = paneSource();
-    expect(src).toContain('applySizeTier(ed, restoreLines, tierOverrides(restoreLines,'); // 撤下投影 ⇒ 按原文行数重落
-    expect(src).toContain('applySizeTier(ed, sugarTierLines, tierOverrides(sugarTierLines,'); // 挂上投影 ⇒ 按投影行数
     expect(src).toContain('applySizeTier(ed, tierLines, tierOverrides(tierLines,'); // 切标签 ⇒ 按原文行数
-    // 三个点都是**三参**调用：档位表之外的那一层（语言感知 formatOnType + 显示偏好）只许住在 tierOverrides 里
-    expect((src.match(/applySizeTier\(ed, /g) ?? []).length).toBe(3);
+    // 糖投影挂/撤两个写入点（sugarTierLines / restoreLines）已删，现存只此一枚调用
+    expect(src).not.toContain('sugarTierLines');
+    expect(src).not.toContain('restoreLines');
+    expect((src.match(/applySizeTier\(ed, /g) ?? []).length).toBe(1);
     expect(src).not.toMatch(/applySizeTier\(ed, [^,)]+\)/);
   });
 
@@ -209,16 +209,14 @@ describe('档位写入口只有 applySizeTier 一个（EditorPane.tsx 静态取�
     expect(formatOnTypeForDocument(Number.NaN, true)).toBe(false);
   });
 
-  it('接线层确实按屏幕上那份文档问它：切标签/撤投影给 isErbLike，挂投影恒 false', () => {
+  it('接线层按屏幕上那份原文问它：切标签给 isErbLike + 缩略图上下文（糖投影挂/撤已删）', () => {
     const src = paneSource();
-    // C-1b 起这三个点还各自带第四个实参（缩略图「跟随」档的内容判据）：
-    // 撤投影 / 切标签按**文件**问 `minimapCtxForPath`，挂投影恒 `{ preview: true }`。
-    expect(src).toContain(
-      'tierOverrides(restoreLines, isErbLike(filePathRef.current), undefined, minimapCtxForPath(filePathRef.current))',
-    );
+    // 切标签这一个原文在屏上的写入点：tierOverrides 第二参 isErbLike(filePath)，第四参 minimapCtxForPath(filePath)
     expect(src).toContain('tierOverrides(tierLines, isErbLike(filePath)');
-    expect(src).toContain('tierOverrides(sugarTierLines, false');
-    expect((src.match(/minimapCtxForPath\(/g) ?? []).length, '两个"原文在屏上"的写入点都要给缩略图上下文').toBe(2); // 定义一处已迁 helpers，本文件只剩两个调用点
+    expect(src).toContain('minimapCtxForPath(filePath)');
+    expect(src).not.toContain('sugarTierLines');
+    expect(src).not.toContain('tierOverrides(sugarTierLines, false');
+    expect((src.match(/minimapCtxForPath\(/g) ?? []).length, '切标签这一个原文写入点给缩略图上下文').toBe(1); // 定义一处已迁 pane-helpers，本文件只剩一个调用点
     expect(helpersSource()).toContain('export function minimapCtxForPath('); // 定义仍只有一份
   });
 

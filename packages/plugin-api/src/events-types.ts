@@ -319,45 +319,6 @@ export interface KernelEventMap {
    */
   'editor.cursorMoved': { filePath: string | null; line: number; column: number; derivedView: boolean };
   /**
-   * 升糖预览意图（2026-10-12 升糖重定位批）：请求宿主在编辑器内**就地**显示
-   * 某段原生 ERB 的语法糖写法（折叠原文区间 + 打字机透镜），**纯前端、不写盘**。
-   *
-   * 通用、游戏无关——插件发意图、宿主落地（与 `editor.revealLocation` 同款模式）。
-   * 定位修正：升糖只用于"看"，因此不再有"写回源文件"的对应事件。
-   */
-  'editor.liftPreview.show': {
-    filePath: string;
-    /** 源区间起点（1 基，含） */
-    fromLine: number;
-    /** 源区间终点（1 基，含） */
-    toLine: number;
-    /** 糖写法（多行，`\n` 分隔） */
-    sugarText: string;
-    source?: string;
-  };
-  /** 收起升糖预览（与 `show` 对称；`filePath` 缺省 = 清空全部）。 */
-  'editor.liftPreview.hide': { filePath?: string; source?: string };
-  /**
-   * 整文件**糖视图**开关意图（2026-10-12 语法糖批）：把当前（或指定）ERB 文件
-   * **整份**显示为语法糖，或切回原代码。
-   *
-   * 与 `editor.liftPreview.show` 的分工：后者是"这一段"（点击某处、逐条候选、
-   * 强自证口径，命中面窄）；本事件是"这一份文件"（逐行局部映射、单行降级，
-   * 命中面宽）——服务"打开别人写的 ERB，像看剧本一样读懂它"。
-   *
-   * 通用、游戏无关；**只影响显示**（零写盘）。插件发意图、宿主落地。
-   */
-  'editor.sugarView.set': {
-    /**
-     * `true` = 显示为糖；`false` = 显示原代码；**省略 = 反转当前状态**
-     * （状态所有者是宿主：请求方不必知道当前是开是关——命令面板的"切换"就是这种）。
-     */
-    on?: boolean;
-    /** 目标文件；缺省 = 当前活动文件 */
-    filePath?: string;
-    source?: string;
-  };
-  /**
    * 写权限批准记录失效（2026-10-11 写权限闭环批 P0）：持久化的批准与适配器
    * 本次提议不一致（游戏更新等）——内核**未**放行写权限，等待用户重新确认。
    *
@@ -442,7 +403,7 @@ export interface KernelEventMap {
    * 词表与 `@kojo/kojo-project-kit` 的 `TutorialId` 同一批（**additive**：`kojo2` 追加，
    * 旧三个 id 与旧消费方零改动）。
    */
-  'ui.tutorial.open': { tutorial: 'kojo' | 'sugar' | 'kojo2' | 'reference'; source?: string };
+  'ui.tutorial.open': { tutorial: 'kojo' | 'kojo2' | 'reference'; source?: string };
   /**
    * 打开通用 diff 视图意图（2026-10-15 比对/历史批）：请求宿主弹一枚独立模态，
    * 逐行对比发起方给定的两侧内容（宿主用 Monaco 内建 diff 编辑器渲染，行级差异
@@ -529,7 +490,7 @@ export interface KernelEventMap {
    * 每一条"只有唯一改法"的问题一次补好。
    *
    * 通用、游戏无关——批量判据（哪些算唯一解、改写相撞怎么排）全在宿主一侧，
-   * 发起方只表达"我要一次补好"这一个意图（与 `editor.sugarView.set` 同款分工：
+   * 发起方只表达"我要一次补好"这一个意图（与编辑器动作意图同款分工：
    * 命令面板/快捷键发意图，编辑器宿主落地）。
    *
    * **只改编辑器缓冲区**：不写盘（落盘仍由作者 Ctrl+S 决定）、可 `Ctrl+Z` 撤销、
@@ -541,7 +502,7 @@ export interface KernelEventMap {
    * 行上内联注解开关（B8，2026-10-16 行内注解批）：设置页那一项的真值由宿主写入偏好，
    * 并广播这一意图让**编辑器**把它落到 Monaco 的 `codeLens` 选项上。
    *
-   * 通用、游戏无关；状态所有者是编辑器（同 `editor.sugarView.set` 的分工：壳层的设置页
+   * 通用、游戏无关；状态所有者是编辑器（壳层的设置页
    * 只写偏好 + 发意图，不在自己这里另存一份业务态）。
    *
    * 为什么非要有这条事件而不是"编辑器每次自己读偏好"：`codeLens` 是 Monaco 的**编辑器选项**，

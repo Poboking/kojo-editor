@@ -69,8 +69,6 @@ import { resolveProjectSwitch, type ProjectSwitchDecision } from './project-swit
 import {
   bootstrapKernel,
   kojo2AdapterForProject,
-  kojo2MigrateEventArgs,
-  kojo2MigrateEventNames,
   kojo2StorageFacts,
   prefetchProjectPlugins,
 } from '../bootstrap';
@@ -94,10 +92,7 @@ import { isVirtualTab } from './virtual-tabs';
 import { markDevNoteSeen } from './dev-note-pref';
 import { WelcomeOverlayHost } from './WelcomeOverlayHost';
 import { locationForbidRoots, planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
-import { getKojo2CutoverController } from './kojo2-cutover';
-// K2-CUTOVER-STAGE：阶段切换后的宿主效果注入口（设置页只负责改档，不认识 Monaco）
-import { installKojo2CutoverStageEffects } from './kojo2-cutover-settings';
-// 2.0 打开入口闸（K2-EDITOR-OPEN-PATHS）：开关关着时它只回 `off`，打开路径逐字不变
+// Kojo 2.0 打开路径路由（K2-EDITOR-OPEN-PATHS）：`.kojo` 无条件走 2.0 打开面
 import { routeKojo2OpenPath } from './kojo2-open-paths';
 import {
   applyPin,
@@ -152,20 +147,12 @@ import { useShellOverlays } from './shell-overlays';
 // 面注册表与兜底策略都在各自模块里（供 13 个面并行接入）。
 import { ContextMenuHost, openContextMenu } from './context-menu-host';
 import { buildContextMenuRoute } from './context-surfaces';
-// K2-MIGRATE-MOUNT：Kojo 2.0 迁移向导的宿主入口（纯逻辑，命令 / 开合 / IO 注入 / 刷新收尾）
-// 与挂载壳。开关关时 `commands()` 返回空数组 ⇒ 命令表零变化（见 kojo2-migrate-entry.ts）。
-import {
-  createKojo2MigrateEntry,
-  type Kojo2MigrateEntry,
-  type Kojo2MigrateEntrySnapshot,
-} from './kojo2-migrate-entry';
 import {
   chordEquals,
   chordFromEvent,
   effectiveStartupKeybindingOf,
   formatKeybinding,
   keybindingsVersion as readKeybindingsVersion,
-  listSourceFiles,
   parseKeybinding,
   subscribeKeybindings,
   type ShellCommandSpec,
@@ -189,19 +176,17 @@ import { createLazyKojo2ProjectOptions } from './kojo2-project-scan-adapter';
 // 项目开/关两拍与把 adapter 事实惰性递进去）。
 //
 // S7-首屏字节（2026-10-25）：服务本体 + 持久化 + 声明刷新 + 回收重试命令（约 93 KB 源码）
-// 原先随 App 静态进开机图，但这条链**只在 `isKojo2CutoverEnabled()` 为真且项目已开**时才
-// 用得上（「只认 v1」档 ⇒ 那片 effect 直接返回）。改为在 effect 里 `await import()` 三件
-// 套，默认路径上零解析；这里只剩类型（`import type` 会被擦除）。
+// 原先随 App 静态进开机图；改为在项目已开的 effect 里 `await import()` 三件套，
+// 默认路径上零解析；这里只剩类型（`import type` 会被擦除）。
 import type { Kojo2StorageService, Kojo2StorageServiceAdapter } from './kojo2-storage-service';
 // K2-STORAGE-RECYCLED-UI（缺口②）：会话内 `.kojo2` 变更 → 防抖 → refreshDeclarations。
 // 调度判据全住在这个零 React 模块里；App 只递「文档怎么重列」与事件路径。
 import type { Kojo2DeclRefresh } from './kojo2-storage-refresh';
-// 回收阻断的命令表出口（toast 动作之外的二次入口；开关关 = effect 不建服务 ⇒ 零注册）
+// 回收阻断的命令表出口（toast 动作之外的二次入口；effect 不建服务时零注册）
 // `KOJO2_STORAGE_DEFAULT_CLASSES` 仍静态引：注册表被 `kojo2-project-analysis`（项目级
 // 扫描，开机图常驻）用着，这里改懒边只会平白多一条"动态+静态混用"警告，省不下字节。
 import { KOJO2_STORAGE_DEFAULT_CLASSES } from './kojo2-storage-registry';
 import { isKojo2Path } from './kojo2-open';
-import { isKojo2CutoverEnabled } from './kojo2-flag';
 // REF-FRONT-PERF：项目生命周期（开/关/写允许域/审批/会话 flush）收在专用 hook；
 // App 只留 UI state 与渲染。项目子树另加错误边界 + 项目态错误条。
 import {
@@ -249,28 +234,14 @@ function createProjectView() {
 }
 
 /**
- * 只在**特定状态/动作**下才上屏的宿主件（S7-首屏字节）：迁移向导与四扇确认框原先
- * 随 App 静态进开机图，但它们在欢迎页一个像素都不画——迁移向导要等作者显式发起迁移
- * （`migrateState.status === 'open'`）、三扇确认框要等真有未保存改动 / 写权限待批。
+ * 只在**特定状态/动作**下才上屏的宿主件（S7-首屏字节）：四扇确认框原先随 App 静态进
+ * 开机图，但它们在欢迎页一个像素都不画——确认框要等真有未保存改动 / 写权限待批。
  * 这里各加一层 `lazy(() => import(...))` 壳，模块到那一刻才装载。
  *
  * fallback 一律是**与真身同外层**的空壳（`overlay-backdrop` / `modal-mask`）：
- * 遮罩铺满窗口、尺寸由 CSS 给，装载到位后原地换内容，不出现"先空一帧再蹦出对话框"
+ * 遮罩铺满窗口、尺寸由 CSS 给，装载到位后原地换内容，不出现“先空一帧再蹦出对话框”
  * 的跳动，也不会在白屏期间漏点出底层可点区域。
- *
- * 注：迁移向导的**入口/状态机**（`kojo2-migrate-entry`）仍在开机图上——它是命令表与
- * 文件路由的一部分，只有**呈现**被推迟。
  */
-const loadKojo2MigrateWizard = (): Promise<{ default: typeof import('./kojo2-migrate')['Kojo2MigrateWizardHost'] }> =>
-  import('./kojo2-migrate').then((m) => ({ default: m.Kojo2MigrateWizardHost }));
-const LazyKojo2MigrateWizardHost = lazy(loadKojo2MigrateWizard);
-/**
- * `.kojo` → `.kojo1` 改名对话框（LAU-3b）：同样是"只有显式动作才上屏"的宿主件，
- * 走懒边；fallback 用 `modal-mask` 与真身同外层。
- */
-const LazyKojo1RenameDialog = lazy(() =>
-  import('./kojo1-rename').then((m) => ({ default: m.Kojo1RenameDialog })),
-);
 const LazyDevNoteDialog = lazy(() => import('./DevNoteDialog').then((m) => ({ default: m.DevNoteDialog })));
 // 更新的欢迎页入口走动态边（PS-10 口径：欢迎页开机图不吃 `@tauri-apps/plugin-updater`）：
 // 一张只在"真有新版本"时才用得上的浮层，不该压在每一台机器的首屏解析链上
@@ -491,49 +462,6 @@ async function firstEditablePathInWorkspace(
   }
   return null;
 }
-
-/**
- * Kojo 2.0 切换计划（K2-CUTOVER-PRE）：把持久化端口挂上控制器单例。
- *
- * 模块求值一次即可：控制器是进程级单例，存储只影响「阶段 / per-file override」这两个
- * 计划值，不参与渲染；没有这一行也能跑（只在内存里）。`localStorage` 在浏览器 dev 环境
- * 一定存在；隐私模式写失败由控制器自己吞成 `persisted=false`，不抛。
- */
-if (typeof window !== 'undefined') getKojo2CutoverController().attachStorage(window.localStorage);
-
-/**
- * Kojo 2.0 切档的宿主效果（K2-CUTOVER-STAGE）：改档后让已开 model 按新阶段重挂语言。
- *
- * 重挂器住在 monaco 图里（`editor-model-pool-instance`），这里**动态 import**：
- * 开机静态图（PS-10 的走图判据）一分不多，切档时才把它拉进来。失败不静默（铁律 4）：
- * 重挂没做成只是"标签要重开/重载才换色"，用一条 warn 说出来，不挡任何操作。
- */
-if (typeof window !== 'undefined') {
-  installKojo2CutoverStageEffects({
-    refreshAll: () => {
-      void import('./editor-model-pool-instance').then(
-        (module) => module.kojo2ModelLanguage.refreshAll(),
-        (error: unknown) => {
-          console.warn(
-            `[kojo2] 切档后重挂已开文件的语言失败（重载窗口可恢复）：${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
-        },
-      );
-    },
-  });
-}
-
-/**
- * K2-EVENT-FACEWORD / K2-MIGRATE-SHAPE 的宿主接线（LAU-1a 改按项目取）：
- * 迁移向导的事件目录名字投影与参数形状投影都走组合根
- * `bootstrap.ts::kojo2MigrateEventNames / kojo2MigrateEventArgs`（键 = 当前项目的
- * `adapterId`）。取不到 ⇒ `undefined`：迁移器只判面词、不猜参数形状（既有 fail-soft
- * 形态）——**绝不拿别游戏的事件目录冒充**（旧实现无条件取那一枚常驻适配器的事实，
- * 属 §5.1 漏点表第一行）。向导只在项目态渲染，`project` 随渲染闭包现值传入；
- * 无项目态本就开不了向导。
- */
 
 export function App(): ReactElement {
   const keybindingsVersion = useSyncExternalStore(subscribeKeybindings, readKeybindingsVersion, readKeybindingsVersion);
@@ -989,16 +917,6 @@ export function App(): ReactElement {
   // React 钩子次序不变。
   useShellOverlays(kernel);
 
-  /* --------- Kojo 2.0 迁移向导入口（K2-MIGRATE-MOUNT；开关关 = 零注册） --------- */
-
-  /**
-   * 迁移候选根：口上域 ∪ 会话附加根（与文件树 / `Ctrl+P` 的候选根同口径，只去字面重复）。
-   *
-   * 用 ref 镜像而不是闭包捕获：入口是在**命令按下那一刻**才去列举的，闭包不能拿
-   * "开项目那会儿"的旧根（附加根是会话级可变状态）。
-   */
-  const migrateRootsRef = useRef<readonly string[]>([]);
-  migrateRootsRef.current = project ? [...new Set([...project.kojoPaths, ...extraRoots])] : [];
   /** 通知通道镜像（`useNotify` 的返回身份不保证恒定，入口不该跟着重建） */
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
@@ -1075,10 +993,6 @@ export function App(): ReactElement {
   const [storageCommands, setStorageCommands] = useState<readonly ShellCommandSpec[]>([]);
   useEffect(() => {
     if (!kernel || !project) {
-      setStorageCommands([]);
-      return;
-    }
-    if (!isKojo2CutoverEnabled()) {
       setStorageCommands([]);
       return;
     }
@@ -1197,102 +1111,15 @@ export function App(): ReactElement {
     };
   }, [kernel, project?.rootDir]);
 
-  const [migrateEntry, setMigrateEntry] = useState<Kojo2MigrateEntry | null>(null);
-  const [migrateState, setMigrateState] = useState<Kojo2MigrateEntrySnapshot | null>(null);
-
   /**
-   * `.kojo` → `.kojo1` 改名工具（LAU-3b）。
-   *
-   * 状态三分：`open=false` 零动作；`open=true && paths===null` 正在列清单（遮罩已在外层）；
-   * `paths!==null` 把清单交给对话框（对话框自己读正文 / 分候选 / 落地）。
-   * 列举口径复用 `listSourceFiles`（与迁移向导 / 快速打开同一条递归列举），不另写一套。
-   */
-  const [legacyRenameOpen, setLegacyRenameOpen] = useState(false);
-  const [legacyRenamePaths, setLegacyRenamePaths] = useState<readonly string[] | null>(null);
-  const openLegacyRename = useCallback((): void => {
-    if (kernel === null) return;
-    setLegacyRenameOpen(true);
-    setLegacyRenamePaths(null);
-    const io = kernel.io;
-    void listSourceFiles(io.walkDir.bind(io), migrateRootsRef.current).then(
-      (paths) => setLegacyRenamePaths(paths),
-      (e: unknown) => {
-        setLegacyRenameOpen(false);
-        notifyRef.current({
-          kind: 'error',
-          message: `列举旧 .kojo 文件失败：${e instanceof Error ? e.message : String(e)}`,
-        });
-      },
-    );
-  }, [kernel]);
-  const closeLegacyRename = useCallback((): void => {
-    setLegacyRenameOpen(false);
-    setLegacyRenamePaths(null);
-  }, []);
-
-  /**
-   * 入口与 kernel 同生命周期（换内核 = 换 io，旧入口的写端口作废）。
-   *
-   * `listFiles` 复用 `commands.ts` 的 `listSourceFiles`（宿主唯一的递归列举口径），
-   * 收口由入口按 `.kojo` 做——这里不另写第二份扩展名判据。
-   */
-  useEffect(() => {
-    if (kernel === null) {
-      setMigrateEntry(null);
-      setMigrateState(null);
-      return;
-    }
-    const io = kernel.io;
-    const entry = createKojo2MigrateEntry({
-      io,
-      listFiles: () => listSourceFiles(io.walkDir.bind(io), migrateRootsRef.current),
-      /**
-       * 刷新走宿主**既有**通道：`file.changed` 一条事件同时喂给两侧——
-       * 文件树（`affectsKojoTree` 过滤 + 400ms 合批重列）与已开编辑器
-       * （外部改动重载：干净即静默重载、脏则交作者选）。**不自造第二条刷新链**。
-       *
-       * `kind: 'change'`：迁移只改内容（原地改写，不改名不删源），不是新增/删除。
-       */
-      refreshFiles: (paths) => {
-        for (const path of paths) kernel.bus.emit('file.changed', { kind: 'change', path });
-      },
-      notify: (message) => notifyRef.current({ kind: 'info', message }),
-    });
-    setMigrateEntry(entry);
-    setMigrateState(entry.getSnapshot());
-    return entry.subscribe(setMigrateState);
-  }, [kernel]);
-
-  /**
-   * 命令表：开关关 ⇒ 空数组（零注册，命令面板 / 快捷键表里一个字都不出现）。
-   * 与 `monaco/languages.ts` 同一条生效时机口径——开关在**装配那一刻**读，
-   * 翻了要重载窗口才换表（本批不提供运行时热切换）。
-   */
-  const migrateCommands = useMemo<readonly ShellCommandSpec[]>(
-    () => migrateEntry?.commands() ?? [],
-    [migrateEntry],
-  );
-
-  /**
-   * 项目视图的壳层命令 = 迁移入口 ∪ 槽位账本重试。两者在开关关时都是空数组
-   * （迁移入口自己判/槽位账本的 effect 根本不建服务），所以这里不重复读开关。
+   * 项目视图的壳层命令 = 槽位账本重试 ∪ Kojo 2.0 项目命令。
    * 合并一次 memo：`ProjectView` 的 `extraShellCommands` 身份稳定，注册表不随每帧重建。
    */
   const shellCommands = useMemo<readonly ShellCommandSpec[]>(
     () => [
-      ...migrateCommands,
       ...storageCommands,
       // Editor Integration：Kojo 2.0 项目构建 / 调度计划预览 / 发布（工作流懒装载）。
       ...kojo2ProjectCommands,
-      // LAU-3b：旧 `.kojo` → `.kojo1` 改名（只改名、不改内容；只读域由内核闸拒绝）。
-      // 常驻在项目视图的命令表里：它不是"开关开才有"的功能，任何档位都可能需要把旧文件
-      // 预先标成封存形态。
-      {
-        id: 'workbench.legacyRename',
-        title: '把旧 .kojo 文件改名为 .kojo1（封存）',
-        category: '工作台',
-        run: openLegacyRename,
-      },
       // 启动器实例库（L5）：键位按 LAUNCHER-ARCHITECTURE §14.4 的 Ctrl+Alt+O
       //（F5 归 WebView2，刻意避开）。
       {
@@ -1303,7 +1130,7 @@ export function App(): ReactElement {
         run: () => setLauncherOpen(true),
       },
     ],
-    [migrateCommands, storageCommands, kojo2ProjectCommands, openLegacyRename],
+    [storageCommands, kojo2ProjectCommands],
   );
 
   // 结构解析叠层（默认开；只有显式 `off` 才算关，见 `monaco/tree-sitter-pref.ts`）的回落必须可见（铁律 4）：wasm / worker / 解析任何一路不通
@@ -1426,7 +1253,7 @@ export function App(): ReactElement {
   }, [kernel, notify]);
 
   // 当前文件广播（v0.3 批 S5-UI）：宿主是"当前打开哪个文件"的唯一权威，
-  // 面板（如升糖建议器）需要它才知道该扫哪个文件。做成事件而非查询接口，
+  // 面板（如 Kojo 2.0 分析 / 诊断面板）需要它才知道该扫哪个文件。做成事件而非查询接口，
   // 免得面板为"知道变了"而持有宿主引用。
   useEffect(() => {
     if (!kernel) return;
@@ -1438,9 +1265,9 @@ export function App(): ReactElement {
   // 可见的（没有按钮），不是按了没反应的死按钮（铁律 4）。判据全在 problem-fix，
   // 这里只递能力：贡献快照 / 项目 / model 读数（openModelAcrossGroups）/
   // 落地（problem-fix-apply 动态 import，Monaco 不进 App 静态图）。
-  // 注册本身也走**动态 import**（PS-10 开机图闸）：problem-fix → kojo-code-action →
-  // sugar 词表那条链不该因这条接线提前进 eager 图——面板住懒链，座的注册早于
-  // 面板首帧即可；卸载清座与注册共享同一 import promise，then 排队保序。
+  // 注册本身也走**动态 import**（PS-10 开机图闸）：problem-fix → kojo-code-action 那条链
+  // 不该因这条接线提前进 eager 图——面板住懒链，座的注册早于面板首帧即可；
+  // 卸载清座与注册共享同一 import promise，then 排队保序。
   useEffect(() => {
     if (!kernel) return;
     let disposed = false;
@@ -1821,14 +1648,14 @@ export function App(): ReactElement {
   );
 
   /**
-   * `.kojo2` 的入口闸（K2-EDITOR-OPEN-PATHS）：所有打开入口先过这一拍，再过改动前那条路。
+   * `.kojo` 的打开路由（K2-EDITOR-OPEN-PATHS）：所有打开入口先过这一拍，再过通用那条路。
    *
-   * - 开关关 / 不是 2.0 文件 ⇒ `routeKojo2OpenPath` 返回 `off` / `not-kojo2`，这里立刻
-   *   调 `open()`（= 改动前那一条路，**逐字未变**）；
-   * - 开关开 + `.kojo2` ⇒ 走 batch-3 的路由（当前项目内直接开 / 切项目并排队）或
-   *   阶段闸的 `blocked`（`v1-only` 阶段人话已上屏，**不开空编辑器**）。
+   * - 不是 `.kojo` 文件 ⇒ `routeKojo2OpenPath` 返回 `not-kojo2`，这里立刻调 `open()`
+   *   （= 改动前那一条通用打开路，逐字未变）；
+   * - `.kojo` ⇒ 走 2.0 路由（当前项目内直接开 / 切项目并排队 / 新建），条件不成立时
+   *   返回 `blocked` 并经 `notify` 说人话，**不开空编辑器**。
    *
-   * `rootDir` 是"这份文件属于哪个项目"：文件树/快速打开 = 当前根；欢迎页最近文件 =
+   * `rootDir` 是“这份文件属于哪个项目”：文件树/快速打开 = 当前根；欢迎页最近文件 =
    * 记录里带的那个根（换项目时走 openProject 的 pendingOpenFile 腿）。
    */
   const routeOpenPath = useCallback(
@@ -1842,7 +1669,7 @@ export function App(): ReactElement {
           notify: (message) => notify({ kind: 'info', message }),
         },
       );
-      if (plan.kind === 'off' || plan.kind === 'not-kojo2') open();
+      if (plan.kind === 'not-kojo2') open();
     },
     [openFolderAndTryProject, notify],
   );
@@ -3493,48 +3320,6 @@ export function App(): ReactElement {
               paths={pendingProjectSwitch.paths}
               onDecide={decideProjectSwitch}
             />
-          </Suspense>
-        ) : null}
-        {/* Kojo 2.0 迁移向导（K2-MIGRATE-MOUNT）：只在入口状态为 open 时挂载，
-            与其余模态同在根舞台（遮罩自己 fixed 铺满窗口）。应用 / 撤销后的刷新由入口
-            经 `file.changed` 收尾，这里不重复接线。
-            S7-首屏：向导本体走 `loadKojo2MigrateWizard` 的懒边，fallback 是同一层
-            `overlay-backdrop`（向导自己也挂在它上面），装载窗口里遮罩已在位。 */}
-        {kernel !== null && migrateEntry !== null && migrateState?.status === 'open' ? (
-          <Suspense fallback={<div className="overlay-backdrop" data-lazy-mount="kojo2-migrate" />}>
-            <LazyKojo2MigrateWizardHost
-              io={kernel.io}
-              filePaths={migrateState.filePaths}
-              speaker={migrateEntry.speaker()}
-              loadEventNames={async () => kojo2MigrateEventNames(project)}
-              loadEventArgs={async () => kojo2MigrateEventArgs(project)}
-              onClose={() => migrateEntry.close()}
-              applyPlan={migrateEntry.apply}
-              undoPlan={migrateEntry.undo}
-            />
-          </Suspense>
-        ) : null}
-        {/* `.kojo` → `.kojo1` 改名（LAU-3b）：只有命令面板显式发起才挂载；落地后由
-            `onFilesGone` 换标签路径、`treeRefreshRef` 直通车重列文件树（与文件树内联改名
-            同一套收尾），对话框本身不认识这两条通道。
-            `legacyRenamePaths === null` = 正在列清单：外层 `modal-mask` 已在位。 */}
-        {legacyRenameOpen ? (
-          <Suspense fallback={<div className="modal-mask" data-lazy-mount="kojo1-rename" />}>
-            {kernel !== null && legacyRenamePaths !== null ? (
-              <LazyKojo1RenameDialog
-                io={kernel.io}
-                filePaths={legacyRenamePaths}
-                guard={guardFileOp}
-                onClose={closeLegacyRename}
-                onRenamed={(renamed) => {
-                  onFilesGone([], renamed);
-                  treeRefreshRef.current?.();
-                }}
-                notify={(message) => notify({ kind: 'info', message })}
-              />
-            ) : (
-              <div className="modal-mask" data-lazy-mount="kojo1-listing" />
-            )}
           </Suspense>
         ) : null}
       </div>

@@ -39,7 +39,6 @@ export type {
 /* ---- 制品计划（`.kojo` 内存转译 + 派生物判等，永不改工作区） ---- */
 export {
   isKojo2Source,
-  isKojoSource,
   KOJO2_NOTICE_MAX_PATHS,
   KOJO2_PROBE_FAILED_NOTICE,
   kojo2UntranspiledNotice,
@@ -52,9 +51,7 @@ export type {
   ArtifactEntry,
   ArtifactPlan,
   ArtifactSource,
-  IgnoredDerivedArtifact,
   Kojo2UntranspiledSource,
-  KojoCompiler,
 } from './artifact';
 
 /* ---- 落盘编码策略（三条写路的 BOM / 换行 / 末尾换行的**唯一陈述处**） ---- */
@@ -174,7 +171,7 @@ export {
 export type { KojoLangDoc, KojoLangDocChoice, KojoLangDocProvider, KojoScaffoldFn } from './lang-doc';
 
 /* ---- 发布向导 + 发布纯函数（包 id / 版本 / 许可投影 / 进度文案） ---- */
-export { createPublishKojoWizard, ignoredDerivedNote, ZIP_ENTRY_COPY } from './publish-wizard';
+export { createPublishKojoWizard, ZIP_ENTRY_COPY } from './publish-wizard';
 export type { PublishKojoWizardDeps } from './publish-wizard';
 export {
   buildPublishDraft,

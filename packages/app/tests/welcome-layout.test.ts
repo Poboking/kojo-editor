@@ -131,21 +131,20 @@ describe('欢迎页 · ERB 编辑器优先入口', () => {
 });
 
 describe('欢迎页 · 内容面不缩水', () => {
-  it('四张教程卡（口上教程 / 语法教程 / Kojo 2.0 语言教程 / 语法全表）按阅读顺序排', () => {
+  it('三张教程卡（口上教程 / Kojo 2.0 语言教程 / 语法全表）按阅读顺序排（sugar 语法教程卡随 kojo1 退场删除）', () => {
     const html = render();
-    expect(html.match(/class="welcome-tutorial"/g)).toHaveLength(4);
+    expect(html.match(/class="welcome-tutorial"/g)).toHaveLength(3);
     expect(html).toContain('口上教程');
-    expect(html).toContain('语法教程');
     expect(html).toContain('Kojo 2.0 语言教程');
     expect(html).toContain('语法全表');
-    // 顺序 = 工作流 → v1 写法 → 2.0 写法 → 查表（插错一格就是让作者先读错的那本）
+    // 顺序 = 工作流 → 2.0 写法 → 查表（插错一格就是让作者先读错的那本）
     const at = (title: string): number => html.indexOf(`welcome-tutorial-title">${title}<`);
-    const order = ['口上教程', '语法教程', 'Kojo 2.0 语言教程', '语法全表'].map(at);
+    const order = ['口上教程', 'Kojo 2.0 语言教程', '语法全表'].map(at);
     for (const [i, pos] of order.entries()) expect(pos, `第 ${i + 1} 张卡没找到`).toBeGreaterThan(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
-  it('第四卡只发语义 id `kojo2`，且如实交代"默认档就是 2.0"', () => {
+  it('Kojo 2.0 卡只发语义 id `kojo2`，且如实交代"默认档就是 2.0"', () => {
     const kojo2 = WELCOME_TUTORIALS.find((t) => t.id === 'kojo2');
     expect(kojo2).toBeDefined();
     expect(kojo2!.title).toBe('Kojo 2.0 语言教程');
@@ -157,15 +156,15 @@ describe('欢迎页 · 内容面不缩水', () => {
     expect(kojo2!.blurb).toContain('默认档');
     expect(kojo2!.blurb).toContain('2.0');
     expect(kojo2!.blurb).not.toMatch(/v\d/);
-    // 四张卡都是语义 id，宿主不许在这里认识任何 overlay 贡献名
-    expect(WELCOME_TUTORIALS.map((t) => t.id)).toEqual(['kojo', 'sugar', 'kojo2', 'reference']);
+    // 三张卡都是语义 id，宿主不许在这里认识任何 overlay 贡献名（sugar 语法教程卡已随 kojo1 退场删除）
+    expect(WELCOME_TUTORIALS.map((t) => t.id)).toEqual(['kojo', 'kojo2', 'reference']);
   });
 
-  it('提供方不在场（内核未装配）⇒ 四张卡一律 disabled 且带人话 title，不静默空点', () => {
-    // 新加的那张走的必须是同一条开合判据（`tutorialsOpenable`）：不许出现"点得动却没浮层"的第四路入口
-    expect(render().match(/class="welcome-tutorial" disabled/g)).toBeNull(); // 就绪态：四枚都可点
+  it('提供方不在场（内核未装配）⇒ 三张卡一律 disabled 且带人话 title，不静默空点', () => {
+    // 三张卡走同一条开合判据（`tutorialsOpenable`）：不许出现"点得动却没浮层"的入口
+    expect(render().match(/class="welcome-tutorial" disabled/g)).toBeNull(); // 就绪态：三枚都可点
     expect(render({ kernelReady: false }).match(/class="welcome-tutorial" disabled="" title="内核装配中…"/g)).toHaveLength(
-      4,
+      3,
     );
   });
 
@@ -310,12 +309,12 @@ describe('欢迎页 · 两态重构：首屏只留三件事', () => {
     expect(main!.querySelector('section.welcome-fold.welcome-recent-files')).not.toBeNull();
   });
 
-  it('教程入口只剩一条：折叠组唯一，四张卡全部收在 <details> 内', () => {
+  it('教程入口只剩一条：折叠组唯一，三张卡全部收在 <details> 内', () => {
     const doc = parse(render());
     expect(doc.querySelectorAll('.welcome-tutorials')).toHaveLength(1);
     expect(doc.querySelectorAll('summary .welcome-side-title')).toHaveLength(1);
     const cards = doc.querySelectorAll('.welcome-tutorial');
-    expect(cards).toHaveLength(4); // 折叠是收起不是卸载——这条与上面的 4 枚计数同源
+    expect(cards).toHaveLength(3); // 折叠是收起不是卸载——这条与上面的 3 枚计数同源
     for (const c of Array.from(cards)) {
       expect(
         hasAncestor(c, 'DETAILS'),

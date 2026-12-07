@@ -111,8 +111,6 @@ export interface AutosaveGateInput {
   readonly saveWarningPending: boolean;
   /** 外部改动与本地脏冲突、尚未被用户处置 */
   readonly externalChangePending: boolean;
-  /** 糖视图挂着（派生显示，不落盘） */
-  readonly sugarView: boolean;
   /** 写允许域口径与保存按钮一致（不可写就**不触发**，避免自动弹授权框骚扰） */
   readonly writable: boolean;
 }
@@ -124,7 +122,6 @@ export type AutosaveDecision =
   | 'saving'
   | 'needs-choice'
   | 'external-change'
-  | 'sugar-view'
   | 'readonly';
 
 /**
@@ -137,7 +134,6 @@ export function decideAutosave(input: AutosaveGateInput): AutosaveDecision {
   if (input.saving) return 'saving';
   if (input.saveWarningPending) return 'needs-choice';
   if (input.externalChangePending) return 'external-change';
-  if (input.sugarView) return 'sugar-view';
   if (!input.writable) return 'readonly';
   return 'run';
 }

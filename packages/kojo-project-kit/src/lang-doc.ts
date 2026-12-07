@@ -4,16 +4,14 @@
  * ## 这条反馈说的是什么
  *
  * 新建口上项目时只有糖写法一条路，作者想要"从原生就开始写"就没有选项。
- * 本模块把这件事变成**作者看得见的一格**：原生写法（缺省）/ Kojo 2.0 写法（可选）/
- * kojo1 封存写法。
+ * 本模块把这件事变成**作者看得见的一格**：原生写法（缺省）/ Kojo 2.0 写法（可选）。
  *
  * ## 为什么住共享层（而不是某个 adapter）
  *
- * 「2.0 / 原生 / 封存」是**表层 DSL 与引擎**的关系，不是某个游戏的约定：三种扩展名
- * 都由契约层单源给出（`KOJO_SOURCE_EXTENSION`、`ERB_BODY_EXTENSIONS` 与
- * `KOJO_LEGACY_SOURCE_EXTENSION`），与 `new-item.ts` 里那两条「新建口上文件 /
- * 新建 ERB 文件」菜单项同源同判据。因此这一档**游戏无关**：哪个游戏想支持就声明，
- * 不想支持就不声明。
+ * 「2.0 / 原生」是**表层 DSL 与引擎**的关系，不是某个游戏的约定：两种扩展名
+ * 都由契约层单源给出（`KOJO_SOURCE_EXTENSION` 与 `ERB_BODY_EXTENSIONS`），与
+ * `new-item.ts` 里那两条「新建口上文件 / 新建 ERB 文件」菜单项同源同判据。
+ * 因此这一档**游戏无关**：哪个游戏想支持就声明，不想支持就不声明。
  *
  * ## 一条纪律：扩展名一律现算，不许手抄
  *
@@ -22,24 +20,20 @@
  * `tests/lang-doc.test.ts` 按行 + 处数钉死这条边界（多一处即红）。
  */
 
-import {
-  ERB_BODY_EXTENSIONS,
-  KOJO_LEGACY_SOURCE_EXTENSION,
-  KOJO_SOURCE_EXTENSION,
-} from '@kojo/plugin-api';
+import { ERB_BODY_EXTENSIONS, KOJO_SOURCE_EXTENSION } from '@kojo/plugin-api';
 import type { ScaffoldFileSet } from '@kojo/plugin-api';
 import type { KojoScaffoldDraft } from './new-project-wizard';
 
-/** 语言档取值（`kojo2` = Kojo 2.0 现行写法；`native` = 只有原生语法；`sugar` = kojo1 封存写法） */
-export type KojoLangDoc = 'kojo2' | 'native' | 'sugar';
+/** 语言档取值（`kojo2` = Kojo 2.0 现行写法；`native` = 只有原生语法） */
+export type KojoLangDoc = 'kojo2' | 'native';
 
 /**
  * 取值清单（顺序即向导下拉顺序：默认档在前）。
  *
  * **2026-11-28 P1-3**：普通新项目回到原生 ERB；Kojo 2.0 保留为显式可选项，
- * 仍带「不转译 / 导出部署读不到」警示；糖档继续封存。
+ * 仍带「不转译 / 导出部署读不到」警示。kojo1 封存档已随语言一起删除（2026-12-05）。
  */
-export const KOJO_LANG_DOC_VALUES: readonly KojoLangDoc[] = ['native', 'kojo2', 'sugar'];
+export const KOJO_LANG_DOC_VALUES: readonly KojoLangDoc[] = ['native', 'kojo2'];
 
 /** 缺省档 = 原生（理由见 {@link KOJO_LANG_DOC_VALUES}） */
 export const DEFAULT_KOJO_LANG_DOC: KojoLangDoc = 'native';
@@ -48,15 +42,12 @@ export const DEFAULT_KOJO_LANG_DOC: KojoLangDoc = 'native';
  * 该档起手文件的扩展名（**唯一取值口**）。
  *
  * - kojo2 档 = **2.0 主场**源扩展名（契约层 `KOJO_SOURCE_EXTENSION`）；
- * - 糖档 = **封存层**源扩展名：起手模板是 kojo1 写法，塞进 2.0 的主扩展名
- *   就是一份解析不了的文件；
  * - 原生档 = 引擎预载的**正文**方言扩展名第一项，取大写形态——引擎按大小写不敏感
  *   收文件，而本仓在盘上/产物名上一贯写大写形态（`resolveSugarTarget` 的产物名也是它），
  *   故这里现算 `.toUpperCase()`，不在任何消费方手抄。
  */
 export function kojoLangDocExtension(doc: KojoLangDoc): string {
   if (doc === 'kojo2') return KOJO_SOURCE_EXTENSION;
-  if (doc === 'sugar') return KOJO_LEGACY_SOURCE_EXTENSION;
   const body = ERB_BODY_EXTENSIONS[0];
   if (body === undefined) throw new Error('ERB 正文扩展名清单为空：无法给原生档定扩展名。');
   return body.toUpperCase();
@@ -70,12 +61,7 @@ export interface KojoLangDocChoice {
 }
 
 /**
- * 三档的作者面文案（**去黑话**）。
- *
- * 糖档那句是把 adapter `scaffold.ts` 头注里"先不要替作者收窄表达"那段只有开发者
- * 看得到的理由，翻成作者在向导里看得见的一句话——**选了糖也能逐行直写原生**；
- * 这一寸不说明，作者就会以为"用不了原生"而绕路（本条反馈的原始症状）。
- * 原生档如实标为老路径。
+ * 两档的作者面文案（**去黑话**）。
  *
  * 2.0 档那句「导出 / 部署链还没接到 2.0」**不再写在说明行里**（KW-1，2026-11-02）：
  * 同一件事由 {@link kojo2TierWarning} 长成了**拦路警示 + 一键切换**，摆在选完就看得见的位置。
@@ -95,13 +81,6 @@ export const KOJO_LANG_DOC_CHOICES: readonly KojoLangDocChoice[] = [
       `起手文件是 ${kojoLangDocExtension('kojo2')}：Kojo 2.0 现行写法（行首 # @ > ? ! 决定这一行是什么），` +
       '第一枚文件就带一份能直接继续写的 2.0 正文。',
   },
-  {
-    value: 'sugar',
-    label: `kojo1 封存写法（${kojoLangDocExtension('sugar')}，仅维护老工程）`,
-    hint:
-      `起手文件是 ${kojoLangDocExtension('sugar')}：kojo1 已封存（只等删除），只能用旧写法；` +
-      `导出或部署时转成游戏认得的 ${kojoLangDocExtension('native')}。新作品请选原生写法。`,
-  },
 ];
 
 /** 取值不认识（缺省 / 越界）一律回落缺省档，不猜、不静默造新档 */
@@ -120,14 +99,14 @@ export function normalizeKojoLangDoc(doc: KojoLangDoc | undefined | null): KojoL
  * 与 `artifact.ts` 的 `kojo2UntranspiledNotice` 是**同一件事的两个时刻**：
  * 这里是"还没开始写"，那里是"要发出去了"；两句都由扩展名单源现算，不许手抄。
  *
- * 非 2.0 档 → `null`（原生与封存两条腿今天都能进游戏，不制造噪音）。
+ * 非 2.0 档 → `null`（原生这条腿今天就能进游戏，不制造噪音）。
  */
 export function kojo2TierWarning(doc: KojoLangDoc | undefined | null): string | null {
   if (doc !== 'kojo2') return null;
   return (
     `注意：Kojo 2.0 写法（起手文件 ${kojoLangDocExtension('kojo2')}）这一版不会被转译——` +
     `导出与部署都会原样带上它、都不报错，而游戏里读不到任何东西。` +
-    `急着让稿子进游戏，请改用「${kojoLangDocChoice('native').label}」或「${kojoLangDocChoice('sugar').label}」。`
+    `急着让稿子进游戏，请改用「${kojoLangDocChoice('native').label}」。`
   );
 }
 
@@ -159,9 +138,7 @@ export function kojoLangDocPreviewParenthesis(doc: KojoLangDoc | undefined | nul
   const value = normalizeKojoLangDoc(doc);
   const ext = kojoLangDocExtension(value);
   if (value === 'kojo2') return `（${ext}，Kojo 2.0 写法，带一份能解析的起手正文）`;
-  return value === 'sugar'
-    ? `（${ext}，kojo1 封存写法，可写糖也可写原生 ERB）`
-    : `（${ext}，只写原生语法、不经转译）`;
+  return `（${ext}，只写原生语法、不经转译）`;
 }
 
 /** 脚手架供数函数（`NewKojoProjectWizardDeps.scaffold` 的形状，此处再述一次以免循环依赖） */

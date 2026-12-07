@@ -11,9 +11,8 @@
  *    全在 `.monaco-editor` 里，它们的右键必须继续归 Monaco 的原生菜单。
  *    **允许**的是 Monaco 自己的 `ed.onContextMenu(...)` 通知（拿不到抑制默认行为的能力，
  *   1023 批用它做"右键落点跟随光标、不动选区"），只钉它不许 `preventDefault`；
- * ③ 外框确实带面属性：工具条 `data-context-surface="editor"`、预览横幅
- *    `sugar-preview`（且只在预览在屏时挂），而 Monaco 的宿主节点（`.editor-body`）
- *    **不带**任何面属性。
+ * ③ 外框确实带面属性：上下文带 `data-context-surface="editor"`，而 Monaco 的宿主节点
+ *    （`.editor-body`）**不带**任何面属性。（kojo1 退场：糖预览横幅 `sugar-preview` 面已整条删除。）
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -107,11 +106,6 @@ describe('外框：面属性挂在对的节点上', () => {
   it('上下文带（原工具条）是 editor 面的根元素', () => {
     expect(pane).toContain('className="editor-crumb-band" data-context-surface="editor"');
     expect(pane).not.toContain('className="editor-toolbar"');
-  });
-
-  it('预览横幅是 sugar-preview 面的根元素，且只在预览在屏时挂属性', () => {
-    expect(pane).toContain("data-context-surface={sugarPreviewing ? 'sugar-preview' : undefined}");
-    expect(pane).toContain('const sugarPreviewing = sugarView && sugarStats !== null;');
   });
 
   it('编辑器组带 data-editor-group（分屏两实例各自认领自己的菜单上下文）', () => {

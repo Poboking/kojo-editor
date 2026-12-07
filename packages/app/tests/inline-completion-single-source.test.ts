@@ -170,7 +170,10 @@ describe('② sharedSuggestGates 逐条判得住（两侧共用同一张真值�
   it('只读 / 预览 / 台词 / 旁白 / 注释 / 字符串这一族"一律不弹"由两枚判据分持：共用七条 + 语言代码位门', () => {
     // ①–⑤⑫ 走共用函数（上面逐条已判）；台词 / 旁白 / 注释 / 字符串走 codeViewAt（语言侧真源）
     expect(TRIGGER).toContain('export function codeViewAt(');
-    expect(TRIGGER).toContain('kojoCodePositionAt(line, column)');
+    // kojo1 退场（2026-12-05）：旧 `.kojo` 台词 / 旁白 / 注释探针 `kojoCodePositionAt` 已随 v1 链删除，
+    // 语言代码位门只剩 ERB 串 / 注释门；这里反向钉死旧探针的**调用 / 定义形态**不许复活
+    // （源码头注里保留的历史说明文字不算复活；不是放宽，是把糖断言换成退场闸）。
+    expect(TRIGGER).not.toMatch(/\bkojoCodePositionAt\s*\(/);
     expect(TRIGGER).toContain("erbCompletionGate(line, column) !== 'in-string'");
     // 内联侧确实把它用上了（弹窗侧的答案位由⑩兜，内联侧没有⑩ ⇒ 必须直接问这一枚）
     expect(HOST).toContain('codeViewAt(languageId, lineText, column)');

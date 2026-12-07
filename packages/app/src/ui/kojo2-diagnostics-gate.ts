@@ -1,99 +1,71 @@
 /**
- * Kojo 2.0 **诊断/问题归属 + 路由入口**的纯判据（K2 batch-3 · K2-CUTOVER-ROUTE 收口）。
+ * Kojo 2.0 **诊断/问题归属**的纯判据（K2 batch-3）。
  *
  * ## 为什么单独成文件
  *
- * `EditorPane.tsx` 是冲突热点，它只需要"这一份文件的波浪线归不归 2.0 管"这一个布尔，
+ * `EditorPane.tsx` 是冲突热点，它只需要“这一份文件的波浪线归不归 2.0 管”这一个布尔，
  * 不该为了这个布尔把整条诊断链路（core 编译 + eraTW backend）静态拖进自己的模块图。
  * 判据本身零副作用、零 Monaco、node 可单测。
  *
- * ## 判据 = 路由，不是扩展名（K2-CUTOVER-ROUTE）
+ * ## 2026-12-05 双轨切流退场后的口径
  *
- * 切流控制器 `ui/kojo2-cutover.ts` 的 `route({ filePath, source })` 已经把
- * "override 当家 → 扩展名 → 阶段 → 内容指纹"这条口诀实现完了；这里只做两件事：
- * ① 把"path+source → route"的读取收敛到**这一处**（{@link kojo2RouteFor} /
- *    {@link kojo2RouteForText} / {@link kojo2RouteForPath}），消费方不再各拼一次
- *    `controller.route(...)` 或 `decideKojo2Route(...)`；
- * ② 从路由结论里取"归不归 2.0"（{@link kojo2OwnsRoute} = `kind === 'resolved' &&
- *    parser === 'kojo2'`）。
+ * `.kojo` 是唯一 kojo 源语言，**扩展名即归属、无条件成立**：
+ * - `.kojo` ⇒ `resolved` / `parser: 'kojo2'`，诊断由 2.0 链路独占；
+ * - 其余文件（`.erb` / `.json` / 不存在的扩展名等）⇒ `unresolved` / `kojo-v1`，不归 2.0。
  *
- * 这样 `2.0-default` 阶段下"内容已经是 2.0 写法"的 `.kojo` 也归 2.0 管——语言面与诊断面
- * 从此同一条判据，不会一个重挂、一个不认。
+ * 切流控制器、stage、per-file override、`KOJO_V1_FILE_EXTENSION` 与正文指纹路由已随
+ * 双轨档位整条删除；本模块不再读开关、不读阶段、不读正文。
  *
  * ## 三处消费同一个答案
  *
  * - `EditorPane.refreshMarkers`：`true` ⇒ **让路**（v1 装饰轮不发布，否则它整档写空会把
  *   2.0 刚上账的问题抹掉）；
- * - `use-monaco-instance.ts`：`true` ⇒ 装诊断接线；
- * - `kojo2-problem-wiring.ts`：活动 model 判定改用 {@link kojo2RouteForPath} /
- *   {@link kojo2RouteForText}（带正文判据与 EditorPane 同源）。
- *
- * ## 只有路径时怎么办（EditorPane 那一腿）
- *
- * LAU-3b-FLIP 之后路由**只认扩展名**，不再有"要正文才能定归属"这一档：带正文与只带路径
- * 得到的是同一个结论，备忘表照旧保留（它同时承担 override 的登记与失效），但不会再出现
- * `needs-content`——`kojo2OwnsDiagnostics(path)` 与带正文那一路同源同值。
- *
- * ## 诊断是语言面（K2-SURFACE-DEFAULT）
- *
- * 波浪线是**只读呈现**：`.kojo` / `.kojo2` 一打开就归 2.0 管，阶段 `v1-only` 也一样
- * （开关只管写回 / 迁移 / 封存层可不可见）。真正的归属判据只有路由：`.kojo` / `.kojo2`
- * 恒为 2.0，`.kojo1` 恒为 kojo1。
+ * - `editor-pane/use-monaco-instance.ts`：`true` ⇒ 装诊断接线 / 预览宿主；
+ * - `kojo2-problem-wiring.ts`：活动 model 判定用 {@link kojo2RouteForPath}。
  */
-import {
-  KOJO_V1_FILE_EXTENSION,
-  KOJO2_FILE_EXTENSIONS,
-  decideKojo2Route,
-  extensionOf,
-  getKojo2CutoverController,
-  normalizePathKey,
-  type Kojo2CutoverStage,
-  type Kojo2Parser,
-  type Kojo2RouteDecision,
-} from './kojo2-cutover';
-import { resolveKojo2CutoverStage } from './kojo2-flag';
 import { isKojo2Path } from './kojo2-open';
 
 /**
- * 2.0 诊断面开没开 —— **恒 true**（K2-SURFACE-DEFAULT：波浪线是语言面）。
+ * 2.0 诊断面开没开 —— **恒 true**（波浪线是语言面：`.kojo` 一打开就归 2.0 管）。
  *
- * 保留这枚函数是为了不给"诊断接线"单独开一条装配分支：调用方照旧问它，答案不再由切流
- * 阶段决定。归属仍逐文件判（{@link kojo2OwnsDiagnostics}）：`.kojo2` 恒归 2.0，`.kojo`
- * 在 `v1-only` / `dual` 下按 v1。
+ * 保留这枚函数是为了不给“诊断接线”单独开一条装配分支：调用方照旧问它，答案恒为真。
+ * 归属仍逐文件判（{@link kojo2OwnsDiagnostics}）。
  */
 export function kojo2DiagnosticsEnabled(): boolean {
   return true;
 }
 
 /**
- * 纯扩展名判据（**不读开关**）：只回答"这是不是 `.kojo2`"。
+ * 纯扩展名判据：只回答“这是不是 `.kojo`”。
  *
- * 给热路径用（诊断接线在每次击键上判目标）：开关在装配那一刻已经读过一次，没必要每个
- * 事件再摸一次 localStorage。判据与 `languages.ts` 的 descriptor 同一条（最后一段扩展名、
- * 大小写不敏感）。
+ * 给热路径用（诊断接线在每次击键上判目标）。判据与 `languages.ts` 的 descriptor 同一条
+ * （最后一段扩展名、大小写不敏感）。
  */
 export function isKojo2DiagnosticsPath(filePath: string): boolean {
   return isKojo2Path(filePath);
 }
 
 /**
- * 便宜预筛：这份路径**可能**归 2.0 管吗（扩展名 + 显式破例；不读阶段 / 开关 / 正文）。
+ * 便宜预筛：这份路径**可能**归 2.0 管吗（扩展名）。
  *
- * 热路径（每次击键）先用它挡掉 `.erb` / `.json` 之类：路由要读生效阶段（摸一次
- * `localStorage.getItem`），不该为"根本不可能归 2.0"的文件每键摸一次。
- * 带 override 的文件一律放行（override 当家，`.erb` 也可能被钉成 2.0）——
- * 放行只多问一次路由，不会多判一个结论。它**不是**判据，真正归不归由
- * {@link kojo2RouteForPath} 定。
+ * 热路径（每次击键）先用它挡掉 `.erb` / `.json` 之类；它**不是**最终判据，
+ * 真正归不归由 {@link kojo2RouteForPath} / {@link kojo2OwnsDiagnostics} 定。
  */
 export function isKojo2RouteablePath(filePath: string): boolean {
-  const extension = extensionOf(filePath);
-  if (KOJO2_FILE_EXTENSIONS.includes(extension) || extension === KOJO_V1_FILE_EXTENSION) {
-    return true;
-  }
-  return getKojo2CutoverController().getOverride(filePath) !== null;
+  return isKojo2Path(filePath);
 }
 
-/** 路由结论里"问题是否由 2.0 诊断链路独占"（唯一判据，别在调用方再写一遍 `parser ===`） */
+/** 路由结论里的解析器面（切流退场后只剩 2.0 与“非 2.0”两档） */
+export type Kojo2Parser = 'kojo2' | 'kojo-v1';
+
+/** 一份路径的路由结论（`kind` + `parser` 是消费方唯一在读的两格） */
+export interface Kojo2RouteDecision {
+  readonly kind: 'resolved' | 'unresolved';
+  readonly parser: Kojo2Parser;
+  readonly filePath: string;
+}
+
+/** 路由结论里“问题是否由 2.0 诊断链路独占”（唯一判据，别在调用方再写一遍 `parser ===`） */
 export function kojo2OwnsRoute(route: Kojo2RouteDecision): boolean {
   return route.kind === 'resolved' && route.parser === 'kojo2';
 }
@@ -113,10 +85,6 @@ export interface Kojo2RouteForOptions {
    * 所以 model URI 优先；URI 缺席时才回落到它）。
    */
   readonly filePath?: string;
-  /** 一次性破例（缺省 = 用控制器里存好的那份） */
-  readonly override?: Kojo2Parser | null;
-  /** 指定阶段（缺省 = `resolveKojo2CutoverStage()` 的生效阶段） */
-  readonly stage?: Kojo2CutoverStage;
 }
 
 /** 从 model 取路径（URI 优先；没有 URI / 空串时回落 `fallback`，都没有 = 空串） */
@@ -131,136 +99,48 @@ export function pathOfKojo2RouteModel(
 }
 
 /**
- * 只按**路径 + override** 路由（不读正文；不碰备忘）。
+ * 只按**路径扩展名**路由（不读正文、不读开关 / 阶段 / override）。
  *
- * LAU-3b-FLIP 之后扩展名即归属：`.kojo` / `.kojo2` ⇒ `parser: 'kojo2'`，`.kojo1` ⇒
- * `kojo-v1`，与正文无关，也不会再返回 `needs-content`。
+ * `.kojo` ⇒ `resolved` / `kojo2`；其余 ⇒ `unresolved` / `kojo-v1`。
  */
 export function kojo2RouteForPath(filePath: string): Kojo2RouteDecision {
-  const controller = getKojo2CutoverController();
-  return decideKojo2Route({
-    stage: resolveKojo2CutoverStage(),
-    filePath,
-    override: controller.getOverride(filePath),
-  });
-}
-
-/** 阶段脏值 / 缺省一律回生效阶段（失败方向与 `stageFromLegacyKojo2Flag` 同一条：少露） */
-function stageOrDefault(stage: Kojo2CutoverStage | undefined): Kojo2CutoverStage {
-  return stage ?? resolveKojo2CutoverStage();
+  const path = typeof filePath === 'string' ? filePath : '';
+  if (isKojo2Path(path)) {
+    return { kind: 'resolved', parser: 'kojo2', filePath: path };
+  }
+  return { kind: 'unresolved', parser: 'kojo-v1', filePath: path };
 }
 
 /**
- * **path + source → route** 的唯一入口（K2-CUTOVER-ROUTE）。
- *
- * - `source === undefined` ⇒ 相当于 {@link kojo2RouteForPath}（结论与带正文相同）；
- * - 结论照旧记进"只有路径"的备忘（override 的登记与失效走同一张表）；
- * - 一次性 `override` 的结果不记备忘（那不是"这份文件的稳定事实"）。
+ * **path + source → route** 的入口（`source` 保留在签名里以兼容既有调用形；
+ * 切流退场后归属只认扩展名，正文不参与判定）。
  */
 export function kojo2RouteForText(
   filePath: string,
-  source: string | undefined,
-  options: Kojo2RouteForOptions = {},
+  _source: string | undefined,
+  _options: Kojo2RouteForOptions = {},
 ): Kojo2RouteDecision {
-  const controller = getKojo2CutoverController();
-  const stage = stageOrDefault(options.stage);
-  const decision = controller.routeAt(stage, {
-    filePath,
-    ...(source === undefined ? {} : { source }),
-    ...(options.override === undefined ? {} : { override: options.override }),
-  });
-  if (source !== undefined && options.override === undefined && decision.kind !== 'needs-content') {
-    rememberRoute(decision, stage, controller.getOverride(filePath));
-  }
-  return decision;
+  return kojo2RouteForPath(filePath);
 }
 
 /**
- * 一份 model 的路由（**小包装**：路径取 URI、正文取 `getValue()`，一次读全）。
- *
- * 正文取不到（model 已在销毁途中）⇒ 按"没有正文"路由——结论不变（扩展名说了算），
- * 只是调用方那一拍没有正文可诊断。
+ * 一份 model 的路由（**小包装**：路径取 URI；正文不再参与判定，故不调 `getValue()`）。
  */
 export function kojo2RouteFor(
   model: Kojo2RouteModelLike,
   options: Kojo2RouteForOptions = {},
 ): Kojo2RouteDecision {
   const filePath = pathOfKojo2RouteModel(model, options.filePath);
-  let source: string | undefined;
-  try {
-    source = model.getValue();
-  } catch {
-    source = undefined;
-  }
-  return kojo2RouteForText(filePath, source, options);
-}
-
-/* ============================== 只有路径时的结论备忘 ============================== */
-
-/**
- * 一份"带正文的路由结论"（只服务 {@link kojo2OwnsDiagnostics} 的路径形入参）。
- *
- * 上限很小：诊断只关心"同时开着的标签"这一量级，超出按最久未用丢——绝不无界增长。
- * 阶段 / override 一变，旧结论立即失效（比较两张事实，不靠显式清表）。
- */
-interface Kojo2RouteMemoEntry {
-  readonly stage: Kojo2CutoverStage;
-  readonly override: Kojo2Parser | null;
-  readonly decision: Kojo2RouteDecision;
-}
-
-const KOJO2_ROUTE_MEMO_LIMIT = 16;
-const routeMemo = new Map<string, Kojo2RouteMemoEntry>();
-
-/** 备忘键：与 override 的路径归一同一口径（分隔符 / 大小写差异下同一个文件必须命中） */
-function routeMemoKey(filePath: string): string {
-  return normalizePathKey(filePath).toLowerCase();
-}
-
-function rememberRoute(
-  decision: Kojo2RouteDecision,
-  stage: Kojo2CutoverStage,
-  override: Kojo2Parser | null,
-): void {
-  if (decision.filePath.length === 0) return;
-  const key = routeMemoKey(decision.filePath);
-  routeMemo.delete(key); // 重插到队尾：Map 插入序就是这里的 LRU
-  routeMemo.set(key, { stage, override, decision });
-  while (routeMemo.size > KOJO2_ROUTE_MEMO_LIMIT) {
-    const oldest = routeMemo.keys().next();
-    if (oldest.done) break;
-    routeMemo.delete(oldest.value);
-  }
-}
-
-/** 读备忘；阶段 / override 对不上 ⇒ 当作没有（旧阶段 / 旧破例的结论不许续命） */
-function recallRoute(filePath: string): Kojo2RouteDecision | null {
-  const entry = routeMemo.get(routeMemoKey(filePath));
-  if (entry === undefined) return null;
-  if (entry.stage !== resolveKojo2CutoverStage()) return null;
-  if (entry.override !== getKojo2CutoverController().getOverride(filePath)) return null;
-  return entry.decision;
-}
-
-/**
- * 丢掉"只有路径"的备忘（**只给测试 / 宿主重启**）。
- *
- * 正常失效不靠它：每条备忘都带阶段与 override，比较不过就不采信。
- */
-export function clearKojo2RouteMemo(): void {
-  routeMemo.clear();
+  return kojo2RouteForPath(filePath);
 }
 
 /* ============================== 归属判据 ============================== */
 
-/** `kojo2OwnsDiagnostics` 的对象形入参（`source` 缺省 = 只有路径） */
+/** `kojo2OwnsDiagnostics` 的对象形入参（`source` 缺省 = 只有路径；退场后仅为兼容保留） */
 export interface Kojo2DiagnosticsOwnershipInput {
   /** 目标文件路径（与 `EditorPane` / model URI 同一写法均可） */
   readonly path: string;
-  /**
-   * 文件正文（可选；LAU-3b-FLIP 之后归属只认扩展名，正文只影响"这一拍有没有内容可诊断"）。
-   * 缺省 = 用最近一次带正文路由的备忘；备忘也没有 ⇒ 直接按路径路由（结论相同）。
-   */
+  /** 文件正文（可选；归属只认扩展名，正文不影响结论） */
   readonly source?: string;
 }
 
@@ -268,11 +148,10 @@ export interface Kojo2DiagnosticsOwnershipInput {
  * 这一份文件的问题是否由 2.0 诊断链路**独占**。
  *
  * 兼容两种入参（旧调用点 `EditorPane.refreshMarkers` 只传路径，逐字不用改）：
- * - `kojo2OwnsDiagnostics(path)` —— 路径形：先读带正文的备忘，没有就按路径路由；
- * - `kojo2OwnsDiagnostics({ path, source })` —— 对象形：按正文路由（结论进备忘）。
+ * - `kojo2OwnsDiagnostics(path)` —— 路径形；
+ * - `kojo2OwnsDiagnostics({ path, source })` —— 对象形（`source` 不参与判定）。
  *
- * 判据 = 路由结论的 parser 是 `kojo2`。`.kojo1` / 非 kojo 文件 / 被 override 钉回 v1 ⇒
- * `false`，调用方照原样继续（v1 诊断不让路）。
+ * 判据 = 路由结论的 parser 是 `kojo2`。非 `.kojo` 文件 ⇒ `false`，调用方照原样继续。
  */
 export function kojo2OwnsDiagnostics(filePath: string): boolean;
 export function kojo2OwnsDiagnostics(input: Kojo2DiagnosticsOwnershipInput): boolean;
@@ -280,12 +159,7 @@ export function kojo2OwnsDiagnostics(input: string | Kojo2DiagnosticsOwnershipIn
   if (!kojo2DiagnosticsEnabled()) return false;
   const path = typeof input === 'string' ? input : input.path;
   if (typeof path !== 'string' || path.length === 0) return false;
-  // 便宜预筛：`.erb` / `.json` 之类连阶段都不必读（判据恒 false，与路由结论一致）
+  // 便宜预筛：`.erb` / `.json` 之类直接 false（与路由结论一致）
   if (!isKojo2RouteablePath(path)) return false;
-  const source = typeof input === 'string' ? undefined : input.source;
-  const route =
-    source === undefined
-      ? (recallRoute(path) ?? kojo2RouteForPath(path))
-      : kojo2RouteForText(path, source);
-  return kojo2OwnsRoute(route);
+  return kojo2OwnsRoute(kojo2RouteForPath(path));
 }

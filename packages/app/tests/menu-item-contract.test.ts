@@ -72,11 +72,8 @@ import {
 } from '../src/ui/diff-view';
 import {
   EDITOR_FRAME_MENU_IDS,
-  PREVIEW_MENU_IDS,
   buildEditorFrameMenu,
-  buildPreviewMenu,
   type EditorFrameMenuContext,
-  type PreviewMenuContext,
 } from '../src/ui/editor-pane/preview-menu';
 import {
   FILE_HISTORY_MENU_IDS,
@@ -336,15 +333,6 @@ const OH_INPUT: OpsHistoryMenuInput = {
   clipboardAvailable: true,
 };
 
-const PREVIEW_CTX: PreviewMenuContext = {
-  previewing: true,
-  hasPreviewText: true,
-  hasSelection: true,
-  canJumpToSource: true,
-  canToggleFold: true,
-  canOpenSettings: true,
-};
-
 const FRAME_CTX: EditorFrameMenuContext = {
   filePath: 'C:/game/ERB/COMMON.ERB',
   canRunCommand: () => true,
@@ -458,13 +446,7 @@ const MENU_CASES: readonly MenuCase[] = [
   { face: '操作历史', variant: '面板级', items: buildOpsHistoryMenu({ row: null, clipboardAvailable: true })!.items },
   { face: '操作历史', variant: '忙碌中', items: buildOpsHistoryMenu({ ...OH_INPUT, row: { ...OH_INPUT.row!, busy: true } })!.items },
 
-  // 预览 / 编辑器外框
-  { face: '预览', variant: '满能力', items: buildPreviewMenu(PREVIEW_CTX) },
-  {
-    face: '预览',
-    variant: '无选区无折叠',
-    items: buildPreviewMenu({ ...PREVIEW_CTX, hasSelection: false, canToggleFold: false, canJumpToSource: false, canOpenSettings: false }),
-  },
+  // 编辑器外框（kojo1 糖预览面已随 buildPreviewMenu 整组删除）
   { face: '编辑器外框', variant: '有文件', items: buildEditorFrameMenu(FRAME_CTX) },
   { face: '编辑器外框', variant: '空态', items: buildEditorFrameMenu({ filePath: null, canRunCommand: () => false }) },
 
@@ -570,8 +552,9 @@ describe('项契约 · 12 个面 / 16 个构建器的每一份菜单', () => {
   }
 
   it('夹具覆盖了每个面（防止有人删掉一份夹具后测试"全部通过"）', () => {
-    // 12 个面 + 编辑器外框（预览与外框同住 `preview-menu.ts`，但是两个独立的右键面）
-    expect(new Set(MENU_CASES.map((c) => c.face)).size).toBe(13);
+    // 2026-12-05 kojo1 退场：糖「预览」面（buildPreviewMenu / PREVIEW_MENU_IDS）整组删除，
+    // 面数由 13 降到 12；编辑器外框仍在 `preview-menu.ts`，是独立的存活右键面。
+    expect(new Set(MENU_CASES.map((c) => c.face)).size).toBe(12);
   });
 });
 
@@ -973,14 +956,8 @@ describe('分发覆盖面 · 内联分发器（源码扫描：每个 id 必须�
     });
   });
 
-  it('预览 / 编辑器外框 → EditorPane.tsx 的两个动作函数', () => {
-    const previewItems = buildPreviewMenu(PREVIEW_CTX);
+  it('编辑器外框 → EditorPane.tsx 的动作函数（kojo1 糖预览分发已随 PREVIEW_MENU_IDS 删除）', () => {
     const frameItems = buildEditorFrameMenu(FRAME_CTX);
-    expectHandledInSource('预览', 'EditorPane.tsx', previewItems, {
-      kind: 'const',
-      name: 'PREVIEW_MENU_IDS',
-      keys: Object.keys(PREVIEW_MENU_IDS),
-    });
     expectHandledInSource('编辑器外框', 'EditorPane.tsx', frameItems, {
       kind: 'const',
       name: 'EDITOR_FRAME_MENU_IDS',

@@ -125,9 +125,12 @@ const SCANS = readdirSync(PLUGINS_DIR, { withFileTypes: true })
   .filter((s): s is PackageScan => s !== null);
 
 describe('插件服务登记闭合 · ctx.provide 的键必须在同包 provides[] 在册', () => {
-  it('扫描器本身要被扫到：全仓登记点总数不许无声缩水（本批实测 13 枚）', () => {
+  it('扫描器本身要被扫到：全仓 ctx.provide 登记点总数逐字钉死（kojo1 退场后实测 10 枚）', () => {
     const total = SCANS.reduce((n, s) => n + s.registrations.length, 0);
-    expect(total).toBeGreaterThanOrEqual(13);
+    // 2026-12-05 kojo1 退场：糖插件（kojo-sugar / kojo-lang / ui-sugar-lift / ui-sugar-preview /
+    // ui-sugar-editor）整包删除，其 ctx.provide 登记点随之消失，总数 13 → 10。
+    // 用精确等值而非下限：新增 / 删除登记点必须在此显式改数并写明原因，防静默缩水或膨胀。
+    expect(total).toBe(10);
     // 每个插件包的 provides 面都不许是空的解析结果（真源至少一枚在册键）
     expect(SCANS.some((s) => s.declaredTokens.length > 0)).toBe(true);
   });

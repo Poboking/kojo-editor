@@ -2,7 +2,7 @@
  * 可写性判据单测（KW16 标签色轨批 · 第一步"搬家"的那把尺子，2026-11-02）。
  *
  * 钉两件事：
- *  ① **四态映射**：`author / unlocked / derived / read-only` 各由哪条轴成立、谁压过谁；
+ *  ① **三态映射**：`author / unlocked / read-only` 各由哪条轴成立、谁压过谁；
  *  ② **搬家前后行为逐字相同**：`canEdit` 就是改前那一句 `unlocked || (directMode && isWritable)`
  *     （ADR-0005 两轴合一的轴二读数），短路顺序与 `isWritable` 的调用次数一并钉住——
  *     次数一致才叫"没顺手加一次 IO / 没顺手少问一次"。
@@ -115,27 +115,6 @@ describe('editabilityOf · 四态映射（色轨的输入）', () => {
     expect(RAIL_CLASS).not.toHaveProperty('read-only');
   });
 
-  it('④ 派生只读面（.kojo 预览挂的 model）= `derived`，且排在其余三档之前', () => {
-    const game = editabilityOf(axes({ derivedView: true }));
-    expect(game.grade).toBe('derived');
-    // 预览面本身此刻也可解锁 / 也可在工作区：屏上是派生物这件事优先——色轨说的是"这不是文件本身"
-    const unlocked = editabilityOf(
-      axes({ path: `${GAME_ROOT}/script/a.ERB`, unlockedPaths: new Set([`${GAME_ROOT}/script/a.ERB`]), derivedView: true }),
-    );
-    expect(unlocked.grade).toBe('derived');
-    const inWorkspace = editabilityOf(axes({ path: `${WORKSPACE}/新作.ERB`, derivedView: true }));
-    expect(inWorkspace.grade).toBe('derived');
-  });
-
-  it('`derivedView` 只改档位，不改 `canEdit`（搬家口径的锚：判据那一腿一字不动）', () => {
-    const withFlag = editabilityOf(axes({ derivedView: true }));
-    const withoutFlag = editabilityOf(axes());
-    expect(withFlag.canEdit).toBe(withoutFlag.canEdit);
-    expect(withFlag.inWorkspace).toBe(withoutFlag.inWorkspace);
-    expect(withFlag.grade).toBe('derived');
-    expect(withoutFlag.grade).toBe('read-only');
-  });
-
   it('作者区优先于轴二：工作区文件即使被登记进解锁集合也不给警示色（ADR-0005「轴二只管游戏目录那一份」）', () => {
     const path = `${WORKSPACE}/新作.ERB`;
     const r = editabilityOf(axes({ path, unlockedPaths: new Set([path]) }));
@@ -143,7 +122,7 @@ describe('editabilityOf · 四态映射（色轨的输入）', () => {
   });
 });
 
-describe('editabilityOf · 边界（sav / 预览面 / 不在册路径 / 路径写法）', () => {
+describe('editabilityOf · 边界（sav / 不在册路径 / 路径写法）', () => {
   it('存档目录（落在游戏根之内、但不是作者根）= `read-only`，不给色', () => {
     const r = editabilityOf(axes({ path: `${GAME_ROOT}/sav/slot01.dat` }));
     expect(r.inWorkspace).toBe(false);

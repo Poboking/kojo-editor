@@ -73,7 +73,7 @@ for (const p of walk(SRC)) {
  * 行号闸会在别人往上游加行时假红。
  */
 const SUB_RUNG_LEDGER: readonly string[] = [
-  ...Array.from({ length: 10 }, () => 'styles-project.css font-size: 10px;'),
+  ...Array.from({ length: 8 }, () => 'styles-project.css font-size: 10px;'),
   'styles-project.css font-size: 9px;',
 ];
 
@@ -101,15 +101,12 @@ describe('裸 font-size: Npx 现状（非 token 文件）', () => {
     );
   });
 
-  it('轻档（styles.css）零裸字号；本批收掉的那处（.cmfill-code）已是 --fs-0', () => {
+  it('轻档（styles.css）零裸字号；.cmfill-code 已随条件矩阵填格子整段删除', () => {
     const light = readFileSync(path.join(SRC, 'styles.css'), 'utf8');
     expect(light.match(/font-size:\s*\d+(\.\d+)?px/g) ?? [], 'styles.css 里冒出裸字号').toHaveLength(0);
     const heavy = readFileSync(path.join(SRC, 'styles-project.css'), 'utf8');
-    const i = heavy.indexOf('.cmfill-code {');
-    expect(i).toBeGreaterThan(-1);
-    const block = heavy.slice(i, heavy.indexOf('}', i));
-    expect(block).toMatch(/font-size:\s*var\(--fs-0\);/);
-    expect(block).not.toMatch(/font-size:\s*11px/);
+    // 填格子功能（fillMode / .cmfill-*）2026-12-05 整段删除：这条欠账不再靠 token 转正，而是没有消费方了
+    expect(heavy).not.toContain('.cmfill-code');
   });
 
   it('刻度表就是那 6 档整数 + display：亚档要新增先来这张表上登记（本闸不放宽）', () => {

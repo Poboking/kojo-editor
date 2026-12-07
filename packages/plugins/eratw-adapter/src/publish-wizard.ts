@@ -5,6 +5,6 @@
  * 不属任何单一游戏）；这里只钉住本 adapter 的 overlay 命名空间。
  */
 
-export { createPublishKojoWizard, ignoredDerivedNote, ZIP_ENTRY_COPY } from '@kojo/kojo-project-kit';
+export { createPublishKojoWizard, ZIP_ENTRY_COPY } from '@kojo/kojo-project-kit';
 export type { PublishKojoWizardDeps } from '@kojo/kojo-project-kit';
 export { PUBLISH_KOJO_OVERLAY_ID } from './overlay-ids';

@@ -186,15 +186,22 @@ describe('③既有语义零改动（夹取 / 降序 / 空差量不占格）', (
 });
 
 describe('④预览「应用修复」那条腿拿的是同一个开口（消费方不抄第二套）', () => {
-  it('problem-fix-apply / shell-overlays / EditorPane 的一键修复都落到 applyTextEdits', () => {
+  it('problem-fix-apply / shell-overlays / 宿主 code-action 腿都落到同一个 applyTextEdits 开口', () => {
     const read = (rel: string) => codeOf(readFileSync(path.resolve(import.meta.dirname, '..', rel), 'utf8'));
     expect(read('src/ui/problem-fix-apply.ts')).toContain('applyTextEdits(ed, planned)');
     expect(read('src/ui/shell-overlays.ts')).toContain('m.applyQuickFixEdits(actionId)');
-    expect(read('src/ui/EditorPane.tsx')).toContain('apply: (edits) => applyTextEdits(ed, edits)');
-    // 开口只有一个：applyQuickFixEdits 与 code action 落地腿都指向 applyTextEdits，不另起 executeEdits
+    // 2026-12-05 kojo1 退场后，EditorPane 内联的 `apply: (edits) => applyTextEdits(...)` 回调已上移到
+    // 宿主装配 editor-global-providers.ts（code action 落地腿 `return applyTextEdits(ed, edits)` 与
+    // quickfix 腿 `return applyTextEdits(ed, entry.edits)`），EditorPane 不再自持该内联闭包；
+    // 唯一开口仍由下面 SOURCE（editor-global-providers.ts）的结构钉死。
     const providers = codeOf(SOURCE);
-    expect(providers.match(/ed\.executeEdits\(/g)?.length).toBe(1);
+    // 「唯一开口」钉在 applyTextEdits 函数体内：code action / quickfix 落地腿都经它，体内恰一枚
+    // executeEdits；文件里另一枚 executeEdits 属于合并冲突整份回写腿（独立功能、自带两端 undo stop，
+    // 见 applyMergeConflictText），不是 code-action/quickfix 的第二开口，故不纳入本计数。
+    const applyBody = sliceBetween('export function applyTextEdits(', '\n}\n', SOURCE);
+    expect(applyBody.match(/ed\.executeEdits\(/g)?.length).toBe(1);
     expect(providers).toContain('return applyTextEdits(ed, entry.edits);');
+    expect(providers).toContain('return applyTextEdits(ed, edits);');
   });
 });
 

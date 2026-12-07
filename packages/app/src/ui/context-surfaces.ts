@@ -75,7 +75,6 @@ export interface ContextSurfaceManifestEntry {
 export const CONTEXT_SURFACE_MANIFEST: readonly ContextSurfaceManifestEntry[] = [
   // ---- 编辑区 ----
   { id: 'editor', ariaLabel: '编辑器菜单', area: 'editor' },
-  { id: 'sugar-preview', ariaLabel: '预览菜单', area: 'editor' },
   // ---- 文件树与标签页 ----
   { id: 'file-tree', ariaLabel: '文件树菜单', area: 'explorer' },
   { id: 'file-tree-root', ariaLabel: '文件树根菜单', area: 'explorer' },

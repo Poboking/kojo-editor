@@ -5,7 +5,6 @@ import {
   KOJO2_TUTORIAL_OVERLAY_ID,
   KOJO_TUTORIAL_OVERLAY_ID,
   REFERENCE_TUTORIAL_OVERLAY_ID,
-  SUGAR_TUTORIAL_OVERLAY_ID,
 } from '../src/tutorial-overlay';
 
 /**
@@ -116,8 +115,7 @@ describe('教程打开意图（用户反馈 8 批）', () => {
   it('语义 id 映射 = 四个常驻教程 overlay（面板入口与内核事件共用一份）', () => {
     expect(TUTORIAL_OVERLAY_BY_ID).toEqual({
       kojo: KOJO_TUTORIAL_OVERLAY_ID,
-      sugar: SUGAR_TUTORIAL_OVERLAY_ID,
-      kojo2: KOJO2_TUTORIAL_OVERLAY_ID,
+          kojo2: KOJO2_TUTORIAL_OVERLAY_ID,
       reference: REFERENCE_TUTORIAL_OVERLAY_ID,
     });
     // 映射不许指向空位：每一枚去处都必须是 activate() 真注册过的贡献（四路入口点了都要有人接）
@@ -129,8 +127,7 @@ describe('教程打开意图（用户反馈 8 批）', () => {
 
   it.each([
     ['kojo', KOJO_TUTORIAL_OVERLAY_ID],
-    ['sugar', SUGAR_TUTORIAL_OVERLAY_ID],
-    ['kojo2', KOJO2_TUTORIAL_OVERLAY_ID],
+      ['kojo2', KOJO2_TUTORIAL_OVERLAY_ID],
     ['reference', REFERENCE_TUTORIAL_OVERLAY_ID],
   ] as const)('ui.tutorial.open(%s) → 打开 %s', (tutorial, overlayId) => {
     const { handlers, emitted } = activateAdapter();

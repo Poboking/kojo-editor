@@ -107,6 +107,11 @@ function makeIO(files: Record<string, string>, walks: string[], gate: Gate): Fil
 interface WorkspaceFake {
   /** `roots()` 的返回值（可中途追加 = 模拟作者刚经目录对话框授权了一个落点） */
   roots: string[];
+  /**
+   * `sessionRoots()` 的返回值（2026-12-06）：没有游戏项目的会话（打开文件夹 / 打开单个文件）
+   * 里作者正看着的那棵树。空数组 = 这一会话没有现场根（欢迎页 / 游戏项目会话）。
+   */
+  sessions: string[];
   /** `'service-roots'` = `roots()` 抛；`'inject'` = 服务键缺席；`null` = 正常 */
   fail: 'service-roots' | 'inject' | null;
   calls: number;
@@ -132,7 +137,7 @@ function activateWith(files: Record<string, string>, workspaceRoots: string[]): 
   const slots: Harness['slots'] = [];
   const disposers: Array<() => void> = [];
   const gate = makeGate();
-  const ws: WorkspaceFake = { roots: [...workspaceRoots], fail: null, calls: 0 };
+  const ws: WorkspaceFake = { roots: [...workspaceRoots], sessions: [], fail: null, calls: 0 };
 
   const handlers = new Map<string, Set<(p: unknown) => void>>();
   const on = (type: string, handler: (p: unknown) => void): Unsubscribe => {
@@ -167,6 +172,8 @@ function activateWith(files: Record<string, string>, workspaceRoots: string[]): 
             if (ws.fail === 'service-roots') throw new Error('Workspace service unavailable: no platform data dir');
             return [...ws.roots];
           },
+          // 2026-12-06 契约 additive：会话现场根。假件与真件同形（数组现读）。
+          sessionRoots: () => [...ws.sessions],
         } as unknown as WorkspaceService;
         return service as unknown as T;
       }
@@ -437,8 +444,65 @@ describe('erb-parser · 工作区不可用时退化', () => {
 
   it('无项目态不在本刀范围：没有口上根就照旧明确报"未打开项目"，不拿工作区根凑一副索引', async () => {
     const h = activateWith(baseFiles(), ['/ws/default']);
-    await expect(h.parser().ensureIndex()).rejects.toThrow(/No project is open/);
+    await expect(h.parser().ensureIndex()).rejects.toThrow(/No project or session root/);
     expect(h.walks).toEqual([]);
+    h.dispose();
+  });
+});
+
+/* ==================== 会话现场根（2026-12-06）：没有游戏项目也有索引 ==================== */
+
+/**
+ * 为什么要有这一组：索引的扫描面此前只认"游戏项目口上根 ∪ 作者工作区落点根"，
+ * 而 `projectRoots` 为空时 `refreshScanRoots` / `ensureIndex` 直接整条返回 / 抛错。
+ * 普通文件夹会话与作品会话都不调 `kernel.project.open()` ⇒ 打开一棵装满 `.erb` 的树
+ * 也只有单文件语言服务。本组把新契约钉死：**判据是"这一会话有没有活的现场"**，
+ * 现场由"项目口上根 或 会话现场根"构成；工作区落点根只做增量扫描面，不构成现场。
+ */
+describe('erb-parser · 会话现场根（打开文件夹 / 打开单个文件）', () => {
+  it('没有游戏项目、只有会话现场根 ⇒ 索引照建，扫描面就是那棵树', async () => {
+    const h = activateWith(baseFiles(), []);
+    h.ws.sessions = ['/session/extra'];
+    const idx = await h.parser().ensureIndex();
+
+    expect(h.walks).toEqual(['/session/extra']);
+    expect([...idx.byName.keys()]).toEqual(['SESSION_ONLY']);
+    expect([...idx.files.keys()]).toEqual([SESSION_EXTRA]);
+    h.dispose();
+  });
+
+  it('会话现场根与工作区根并集；现场根落在工作区根之内时祖先折叠只留祖先', async () => {
+    const files = baseFiles();
+    files['/ws/default/inner/deep.ERB'] = '@DEEP_FN\n\tRETURN 1\n';
+    const h = activateWith(files, ['/ws/default']);
+    h.ws.sessions = ['/ws/default/inner']; // 整体落在工作区根内 ⇒ 折叠掉
+    const idx = await h.parser().ensureIndex();
+
+    expect(h.walks).toEqual(['/ws/default']);
+    expect([...idx.byName.keys()].sort()).toEqual(['DEEP_FN', 'WS_FOO']);
+    h.dispose();
+  });
+
+  it('一条现场都没有（无项目、无会话根）⇒ 明确报错且一次都不 walk（工作区根不构成现场）', async () => {
+    const h = activateWith(baseFiles(), ['/ws/default']);
+    await expect(h.parser().ensureIndex()).rejects.toThrow(/No project or session root/);
+    expect(h.walks).toEqual([]);
+    h.dispose();
+  });
+
+  it('现场根变更 ⇒ 重扫（会话从 A 换到 B 时索引跟着换）', async () => {
+    const files = baseFiles();
+    files['/session/other/y.ERB'] = '@OTHER_ONLY\n\tRETURN 1\n';
+    const h = activateWith(files, []);
+    h.ws.sessions = ['/session/extra'];
+    await h.parser().ensureIndex();
+    expect([...h.parser().currentIndex()!.byName.keys()]).toEqual(['SESSION_ONLY']);
+
+    h.ws.sessions = ['/session/other'];
+    h.emit('file.changed', { kind: 'add', path: '/session/other/y.ERB' });
+    await waitUntil(() => h.changed.length === 2, '现场根变更后的重扫收尾');
+    expect(h.walks).toEqual(['/session/extra', '/session/other']);
+    expect([...h.parser().currentIndex()!.byName.keys()]).toEqual(['OTHER_ONLY']);
     h.dispose();
   });
 });
@@ -515,7 +579,7 @@ describe('erb-parser · 扫描根变更 ⇒ 作废在途构建并重扫', () => 
     files['/ws/late/late.ERB'] = '@LATE_FOO\n\tRETURN 1\n';
     h.emit('file.changed', { kind: 'add', path: '/ws/late/late.ERB' });
     expect(h.walks).toHaveLength(before);
-    await expect(h.parser().ensureIndex()).rejects.toThrow(/No project is open/);
+    await expect(h.parser().ensureIndex()).rejects.toThrow(/No project or session root/);
     h.dispose();
   });
 });

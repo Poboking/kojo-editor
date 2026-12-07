@@ -187,12 +187,8 @@ const SYNC_ONLY_DECORATOR_OFFLOADS: ReadonlyArray<{
   readonly count: number;
   readonly why: string;
 }> = [
-  {
-    file: 'packages/plugins/ui-sugar-editor/src/index.ts',
-    kind: 'sugar.diagnostics',
-    count: 1,
-    why: '转译器要吃项目内注入的适配器表，worker 复现不了 ⇒ 只请出同步轮、异步就地',
-  },
+  // kojo1 退场（2026-12-05）：唯一的就地豁免项 `sugar.diagnostics`（原 ui-sugar-editor/src/index.ts）
+  // 随糖插件整包删除，豁免账清空；现存 offloadKind 均在装配表内有 worker 实现。
 ];
 
 const isSyncOnlyExempt = (file: string, kind: string): boolean =>
@@ -239,11 +235,11 @@ describe('① 插件导出的任务表 = 装配表的并集（源形状 + 运行
 
 describe('② `ui.editor.decorator` 声明的 offloadKind：装配表里有实现，否则须进钉死的就地豁免账', () => {
   it('offloadKind 声明现场总数钉死（账目项；新增装饰器搬运 = 红，逼一次显式记账）', () => {
-    // 现值 3：进表的两条 = `erb.structureDecorations`（erb-parser/src/plugin.ts:872）与
-    // `erb.exprSyntaxDecorations`（condition-extractor/src/index.ts:191）；就地豁免账里那条 =
-    // `sugar.diagnostics`（ui-sugar-editor/src/index.ts:198）。
+    // 现值 2（2026-12-05 kojo1 退场：原第 3 条 `sugar.diagnostics` 随 ui-sugar-editor 整包删除）：
+    // 进表的两条 = `erb.structureDecorations`（erb-parser/src/plugin.ts）与
+    // `erb.exprSyntaxDecorations`（condition-extractor/src/index.ts）；就地豁免账已清空。
     // 抬账口径：新增一处搬运 = 这一条红，红的是账不是码——改数字、附一句为什么，正是本仓账目项的用法。
-    expect(offloadKindSites()).toHaveLength(3);
+    expect(offloadKindSites()).toHaveLength(2);
   });
 
   it('每一处声明的 kind 都能被 `hasWorkerTask` 判出来：在表里，或在豁免账里点名到文件', () => {

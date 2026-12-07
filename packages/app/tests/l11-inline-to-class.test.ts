@@ -23,11 +23,11 @@ function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
 }
 
+// kojo1 / 双轨切流退场后，kojo2-migrate.tsx（迁移向导）与 kojo2-cutover-settings.tsx
+// （切流设置）已删除；内联外观闸只保留仍存活的 OutlinePanel / kojo2-preview-panel。
 const TSX_FILES = [
   '../src/ui/OutlinePanel.tsx',
   '../src/ui/kojo2-preview-panel.tsx',
-  '../src/ui/kojo2-migrate.tsx',
-  '../src/ui/kojo2-cutover-settings.tsx',
 ] as const;
 
 /** 内联外观属性名：出现在这四个 TSX（剥注释后）即违例——像素/颜色/观感一律归 CSS */
@@ -83,7 +83,7 @@ describe('L11 · 内联声明归零（立论闸）', () => {
     });
   }
 
-  it('留在 TSX 的内联只剩数据驱动的量（行高 / 进度宽 / --outline-depth）', () => {
+  it('留在 TSX 的内联只剩数据驱动的量（行高 / --outline-depth）', () => {
     // OutlinePanel：唯一一处内联是"第几级"这一个无单位数字
     const outline = stripComments(read('../src/ui/OutlinePanel.tsx'));
     expect(outline.match(/style=\{\{/g) ?? []).toHaveLength(1);
@@ -93,14 +93,8 @@ describe('L11 · 内联声明归零（立论闸）', () => {
     for (const m of preview.matchAll(/style=\{\{([^}]*)\}\}/g)) {
       expect(m[1]!.trim()).toMatch(/^(height|width)(:|,)/);
     }
-    // 向导：唯一一处内联是进度条宽度（百分比是算出来的，不是设计常量）
-    const wizard = stripComments(read('../src/ui/kojo2-migrate.tsx'));
-    for (const m of wizard.matchAll(/style=\{\{(.*?)\}\}/gs)) {
-      expect(m[1]!.trim()).toMatch(/^width:/);
-    }
-    // 切换设置：一行内联都不许有
-    const cutover = read('../src/ui/kojo2-cutover-settings.tsx');
-    expect(stripComments(cutover)).not.toContain('style=');
+    // 迁移向导 / 切流设置已随 kojo1 退场删除（kojo2-migrate.tsx / kojo2-cutover-settings.tsx），
+    // 原「向导进度宽 / 切换设置零内联」两条断言随之移除。
   });
 });
 
@@ -132,41 +126,9 @@ describe('L11 · CSS 侧纪律（token 消费方）', () => {
   }
 });
 
-describe('L11 · 迁移向导与切换设置的形状', () => {
-  const wizard = read('../src/ui/kojo2-migrate.tsx');
-  const cutover = read('../src/ui/kojo2-cutover-settings.tsx');
-  const css = read('../src/kojo2.css');
-
-  it('向导浮层说 .overlay-host 的语言：遮罩 .overlay-backdrop、本体 .overlay-host.kojo2-wizard', () => {
-    expect(wizard).toContain('className="overlay-backdrop"');
-    expect(wizard).toContain('className="overlay-host kojo2-wizard"');
-    expect(wizard).not.toMatch(/position:\s*'fixed'/);
-  });
-
-  it('步骤条与进度轨存在且成功/失败走「形状+图标+色」三重区分', () => {
-    expect(wizard).toContain('kojo2-wizard__steps');
-    expect(wizard).toContain('kojo2-wizard-step');
-    expect(wizard).toContain('data-state={step.state}');
-    expect(wizard).toContain('kojo2-wizard__progress');
-    // 记号用真图标，不是只换个色
-    expect(wizard).toContain('<Icon name="check"');
-    expect(wizard).toContain('<Icon name="close"');
-    expect(wizard).toContain('<Icon name="warning"');
-    // CSS 侧三档各有形状差（结果盒：左轨 vs 整周描边 vs 菱形叉）
-    expect(css).toContain(".kojo2-wizard__result[data-state='ok']");
-    expect(css).toContain(".kojo2-wizard__result[data-state='error']");
-  });
-
-  it('切换设置用 ui-kit 真件 KitRadio，原生 radio 已退役', () => {
-    const cutoverCode = stripComments(cutover);
-    expect(cutoverCode).toContain("import { KitRadio } from '../ui-kit/kit-radio'");
-    expect(cutoverCode).toContain('<KitRadio');
-    expect(cutoverCode).not.toContain('<input');
-    // 既有测试钉住的行锚点属性还在
-    expect(cutover).toContain('data-kojo2-stage={stage}');
-    expect(cutover).toContain("data-kojo2-selected={selected ? '1' : '0'}");
-  });
-
+describe('L11 · ui-kit.css 加载契约', () => {
+  // kojo1 / 切流退场后，迁移向导（kojo2-migrate.tsx）与切换设置（kojo2-cutover-settings.tsx）
+  // 已随双轨切流删除，原「向导 / 切换设置形状」整组用例一并移除；仅保留仍存活的 ui-kit 静态链契约。
   it('ui-kit.css 按 L14 加载契约进 main.tsx 静态链（否则 KitRadio 裸奔）', () => {
     const main = read('../src/main.tsx');
     expect(main).toContain("import './ui-kit/ui-kit.css';");

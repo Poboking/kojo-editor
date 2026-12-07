@@ -82,7 +82,6 @@ import {
   type Kojo2StorageRegistry,
 } from './kojo2-storage-registry';
 import type { Kojo2StorageCommitSuccess } from './kojo2-storage-persist';
-import { isKojo2CutoverEnabled } from './kojo2-flag';
 import { setProblems, type EditorProblem } from './problem-store';
 
 /* ============================== 公开常量 ============================== */
@@ -170,7 +169,7 @@ export interface Kojo2StorageServiceOptions {
   readonly kernel: Kojo2StorageServiceKernel;
   /** 人话通道（一次失败只发一条；问题面板另有完整列表） */
   readonly notify?: Kojo2StorageServiceNotify;
-  /** 启用判据（缺省 = 既有 2.0 开关 `isKojo2CutoverEnabled`；false ⇒ 本模块零动作） */
+  /** 启用判据（缺省 = 恒启用；false ⇒ 本模块零动作，供测试注入关闭档） */
   readonly isEnabled?: () => boolean;
   /** 问题写入口（缺省 `problem-store.setProblems`） */
   readonly writeProblems?: Kojo2StorageProblemSink;
@@ -472,7 +471,7 @@ export function createKojo2StorageService(
     throw new TypeError('Kojo 2.0 槽位账本服务：kernel 必须提供 storage.global()');
   }
 
-  const isEnabled = options.isEnabled ?? isKojo2CutoverEnabled;
+  const isEnabled = options.isEnabled ?? (() => true);
   const notify = options.notify;
   const writeProblems = options.writeProblems ?? setProblems;
   const now = options.now;

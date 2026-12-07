@@ -54,7 +54,8 @@ const COPY_FILES = [
   'packages/plugins/ui-plugin-status/src/index.ts',
   'packages/plugins/ui-state-replay/src/preview.ts',
   'packages/plugins/ui-state-replay/src/scene-actions.ts',
-  'packages/plugins/ui-sugar-editor/src/new-file-wizard.ts',
+  // kojo1 退场（2026-12-05）：ui-sugar-editor 糖插件整包删除，其 new-file-wizard.ts 已不存在，
+  // 对应「旧形态不许复活」扫描条目整条移除（不是留空凑数）。
 ] as const;
 
 /**
@@ -397,12 +398,8 @@ const PINNED_COPY: readonly {
     count: 1,
     why: '两种槽位的默认各自说清（别合并成"全 0"）',
   },
-  {
-    file: 'packages/plugins/ui-sugar-editor/src/new-file-wizard.ts',
-    phrase: '新文件名由登记函数的名字模板代入角色号推导',
-    count: 1,
-    why: '契约属性路径换成人话，且说的是登记模板而不是分野表',
-  },
+  // kojo1 退场（2026-12-05）：原 ui-sugar-editor/src/new-file-wizard.ts 的「新文件名由登记函数…」
+  // 原话钉随糖插件整包删除，该 PINNED_COPY 条目整条移除（新向导在 ui-kojo-new-file，另由其自带测试覆盖）。
 ];
 
 describe('② 修好的原话还在（文件 + 逐字片段 + 处数）', () => {

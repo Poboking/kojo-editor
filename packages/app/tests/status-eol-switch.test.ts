@@ -221,15 +221,16 @@ describe('接线：动作句柄、焦点组转发、状态上报同一链路', (
   });
 
 
-  it('switchEol 只认可写原文面：预览判据 + 写权限 + 只读门（与保存/readOnly 同一把尺子）', () => {
+  it('switchEol 只认可写原文面：写权限 + 只读门（与保存/readOnly 同一把尺子）', () => {
     expect(SWITCH_EOL).toContain('eolSwitchAllowed(path)');
     expect(SWITCH_EOL).toContain('applyEolToModel(entry.model, eol)');
     expect(SWITCH_EOL).toContain('entry.eol = eol');
     expect(SWITCH_EOL).toContain('pushSelStatus(true)');
-    // 判据本体：预览面 / 写权限 / sourceReadOnlyGate（与换文件 effect 同一门）
-    expect(SOURCE).toContain('if (sugarModelRef.current !== null) return false;');
+    // 判据本体：写权限 + sourceReadOnlyGate（糖预览门随 kojo1 退场已删；与换文件 effect 同一门）
     expect(SOURCE).toContain('if (!kernel.io.isWritable(path)) return false;');
     expect(SOURCE).toContain('return !sourceReadOnlyGate(path, { inWorkspace: inWorkspace(path), canEdit });');
+    // 已删的糖预览门不许回潮
+    expect(SOURCE).not.toContain('sugarModelRef');
   });
 
   it('动作句柄注册了 switchEol（状态栏菜单经宿主转发到编辑器）', () => {
@@ -396,10 +397,12 @@ describe('瞬时态自动回落：一条通道收口五个写点，且不碰错�
     expect(SOURCE).toContain('已合并磁盘改动与你的未保存改动（还没写入磁盘）');
   });
 
-  it('错误复位仍只有两条腿：保存成功、换文件（自动回落不是第三条）', () => {
-    expect(SOURCE.match(/setError\(null\);/g)?.length).toBe(3);
+  it('错误复位仍只有两类腿：落盘成功（含转 UTF-8 出口）、换文件（自动回落不是）', () => {
+    expect(SOURCE.match(/setError\(null\);/g)?.length).toBe(4);
     // 保存成功那一腿：清了错误才给瞬时态让位（顺序颠倒 = 回执把错误盖掉）
     expect(SOURCE).toMatch(/setError\(null\);\s*\n\s*setStatus\(`已保存 /);
+    // C-1 转 UTF-8 也是一次真正的落盘成功：同一语义、同一顺序（先清错误再报喜）
+    expect(SOURCE).toMatch(/setError\(null\);\s*\n\s*setStatus\('已转为 UTF-8 保存'\);/);
     // 换文件那一腿：错误与上一份文件的瞬时态**一道**清，元信息位落回空档
     expect(SOURCE).toMatch(/setError\(null\);\s*\n\s*\/\/ 换文件才作废未决的保存告警/);
     expect(SOURCE).toMatch(/setStatus\(''\);\s*\n\s*setFirstFileShown\(true\)/);

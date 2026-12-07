@@ -47,7 +47,6 @@ export {
   KOJO2_TUTORIAL_OVERLAY_ID,
   KOJO_TUTORIAL_OVERLAY_ID,
   REFERENCE_TUTORIAL_OVERLAY_ID,
-  SUGAR_TUTORIAL_OVERLAY_ID,
 } from './tutorial-lazy';
 
 export interface TutorialOverlayDeps {
@@ -217,35 +216,25 @@ const inlineText = (text: string, keyPrefix: string): ReactNode[] =>
   inlineNodes(parseTutorialInline(text), keyPrefix);
 
 /**
- * 一个样例：有产物则左右对照（.tutorial-pair 由样式排成三列），没有就单块。
+ * 一个样例：一块代码 + 可选说明。2.0 不落盘 ERB 产物，左右对照（`.tutorial-pair`）
+ * 随 kojo1 的转译链一起退场，这里只剩单块。
  *
  * `data-tutorial-code` 是**给宿主右键菜单看的标记**（1023 覆盖面批 · 教程面）：
  * 教程浮层由本插件渲染，宿主不持有组件树，只能按 DOM 标记认"这是代码块"。
- * 值恒为空串——宿主只需要"是/不是"，不需要知道是哪一半（左边写法 / 右边产物）。
- * 标记不参与样式、不参与读屏（无 role / 无 tabIndex，文本照样可选中）。
+ * 值恒为空串——宿主只需要"是/不是"。标记不参与样式、不参与读屏。
  */
 function sampleNode(sample: TutorialSample, key: string): ReactNode {
-  const kojoCode = h(
-    'pre',
-    { className: 'tutorial-code', 'data-tutorial-code': '' },
-    h('code', null, sample.kojo),
-  );
   return h(
     'div',
     { key, className: 'tutorial-sample' },
     sample.caption
       ? h('div', { className: 'tutorial-caption dim' }, ...inlineText(sample.caption, `${key}-caption`))
       : null,
-    sample.erb
-      ? h(
-          'div',
-          { className: 'tutorial-pair' },
-          kojoCode,
-          // 中间标「编译为」：读者不用猜哪块是产物（箭头字形由样式按横/竖给，见 .tutorial-arrow）
-          h('div', { className: 'tutorial-arrow' }, '编译为'),
-          h('pre', { className: 'tutorial-code', 'data-tutorial-code': '' }, h('code', null, sample.erb)),
-        )
-      : kojoCode,
+    h(
+      'pre',
+      { className: 'tutorial-code', 'data-tutorial-code': '' },
+      h('code', null, sample.kojo),
+    ),
   );
 }
 
@@ -432,11 +421,10 @@ export function createTutorialOverlay(deps: TutorialOverlayDeps): () => unknown 
       h(
         'div',
         { className: 'wizard-actions' },
-        // 「查语法全表」只服务 v1 侧那两本：全表前十三节查 `.kojo1`（见
-        // `tutorial-reference.ts` 头注与 lead）；2.0 那本自带旧写法对照表（⑬ 的 tables），
-        // 自己的六节也够查，所以接线处**不传** `openReference`（缺省
-        // 即不渲染按钮，见 `TutorialOverlayDeps`）；下面这道 `!== 'reference'` 是第二道锁，
-        // 对新 id 天然放行 ⇒ 按钮的有无始终由"调用方给不给去处"这一处决定。
+        // 「查语法全表」是 2.0 六节附录的入口（见 `tutorial-reference.ts` 头注与 lead）：
+        // 无处可去时接线处**不传** `openReference`（缺省即不渲染按钮，见
+        // `TutorialOverlayDeps`）；下面这道 `!== 'reference'` 是第二道锁（全表自己不再指向自己）
+        // ⇒ 按钮的有无始终由"调用方给不给去处"这一处决定。
         deps.openReference && tutorial.id !== 'reference'
           ? h('button', { className: 'ghost small', onClick: deps.openReference }, '查语法全表')
           : null,

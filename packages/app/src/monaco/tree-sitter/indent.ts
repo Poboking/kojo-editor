@@ -4,9 +4,10 @@ import type { KojoStructureIndentRules } from './types';
  *
  * ## 为什么"合并"而不是"替换"
  *
- * `.kojo` 的回车层级与缩进判定**今天已经有一套**：`kojo-language.ts` 用
- * `sugarEnterRulePatterns()`（词表派生）注册进 Monaco 的 `onEnterRules` /
- * `indentationRules`。结构层这批只该做**加法**：把 CST 认出来的额外行匹配并到既有规则后面，
+ * `.kojo`（Kojo 2.0）的回车层级与缩进判定已有一套基底：外部包 `@kojo/kojo-vocab/enter`
+ * 仍导出旧名 `sugarEnterRulePatterns()`（kojo1 封存语法糖语言删除后该词表名暂未改名，属外部
+ * 依赖标识符），由 Kojo 2.0 缩进腿注册进 Monaco 的 `onEnterRules` / `indentationRules`。
+ * 结构层这批只该做**加法**：把 CST 认出来的额外行匹配并到既有规则后面，
  * 一条都不撤——撤了就是在实验开关里顺手改掉了已经交付的行为。
  *
  * Monaco 的 `setLanguageConfiguration` 是**按属性组合**的（同语言多份注册，
@@ -21,7 +22,7 @@ import type { KojoStructureIndentRules } from './types';
  */
 
 /**
- * 基底（词表派生）那三份规则的投影——`sugarEnterRulePatterns()` / `erbEnterRulePatterns()`
+ * 基底（词表派生）那三份规则的投影——外部包旧名 `sugarEnterRulePatterns()`（kojo1 退场后暂沿用）/ `erbEnterRulePatterns()`
  * 的形状，抽出来好注入假值。
  *
  * `indentNextLinePattern` / `unIndentedLinePattern` 是**additive 两格**：Monaco 的

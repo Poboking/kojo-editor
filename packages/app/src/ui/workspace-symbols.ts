@@ -13,9 +13,10 @@ import {
   candidateBudget,
   candidateRank,
   filterByScope,
-  pathKey,
-  resolveSugarTarget,
 } from '@kojo/plugin-api';
+// kojo1 封存语法糖语言已删除：`resolveSugarTarget`（`.kojo` 源 → 同名 `.ERB` 产物的双坐标系
+// 归并）已从 @kojo/plugin-api 移除，本文件的糖身份去重族（sugarIdentityPath / sugarMerged）
+// 一并退场，去重回到 `name + filePath + line` 三段键。
 import { splitPath } from './path-label';
 import { activeNavScope } from './search-scope';
 import { workspaceSymbolIndexCopy } from './index-state-copy';
@@ -122,77 +123,23 @@ function providerLimitFor(requested: number | undefined, scoped: boolean): numbe
 }
 
 /**
- * 符号的**身份路径**——去重键的坐标系（W6 之后同一函数会从两个坐标系各来一次）。
+ * 合并同一符号的重复应答（**纯函数**）。
  *
- * 病根：ERB 线说的是**产物**（`M.ERB`），糖线说的是作者能改的**源**（`M.kojo`），
- * 键里带 `filePath` ⇒ 天然两行。判据只有一条、且住在契约层：`resolveSugarTarget`
- * （"`.kojo` 源 → 同目录同基名 `.ERB` 产物"的唯一真源，本文件零扩展名正则）。
- *
- * - `.kojo` 源 ⇒ 身份 = 它的产物路径；
- * - 本批里**确有源指向**的产物路径 ⇒ 身份 = 自身（只认本批出现过的源；否则两个
- *   无关的同名文件会因"长得像产物"被误并）；
- * - 其余（非方言路径 / 推不出目标）⇒ `null` = 退回旧键，W6 之前的输出逐字不变。
+ * kojo1 封存语法糖语言已删除：旧的「ERB 产物坐标 ↔ `.kojo` 源坐标」双坐标系去重
+ * （`resolveSugarTarget` / `sugarIdentityPath` / `sugarMerged`）整条退场——现在各应答方
+ * 报的都是同一套真实文件路径，只需按 `name + filePath + line` 三段键保留先到的一条。
+ * 同坐标系重复（两家给了同一条 / 同一文件重名）沿用旧口径：只留先到的那条，总数不扣。
  */
-function sugarIdentityPath(
-  target: string | null,
-  filePath: string,
-  productKeys: ReadonlySet<string>,
-): string | null {
-  if (target !== null) return pathKey(target);
-  if (productKeys.size === 0) return null; // 本批没有源：连 pathKey 都不付（十万条那一趟）
-  const own = pathKey(filePath);
-  return productKeys.has(own) ? own : null;
-}
-
-interface SymbolDedupe {
-  readonly symbols: readonly EditorWorkspaceSymbol[];
-  /** 被糖线并掉（产物 → 源）的条数：`totalMatched` 必须如实扣回 */
-  readonly sugarMerged: number;
-}
-
-/**
- * 合并同一符号的两种坐标系（**纯函数**）。
- *
- * 优先级：**源胜产物**——`Ctrl+T` 点开的那条要落在作者能改的文件上；先到的那条
- * 决定可见位置（顺序稳定，不与提供方给的序打架）。键 = `name + 身份路径`，**不含行号**：
- * 同一函数在源与产物里的行号本来就不同，带行号就永远并不上。
- *
- * `sugarMerged` 只数**跨坐标系**并掉的那条：同坐标系的重复（两家给了同一条）沿用
- * W6 之前的旧口径（只留一条、总数不扣）——那条纪律一变，既有读数全变。
- */
-function dedupeWorkspaceSymbols(all: readonly EditorWorkspaceSymbol[]): SymbolDedupe {
-  const productKeys = new Set<string>();
-  for (const s of all) {
-    const target = resolveSugarTarget(s.filePath);
-    if (target !== null) productKeys.add(pathKey(target));
-  }
+function dedupeWorkspaceSymbols(all: readonly EditorWorkspaceSymbol[]): EditorWorkspaceSymbol[] {
+  const seenKey = new Set<string>();
   const symbols: EditorWorkspaceSymbol[] = [];
-  const seenKey = new Map<string, number>();
-  const keptSource: boolean[] = [];
-  let sugarMerged = 0;
   for (const s of all) {
-    const target = resolveSugarTarget(s.filePath);
-    const isSource = target !== null;
-    const identity = sugarIdentityPath(target, s.filePath, productKeys);
-    // 两段键（糖身份）/ 三段键（旧口径）形态不同，不会互相撞
-    const key = identity === null ? `${s.name}\u0000${s.filePath}\u0000${s.line}` : `${s.name}\u0000${identity}`;
-    const at = seenKey.get(key);
-    if (at === undefined) {
-      seenKey.set(key, symbols.length);
-      symbols.push(s);
-      keptSource.push(isSource);
-      continue;
-    }
-    if (isSource && !keptSource[at]) {
-      symbols[at] = s; // 产物先到、源后到：源顶掉它，位置不变
-      keptSource[at] = true;
-      sugarMerged += 1;
-    } else if (isSource !== keptSource[at]) {
-      sugarMerged += 1; // 源已在位，这条产物就是被并掉的那条
-    }
-    // 同坐标系重复（两家给了同一条 / 同一文件重名）：只留先到的那条，旧口径
+    const key = `${s.name}\u0000${s.filePath}\u0000${s.line}`;
+    if (seenKey.has(key)) continue;
+    seenKey.add(key);
+    symbols.push(s);
   }
-  return { symbols, sugarMerged };
+  return symbols;
 }
 
 /**
@@ -269,19 +216,15 @@ export function collectWorkspaceSymbols(
     reportedTotal += result.totalMatched ?? result.symbols.length;
   }
   const deduped = dedupeWorkspaceSymbols(answers.flat());
-  const symbols = filterByScope(deduped.symbols, (s) => s.filePath, roots);
+  const symbols = filterByScope(deduped, (s) => s.filePath, roots);
   return {
     symbols,
-    // 契约的 `totalMatched` 是"提供方报告的命中总数"，而同一函数在源与产物里各被
-    // 报过一次（两家、两个坐标系）⇒ 并掉的 `sugarMerged` 条要从和小扣回，否则
-    // 面板会报一条永远列不出来的"另有 N 条"（假读数，铁律 4）。
-    // 范围外的那批同理不算命中：把"被范围挡掉"报成"溢出未列出"也是假读数。
-    totalMatched: Math.max(
-      symbols.length,
-      reportedTotal - deduped.sugarMerged - (deduped.symbols.length - symbols.length),
-    ),
+    // 契约的 `totalMatched` 是"提供方报告的命中总数"；范围外被滤掉的条数要从和里扣回，
+    // 否则面板会报一条永远列不出来的"另有 N 条"（假读数，铁律 4）。同坐标系重复按旧口径
+    // 只留先到一条、总数不扣。
+    totalMatched: Math.max(symbols.length, reportedTotal - (deduped.length - symbols.length)),
     scope,
-    droppedOutOfScope: deduped.symbols.length - symbols.length,
+    droppedOutOfScope: deduped.length - symbols.length,
   };
 }
 

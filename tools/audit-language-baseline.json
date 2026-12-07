@@ -103,7 +103,7 @@
         "packages/plugins/ui-kojo-xml/src/kojo-xml-dialect.ts": 1,
         "packages/plugins/ui-market/src/market-view.ts": 2,
         "packages/plugins/ui-plugin-status/src/maintenance.ts": 1,
-        "packages/plugins/ui-sugar-editor/src/new-file-flow.ts": 1,
+        "packages/plugins/ui-kojo-new-file/src/new-file-flow.ts": 1,
         "packages/plugins/ui-sugar-lift/src/index.ts": 1
       },
       "exempt": {
@@ -129,7 +129,7 @@
         "packages/plugins/ui-kojo-xml/src/kojo-xml-dialect.ts": "XML 方言面（「引擎落点」），不在本单四条腿。",
         "packages/plugins/ui-market/src/market-view.ts": "市场面板对用户的既定叫法（注册表），改它要连设置页与市场帮助一起改。",
         "packages/plugins/ui-plugin-status/src/maintenance.ts": "「旧内核未提供读数接口」＝给开发者看的降级说明，面板不在本单。",
-        "packages/plugins/ui-sugar-editor/src/new-file-flow.ts": "「落点」＝写允许域面板措辞，与 .kojo 校验面板同批在飞（diagnostic-copy 闸 3 钉的两处消费方之一）。",
+        "packages/plugins/ui-kojo-new-file/src/new-file-flow.ts": "「落点」＝写允许域面板措辞；本文件是 2a930253 删除 ui-sugar-editor 后的同形替身，命中与理由照旧，同名同批。",
         "packages/plugins/ui-sugar-lift/src/index.ts": "kojo-sugar 在飞车道（本单禁改 packages/plugins/kojo-sugar/**），改它会撞糖线那一批；「投影」归该车道与 .kojo 术语表一起收。"
       }
     }

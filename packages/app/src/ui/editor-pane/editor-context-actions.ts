@@ -15,7 +15,7 @@
  *    `canClipboardCompare` / `canRequestWrite` / 语言门 都是"这项菜单有没有话说"，
  *    不是"按不按得下"；
  * 2. **上下文暂不可用 ⇒ `enabled: false` + `disabledReason` 人话**（铁律 4）：
- *    预览面 / 只读目录 / 有未保存修改 / 没有选中内容，四种情形各说各的话；
+ *    只读保护目录 / 有未保存修改 / 没有选中内容，各说各的话；
  * 3. **`label` 全中文，且命令类项与 `KEYBINDING_SPECS` 的标题逐字一致**：本文件不 import
  *    键位表（那是 React 侧模块），一致性由测试对拍（`commandId` 是那条线）。
  *
@@ -26,7 +26,7 @@
  * 落进 **Monaco 自己那份中文右键菜单**（`.monaco-editor` 内一律放行，见公共规程铁律 4）。
  * Monaco 的菜单**不支持"灰着 + 说原因"**（`precondition` 为假 = 整项不出现），所以
  * `enabled: false` 的项在接线侧一律**照常显示、按下去把 `disabledReason` 说出来**
- * （与 `workbench.fixAll`「刻意不灰掉」同一条产品口径：按得下去才说得出为什么不行）。
+ * （「刻意不灰掉」的产品口径：按得下去才说得出为什么不行）。
  */
 
 /** 动作分组（决定 Monaco 菜单里的分组段与段内次序） */
@@ -78,10 +78,7 @@ export function monacoActionIdOf(id: string): string {
   return `${EDITOR_CONTEXT_ACTION_PREFIX}${id}`;
 }
 
-/** 三条人话原因（导出是为了让接线侧与测试读同一份字面量，不各抄一遍） */
-export const PREVIEW_SAVE_REASON = '当前是预览面，切回源码后可保存';
-export const PREVIEW_EDIT_REASON = '当前是预览面，切回源码后可修改';
-export const PREVIEW_RELOAD_REASON = '当前是预览面，切回源码后可重新加载';
+/** 人话原因（导出是为了让接线侧与测试读同一份字面量，不各抄一遍） */
 export const READ_ONLY_WRITE_REASON = '当前目录只读，先申请写权限';
 export const DIRTY_RELOAD_REASON = '有未保存修改';
 
@@ -112,23 +109,18 @@ export interface EditorContextAction {
  *
  * 做「能力」与「状态」两分：
  * - `can*` = 这条动作有没有落地通道（能力缺失 ⇒ 整项不显示，铁律 4）；
- * - `readOnly` / `sugarPreview` / `dirty` / `hasSelection` = 通道在、但此刻不可用
- *   （⇒ 禁用 + 原因）。
+ * - `readOnly` / `dirty` / `hasSelection` = 通道在、但此刻不可用（⇒ 禁用 + 原因）。
  */
 export interface EditorContextActionContext {
   /** 有活动文件（没有文件 = 没有任何应用动作） */
   readonly hasFile: boolean;
-  /** 编辑器只读（含 .kojo 预览面 / 未授权写的游戏目录） */
+  /** 编辑器只读（未授权写的游戏目录 / ERB 只读保护面） */
   readonly readOnly: boolean;
-  /** 当前是 .kojo 预览面（只读派生 model） */
-  readonly sugarPreview: boolean;
   readonly dirty: boolean;
   /** 当前有非空选区（"格式化选区"的可用性判据） */
   readonly hasSelection: boolean;
   /** 当前 model 是否 Kojo / ERB 方言族（语言专属项的门） */
   readonly kojoFamily: boolean;
-  /** 「切换 .kojo 预览」对这份文件有没有意义（宿主按糖视图可用门现算） */
-  readonly canToggleSugar: boolean;
   /** 桌面壳才有「在资源管理器中显示」 */
   readonly canReveal: boolean;
   /** 文件历史通道是否在场（命令 `kojo.showFileHistory` 已注册） */
@@ -144,11 +136,9 @@ export interface EditorContextActionContext {
   readonly runFormatDocument: () => void;
   readonly runFormatSelection: () => void;
   readonly runQuickFix: () => void;
-  readonly runFixAll: () => void;
   readonly runFindReferences: () => void;
   readonly runRename: () => void;
   readonly runJumpToState: () => void;
-  readonly runToggleSugar: () => void;
   readonly runFileHistory: () => void;
   readonly runCopyPath: () => void;
   readonly runCopyRelPath: () => void;
@@ -159,12 +149,7 @@ export interface EditorContextActionContext {
 }
 
 /** 写类动作的"为什么按不下"（`null` = 可写） */
-function writeBlockReason(
-  ctx: Pick<EditorContextActionContext, 'readOnly' | 'sugarPreview'>,
-  previewReason: string,
-): string | null {
-  // 预览面在前：预览面同时也是只读的，先说的必须是作者真正需要的那句（切回源码）
-  if (ctx.sugarPreview) return previewReason;
+function writeBlockReason(ctx: Pick<EditorContextActionContext, 'readOnly'>): string | null {
   if (ctx.readOnly) return READ_ONLY_WRITE_REASON;
   return null;
 }
@@ -192,7 +177,7 @@ export function buildEditorContextActions(
     group: 'basic',
     order: 10,
     commandId: 'editor.internal.save',
-    ...gate(writeBlockReason(ctx, PREVIEW_SAVE_REASON)),
+    ...gate(writeBlockReason(ctx)),
     run: ctx.runSave,
   });
   actions.push({
@@ -201,7 +186,7 @@ export function buildEditorContextActions(
     group: 'basic',
     order: 20,
     commandId: 'workbench.saveAll',
-    ...gate(writeBlockReason(ctx, PREVIEW_SAVE_REASON)),
+    ...gate(writeBlockReason(ctx)),
     run: ctx.runSaveAll,
   });
 
@@ -212,7 +197,7 @@ export function buildEditorContextActions(
     group: 'code',
     order: 30,
     commandId: 'editor.action.formatDocument',
-    ...gate(writeBlockReason(ctx, PREVIEW_EDIT_REASON)),
+    ...gate(writeBlockReason(ctx)),
     run: ctx.runFormatDocument,
   });
   actions.push({
@@ -222,7 +207,7 @@ export function buildEditorContextActions(
     order: 34,
     // 没有对应命令：这是 Monaco 内建动作（editor.action.formatSelection），不进命令面板
     ...gate(
-      writeBlockReason(ctx, PREVIEW_EDIT_REASON) ??
+      writeBlockReason(ctx) ??
         (ctx.hasSelection ? null : '没有选中内容'),
     ),
     run: ctx.runFormatSelection,
@@ -233,7 +218,7 @@ export function buildEditorContextActions(
       label: '快速修复…',
       group: 'code',
       order: 38,
-      ...gate(writeBlockReason(ctx, PREVIEW_EDIT_REASON)),
+      ...gate(writeBlockReason(ctx)),
       run: ctx.runQuickFix,
     });
   }
@@ -243,7 +228,7 @@ export function buildEditorContextActions(
     group: 'code',
     order: 42,
     commandId: 'editor.action.references',
-    // 只读动作：预览面 / 只读目录照样能查
+    // 只读动作：只读保护目录照样能查
     enabled: true,
     run: ctx.runFindReferences,
   });
@@ -253,7 +238,7 @@ export function buildEditorContextActions(
     group: 'code',
     order: 46,
     commandId: 'editor.action.rename',
-    ...gate(writeBlockReason(ctx, PREVIEW_EDIT_REASON)),
+    ...gate(writeBlockReason(ctx)),
     run: ctx.runRename,
   });
   if (ctx.kojoFamily) {
@@ -266,28 +251,6 @@ export function buildEditorContextActions(
       // 只读动作；命中与否由落地通道自己说（跳转探针的既有口径）
       enabled: true,
       run: ctx.runJumpToState,
-    });
-    actions.push({
-      id: 'fix-all',
-      label: '一键修复当前文件',
-      group: 'code',
-      order: 54,
-      commandId: 'workbench.fixAll',
-      // 刻意不灰：一键修复自己把三种"没落"（预览面 / 外部改动未处置 / 无可修法）
-      // 各说各话，且预览面那条带「切回原文」出路——比这里一句通用原因有用得多
-      enabled: true,
-      run: ctx.runFixAll,
-    });
-  }
-  if (ctx.canToggleSugar) {
-    actions.push({
-      id: 'toggle-sugar',
-      label: '切换 .kojo 预览',
-      group: 'code',
-      order: 58,
-      commandId: 'workbench.toggleSugarView',
-      enabled: true,
-      run: ctx.runToggleSugar,
     });
   }
 
@@ -333,13 +296,7 @@ export function buildEditorContextActions(
     label: '重新加载磁盘版本',
     group: 'file',
     order: 86,
-    ...gate(
-      ctx.sugarPreview
-        ? PREVIEW_RELOAD_REASON
-        : ctx.dirty
-          ? DIRTY_RELOAD_REASON
-          : null,
-    ),
+    ...gate(ctx.dirty ? DIRTY_RELOAD_REASON : null),
     run: ctx.runReloadFromDisk,
   });
   if (ctx.canClipboardCompare) {
@@ -379,11 +336,9 @@ const noop = (): void => undefined;
 const ALL_AVAILABLE_CONTEXT: EditorContextActionContext = {
   hasFile: true,
   readOnly: false,
-  sugarPreview: false,
   dirty: false,
   hasSelection: true,
   kojoFamily: true,
-  canToggleSugar: true,
   canReveal: true,
   canFileHistory: true,
   canClipboardCompare: true,
@@ -393,11 +348,9 @@ const ALL_AVAILABLE_CONTEXT: EditorContextActionContext = {
   runFormatDocument: noop,
   runFormatSelection: noop,
   runQuickFix: noop,
-  runFixAll: noop,
   runFindReferences: noop,
   runRename: noop,
   runJumpToState: noop,
-  runToggleSugar: noop,
   runFileHistory: noop,
   runCopyPath: noop,
   runCopyRelPath: noop,

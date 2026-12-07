@@ -17,18 +17,17 @@
  * "默认给超集"和"只给超集"是两回事。于是新建向导多一格「起手写法」（档位、文案、
  * 扩展名全部由共享层 `@kojo/kojo-project-kit` 的 `lang-doc.ts` 给出，本文件只消费）：
  *
- * - **Kojo 2.0 档（缺省，P0-5 起）**：产物是 `.kojo`。首面 → `.kojo` 文件带一份
+ * - **Kojo 2.0 档（不传语言时的缺省，P0-5 起）**：产物是 `.kojo`。首面 → `.kojo` 文件带一份
  *   能被 core 解析、能被 eraTW backend 编译的 2.0 起手正文（`# 机 初见` + 旁白），
  *   其余面只有 `//` 注释。导出 / 部署 / 转译链尚未接到 2.0，README 如实说明。
- * - **原生档（老路径）**：**同一份骨架**写成 `.ERB`，只是①扩展名换掉、②不带
+ * - **原生档（新建向导的缺省档）**：**同一份骨架**写成 `.ERB`，只是①扩展名换掉、②不带
  *   【库内现成案例】块（那几段是糖写法示例，塞进只准写原生的文件里就是把作者往坑里带；
  *   宁缺勿编，与 2026-10-14 案例批同一条纪律，绝不现编"原生版案例"）。
- * - **糖档（kojo1 封存写法，仅维护老工程）**：产物落封存层 `.kojo1`，与改前**逐字节相同**
- *   ——`tests/scaffold-lang-doc.test.ts` 用金样逐文件钉死，抬老档任何一档都会红。
+ * 两档之外没有第三档：kojo1 封存档（`.kojo1`）已随语言整体删除（2026-12-05），
+ * 金样与三档断言一并退场。
  *
- * 原生档不破坏导出/部署链，这一点是有实据的：制品计划 `planArtifacts` 对非 `.kojo`
- * 文件**字节级原样携带**（`kit/src/artifact.ts` 规矩 2），编译器一次都不叫——
- * 上面那条金样断言与 `scaffold-lang-doc.test.ts` 的 `取证⑥` 用例把这条链钉住。
+ * 原生档不破坏导出/部署链，这一点是有实据的：制品计划 `planArtifacts` 对所有文件
+ * 都是**字节级原样携带**（`kit/src/artifact.ts`），编译器一次都不叫。
  *
  * 面模板示例取自本包 `face-templates.ts`（游戏知识单一真源；只代入不解释）。
  */
@@ -40,13 +39,17 @@ import {
   buildScaffoldKojo2Stub,
   buildScaffoldReadme,
   faceTemplateExample,
+  KOJO_SOURCE_EXTENSION,
   sanitizePathSegment,
-  KOJO_LEGACY_SOURCE_EXTENSION,
   type KojoFaceTable,
   type ScaffoldFaceCase,
   type ScaffoldFaceSpec,
 } from '@kojo/plugin-api';
-import { kojoLangDocExtension, kojoProjectDirName, type KojoLangDoc } from '@kojo/kojo-project-kit';
+import {
+  kojoLangDocExtension,
+  kojoProjectDirName,
+  type KojoLangDoc,
+} from '@kojo/kojo-project-kit';
 import { createEratwFaceTable } from './face-templates';
 import {
   buildLicenseText,
@@ -93,21 +96,17 @@ export interface KojoScaffoldResult {
 }
 
 /**
- * 核心面空壳的文件扩展名（README 清单与实际产物必须同源于此）。
+ * 核心面空壳的扩展名（README 清单与实际产物必须同源于此）。
  *
- * 值 = 契约层**封存层**源扩展名（`KOJO_LEGACY_SOURCE_EXTENSION` ＝ `.kojo1`），本文件
- * **不抄字面量**（NEW-ERB 单源守卫 `kit/tests/lang-doc.test.ts` 按行钉死）。
- *
- * LAU-3b-FLIP（2026-10-27）：`.kojo` 归 2.0，而老档空壳正文是 kojo1 写法
- * （全注释 + 糖写法案例）⇒ 只能落 `.kojo1`。**P0-5（2026-11-02）**：2.0 起手骨架已落地，
- * 它是同一条装配链上的第三档，不改变老档的字节。
+ * 2026-12-05：kojo1 退场后只剩两档（原生 / 2.0），空壳不再有第三枚扩展名；
+ * 保留这个别名只为既有调用点与 README 文案同源，值固定为 Kojo 2.0 的 `.kojo`。
  */
-export const FACE_STUB_EXT = KOJO_LEGACY_SOURCE_EXTENSION;
+export const FACE_STUB_EXT = KOJO_SOURCE_EXTENSION;
 
 /**
  * 本游戏各档的起手扩展名（**唯一取值口**，扩展名一律经共享层单源现算）。
  *
- * 不传 `langDoc` ⇒ 缺省 Kojo 2.0 档（`.kojo`）；糖档落封存层 `FACE_STUB_EXT`；
+ * 不传 `langDoc` ⇒ 缺省 Kojo 2.0 档（`.kojo`）；原生档落 `FACE_STUB_EXT` 的 `.ERB`；
  * 原生档仍由共享层给正文扩展名。
  */
 export function scaffoldStubExt(langDoc: KojoLangDoc | undefined): string {
@@ -120,14 +119,14 @@ export function scaffoldStubExt(langDoc: KojoLangDoc | undefined): string {
  * 只有一枚文件带真实 2.0 正文：`# 机 初见` + 一行旁白。其余面保持 `//` 注释空壳，
  * 作者从这一枚开始写。事件名是本游戏事实（`kojo2/event-catalog.ts` 九事件之一）。
  */
-const KOJO2_STARTER_FACE = '事件';
+export const KOJO2_STARTER_FACE = '事件';
 const KOJO2_STARTER_MACHINE = '初见';
 const KOJO2_STARTER_BODY: readonly string[] = ['> 在这里写下这个事件的第一句旁白。'];
 
 /** Kojo 2.0 档的通用说明（不含任何游戏名词） */
 const KOJO2_NOTES: readonly string[] = [
   '2.0 用行首 `#` `@` `>` `?` `!` 决定这一行是什么；台词写 `角色：「…」`，旁白写 `> …`。',
-  '老档的函数形态与糖写法案例不适用于本文件；要写老写法请选 kojo1 封存写法那一档。',
+  '文件里的函数形态只是给你对照用的注释，不用照抄进正文；正文按 2.0 现行写法写。',
 ];
 
 /** 核心面空壳规格（中文命名；文件名 = stem + 本档扩展名，由 `scaffoldStubExt` 现算） */
@@ -264,6 +263,7 @@ export function buildFaceStub(
   opts: KojoScaffoldOptions,
   faceTable: KojoFaceTable,
 ): string {
+  const templateExample = faceTemplateExample(faceTable, spec.face, opts.charaNo);
   const value = opts.langDoc ?? 'kojo2';
   if (value === 'kojo2') {
     return buildScaffoldKojo2Stub({
@@ -271,6 +271,8 @@ export function buildFaceStub(
       identity: opts,
       metaLead: [`剧本${opts.scriptNo}`],
       notes: KOJO2_NOTES,
+      functionShape: templateExample,
+      functionHints: TEMPLATE_HINTS,
       starter:
         spec.stem === KOJO2_STARTER_FACE
           ? { machine: KOJO2_STARTER_MACHINE, body: KOJO2_STARTER_BODY }
@@ -282,13 +284,13 @@ export function buildFaceStub(
       face: spec,
       identity: opts,
       metaLead: [`剧本${opts.scriptNo}`],
-      templateExample: faceTemplateExample(faceTable, spec.face, opts.charaNo),
+      templateExample,
       templateHints: TEMPLATE_HINTS,
       alwaysHints: ALWAYS_HINTS,
       // 【库内现成案例】是**糖写法**的示例（由真实口上经升糖投影转写）。原生档的文件里
       // 只准写原生 ⇒ 整块不输出（共享骨架对 `faceCase: null` 的既定行为：不留空头、
       // 也不把"已用本工具转成 X 写法"那句收尾语塞进对不上号的档位）。绝不现编原生案例。
-      faceCase: value === 'sugar' ? FACE_CASES[spec.stem] ?? null : null,
+      faceCase: null,
     },
     scaffoldStubExt(value),
   );
@@ -336,9 +338,7 @@ export function buildReadme(opts: KojoScaffoldOptions): string {
       { label: '目标剧本', value: `剧本${opts.scriptNo}` },
     ],
     intro: ['> 请在这里填写作品介绍：设定、基调、与原版口上的差异点等。'],
-    // LAU-3b-FLIP（2026-10-27）：糖档的源扩展名已是封存层 `.kojo1`，这两句跟着改口
-    // （扩展名一律取 `FACE_STUB_EXT`，不手抄）；`tests/scaffold-lang-doc.test.ts`
-    // 的金样已按本批重导（见该文件顶部说明）。
+    // 扩展名一律取 `FACE_STUB_EXT`，不手抄；两档口径见本文件头注。
     contentNote: kojo2
       ? [
           templateSummary +
@@ -346,49 +346,31 @@ export function buildReadme(opts: KojoScaffoldOptions): string {
             '其余文件只有 `//` 注释、不含活函数。',
           `新建时选的是**Kojo 2.0 写法**：起手文件是 \`${ext}\`，按 2.0 现行语法编辑。`,
           `这一版编辑器还没把 \`${ext}\` 接到导出 / 部署 / 转译链：工作区里照常编辑、上色、诊断，` +
-            `要产出游戏读的文件请改用「原生写法」（${nativeExt}）或「kojo1 封存写法」（${FACE_STUB_EXT}）两档。`,
-        ]
-      : native
-      ? [
-          templateSummary + '（文件内只有 `;` 注释，不含活函数）。' +
-            `新建时选的是**原生写法**：起手文件就是游戏认得的 \`${ext}\`，只写原生语法，不经转译，` +
-            '导出或部署时原样带走。',
-          `想改成两种写法混排（糖写法 + 原生逐行直通）就把扩展名换成 \`${FACE_STUB_EXT}\`——` +
-            '这一份起手内容在两种扩展名下都合法，编辑器一样认得。',
-          `本包不带糖写法案例（那是 \`${FACE_STUB_EXT}\` 的写法，放进只写原生的文件里只会误导）。`,
+            `要产出游戏读的文件请改用「原生写法」（${nativeExt}）。`,
         ]
       : [
           templateSummary + '（文件内只有 `;` 注释，不含活函数）。' +
-            `扩展名是 \`${FACE_STUB_EXT}\`：kojo1 写法与原始 ERB 写法可以写在同一个文件里，` +
-            `导出或部署时会自动转译成游戏认得的 \`${nativeExt}\`，工作区里始终只有 \`${FACE_STUB_EXT}\` 这一份源。`,
-          `部分面文件顶部带一份从口上库现成案例转写的注释示例（\`${FACE_STUB_EXT}\` 写法，台词简化为类目占位）。`,
+            `新建时选的是**原生写法**：起手文件就是游戏认得的 \`${ext}\`，只写原生语法，不经转译，` +
+            '导出或部署时原样带走。',
+          `本包每条面文件都是纯注释空壳，作者从自己的原生写法开始写。`,
         ],
     faces,
     stubExt: ext,
     deployIntro: kojo2
       ? [`本包是 Kojo 2.0 源文件包；当前「部署到游戏目录」不会转译 2.0 文件：`]
-      : native
-        ? [`本包的起手文件就是引擎认得的格式，编辑器的「部署到游戏目录」原样放进游戏目录：`]
-        : ["编辑器的「部署到游戏目录」会把本包转译后放进游戏目录："],
+      : [`本包的起手文件就是引擎认得的格式，编辑器的「部署到游戏目录」原样放进游戏目录：`],
     deployPath: `${DEPLOY_KOJO_ROOT}/<角色口上目录>/${kojoProjectDirName(opts)}/`,
     deployNote: kojo2
       ? [
           '（游戏目录默认只读，需先批准写权限；目标已存在时不会覆盖。）',
           '',
-          `想现在就把稿子放进游戏，请改用「原生写法」（${nativeExt}）或「kojo1 封存写法」（${FACE_STUB_EXT}）新建。`,
+          `想现在就把稿子放进游戏，请改用「原生写法」（${nativeExt}）新建。`,
           'Kojo 2.0 的导出 / 部署 / 转译链接入后，这一节才会换成"原样带走"。',
-        ]
-      : native
-      ? [
-          '（游戏目录默认只读，需先批准写权限；目标已存在时不会覆盖。）',
-          '',
-          `手工放置也可以：把 \`${ext}\` 连同辅助文件复制过去即可（本包没有需要转译的文件）。`,
         ]
       : [
           '（游戏目录默认只读，需先批准写权限；目标已存在时不会覆盖。）',
           '',
-          `手工放置也可以：先把 \`${FACE_STUB_EXT}\` 全部转译成同名 \`${nativeExt}\`，再把 \`${nativeExt}\` 连同辅助文件复制过去。`,
-          `**直接把 \`${FACE_STUB_EXT}\` 放进游戏目录是不生效的**——引擎只读 \`${nativeExt}\`。`,
+          `手工放置也可以：把 \`${ext}\` 连同辅助文件复制过去即可（本包没有需要转译的文件）。`,
         ],
     licenseNote,
   });

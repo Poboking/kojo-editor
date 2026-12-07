@@ -17,10 +17,8 @@ import {
 } from '@kojo/kojo-lang/theme-rules';
 import { ROLE, nameLayerRules, rulesFromRolePalette } from '@kojo/kojo-sdk/semantic-roles';
 
-// K2 batch-3：2.0 三套主题的注册闸。flag 模块零依赖（只读 localStorage），静态引它
-// 不破坏上面那条 PS-10 断链；主题数据本身（`@kojo/kojo-lang/monaco-theme`，经槽交出）仍走
-// **动态链**（见 `defineMonacoThemes` 末尾）。
-import { isKojo2CutoverEnabled } from '../ui/kojo2-flag';
+// kojo1 封存语法糖语言与切流分档（`ui/kojo2-flag`）已删除：Kojo 2.0 三套主题无条件装配，
+// 不再经切流开关门控；主题数据本身（`@kojo/kojo-lang/monaco-theme`，经槽交出）仍走动态链。
 // Synthwave '84 的关键字霓虹光：零依赖叶子（只碰 DOM），静态引它不加包体负担。
 import { installKeywordGlow, scheduleKeywordGlow } from './neon-glow';
 
@@ -1008,23 +1006,20 @@ export function defineMonacoThemes(monaco: typeof Monaco): void {
   // 这里只把槽里的声明落成 `defineTheme`——91 键部件色仍由宿主补（`componentPalette` 那一侧），
   // 因为它是编辑器 chrome 不是语言事实（六套 `kojo-*` 与三套 `kojo2-*` 共用同一批 values）。
   //
-  // 为什么仍是**动态 import**：落点模块静态引着本文件的部件色表，而 `kojo2-*` 目前没有任何
-  // 消费方（用户面切的仍是 v1 三套，而 v1 三套此时已各自带上了 2.0 规则）。flag 关时连这一份
-  // 都不加载（独立主题是切流面）。
+  // 为什么仍是**动态 import**：落点模块静态引着本文件的部件色表，动态边界把 2.0 主题
+  // 装配留在独立 chunk；kojo1 切流分档已删除，这里无条件加载。
   // 失败不静默：v1 三套已经定义完，这里只少 2.0 那三套，用一条 warn 说出来。
-  if (isKojo2CutoverEnabled()) {
-    void import('./monaco-language-surface')
-      .then((module) => {
-        module.applyAllMonacoLanguageThemes(monaco, { absentIsVisible: true });
-      })
-      .catch((error: unknown) => {
-        console.warn(
-          `[theme] Kojo 2.0 主题注册失败（v1 三套不受影响，2.0 文件会按 v1 主题上色）：${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      });
-  }
+  void import('./monaco-language-surface')
+    .then((module) => {
+      module.applyAllMonacoLanguageThemes(monaco, { absentIsVisible: true });
+    })
+    .catch((error: unknown) => {
+      console.warn(
+        `[theme] Kojo 2.0 主题注册失败（v1 三套不受影响，2.0 文件会按 v1 主题上色）：${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    });
 
   // Synthwave '84 的"关键字霓虹光"（仿 robb0wen/synthwave-vscode 的 Neon Dreams）。
   // 它按**颜色**去 Monaco 生成的 `.mtk<N> { color: #fede5d }` 表里找序号，本函数跑在语言

@@ -648,3 +648,66 @@ describe('FileIOService · PS-2 缓存闸 / 懒指纹 / peekTexts / 换项目清
     expect(io.debugCaches().encoding.has(pathKey(files[5]!))).toBe(true);
   });
 });
+
+/**
+ * 2026-12-07 审查批：路径内容被整体替换/搬走/删除后，编码与 EOL 判据必须跟着失效。
+ *
+ * `invalidateTextCache` 只清文本 / 换行指纹 / 字节快照；rename / copyFile / removeFile
+ * 若不清 encodingCache / eolCache，下一次 preserve 保存会按**旧落点**的编码写盘——
+ * 这是"保编码"不变量的数据损坏级破口，不是缓存命中率问题。
+ */
+describe('FileIOService · 路径内容被替换/搬走/删除时清判据缓存', () => {
+  const sjisText = 'PRINTFORML 「こんにちは」';
+
+  it('rename：源端与目标端的编码/EOL 判据都清掉，落点按新字节的编码保存', async () => {
+    const from = path.join(tmpDir, 'from.ERB');
+    const to = path.join(tmpDir, 'to.ERB');
+    await writeRaw(from, iconv.encode(sjisText, 'shift_jis'));
+    await writeRaw(to, Buffer.from('OLD', 'utf8'));
+    await io.readText(from);
+    await io.readText(to);
+    expect(io.encodingOf(from)).toBe('shift_jis');
+    expect(io.encodingOf(to)).toBe('utf-8');
+
+    io.setWritableRoots([tmpDir]);
+    await io.rename(from, to);
+
+    expect(io.encodingOf(from), '源已经不在了，不许留判据').toBeUndefined();
+    expect(io.encodingOf(to), '落点内容整个换了，不许沿用旧判据').toBeUndefined();
+    await io.writeText(to, sjisText, { backup: false });
+    expect(await fs.readFile(to)).toEqual(Buffer.from(iconv.encode(sjisText, 'shift_jis')));
+  });
+
+  it('copyFile：落点判据清掉，复制进来的编码被重新探测', async () => {
+    const from = path.join(tmpDir, 'src.ERB');
+    const to = path.join(tmpDir, 'dst.ERB');
+    await writeRaw(from, iconv.encode(sjisText, 'shift_jis'));
+    await writeRaw(to, Buffer.from('OLD', 'utf8'));
+    await io.readText(from);
+    await io.readText(to);
+    expect(io.encodingOf(to)).toBe('utf-8');
+
+    io.setWritableRoots([tmpDir]);
+    await io.copyFile(from, to);
+
+    expect(io.encodingOf(to), '落点已被覆盖，旧编码判据必须失效').toBeUndefined();
+    await io.writeText(to, sjisText, { backup: false });
+    expect(await fs.readFile(to)).toEqual(Buffer.from(iconv.encode(sjisText, 'shift_jis')));
+  });
+
+  it('removeFile：删掉的路径判据清掉，同名新文件按自己的字节判编码', async () => {
+    const p = path.join(tmpDir, 'gone.ERB');
+    await writeRaw(p, iconv.encode(sjisText, 'shift_jis'));
+    await io.readText(p);
+    expect(io.encodingOf(p)).toBe('shift_jis');
+
+    io.setWritableRoots([tmpDir]);
+    await io.removeFile(p);
+    expect(io.encodingOf(p), '文件已经不在，不许留编码判据').toBeUndefined();
+
+    const utf8Bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('テスト', 'utf8')]);
+    await writeRaw(p, utf8Bom);
+    await io.writeText(p, 'テスト', { backup: false });
+    expect(await fs.readFile(p)).toEqual(utf8Bom);
+  });
+});

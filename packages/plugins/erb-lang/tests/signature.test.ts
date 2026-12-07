@@ -23,7 +23,6 @@ import type {
 } from '@kojo/plugin-api';
 import { registerErbSignatureSource, type ErbSignatureTables } from '@kojo/erb-lang/signature';
 import { describe, expect, it } from 'vitest';
-import { provideSignatureHelp as provideKojo2SignatureHelp } from '@kojo/plugin-kojo-lang';
 import { createErbLangPlugin, provideErbSignatureHelp } from '../src/index';
 
 const PATH = 'D:/proj/ERB/口上/1_测试.erb';
@@ -113,9 +112,8 @@ describe('弃权面：不是 signatureHelp 或不是 ERB ⇒ undefined（不是�
     ).toBeUndefined();
   });
 
-  it('双向弃权：kojo2 那家对 ERB 请求弃权，本供方对 kojo2 请求弃权（同一条槽永远只有一家作答）', () => {
+  it('单向弃权：本供方对 kojo2 请求弃权（同一条槽永远只有一家作答）', () => {
     const erbAsk = signatureRequest(3, 15);
-    expect(provideKojo2SignatureHelp(erbAsk)).toBeUndefined();
     expect(provideErbSignatureHelp(erbAsk, { tables: TABLES })).toBeDefined();
 
     const kojo2Ask = {

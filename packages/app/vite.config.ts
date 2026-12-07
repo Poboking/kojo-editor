@@ -166,7 +166,7 @@ const LAZY_PLUGIN_FAMILIES: ReadonlyArray<{ readonly name: string; readonly test
   {
     name: 'lazy-plugin-engine',
     test:
-      /\/packages\/plugins\/(?:condition-extractor|convention-linter|kojo-lang|kojo-market|kojo-sugar|sav-parser|state-replay)\//,
+      /\/packages\/plugins\/(?:condition-extractor|convention-linter|kojo-lang|kojo-market|sav-parser|state-replay)\//,
   },
   // 面板 / 菜单 / 状态栏这些呈现面
   { name: 'lazy-plugin-ui', test: /\/packages\/plugins\/ui-[^/]+\// },
@@ -393,8 +393,6 @@ export default defineConfig({
       '@kojo/plugin-condition-extractor': r('../plugins/condition-extractor/src/index.ts'),
       '@kojo/plugin-sav-parser': r('../plugins/sav-parser/src/index.ts'),
       '@kojo/plugin-state-replay': r('../plugins/state-replay/src/index.ts'),
-      '@kojo/plugin-kojo-sugar': r('../plugins/kojo-sugar/src/index.ts'),
-      '@kojo/plugin-kojo-lang': r('../plugins/kojo-lang/src/index.ts'),
       // LAU4-ERB-A：ERB 语言面的供方插件（同符号高亮 / 结构化扩选两条腿）。
       '@kojo/plugin-erb-lang': r('../plugins/erb-lang/src/index.ts'),
       '@kojo/plugin-ui-convention-report': r('../plugins/ui-convention-report/src/index.ts'),
@@ -403,10 +401,7 @@ export default defineConfig({
       '@kojo/plugin-ui-archive-browser': r('../plugins/ui-archive-browser/src/index.ts'),
       '@kojo/plugin-ui-value-looker': r('../plugins/ui-value-looker/src/index.ts'),
       '@kojo/plugin-ui-snapshot-injector': r('../plugins/ui-snapshot-injector/src/index.ts'),
-      '@kojo/plugin-ui-sugar-lift': r('../plugins/ui-sugar-lift/src/index.ts'),
-      '@kojo/plugin-ui-sugar-preview': r('../plugins/ui-sugar-preview/src/index.ts'),
-      '@kojo/plugin-ui-sugar-editor/new-file': r('../plugins/ui-sugar-editor/src/new-file-plugin.ts'),
-      '@kojo/plugin-ui-sugar-editor': r('../plugins/ui-sugar-editor/src/index.ts'),
+      '@kojo/plugin-ui-kojo-new-file': r('../plugins/ui-kojo-new-file/src/new-file-plugin.ts'),
       '@kojo/plugin-ui-status': r('../plugins/ui-plugin-status/src/index.ts'),
     },
   },

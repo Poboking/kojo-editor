@@ -213,6 +213,13 @@ export interface ScaffoldKojo2StubSpec {
   readonly metaLead: readonly string[];
   /** 注释区的补充说明（如 2.0 的锚点口诀）；`undefined` = 不输出 */
   readonly notes?: readonly string[];
+  /**
+   * 编译后的函数形态示例（游戏知识，已代入角色号与占位符）；`null`/`undefined` = 不输出。
+   * 2.0 源不写函数名，但作者要知道这一面最终落成哪个函数（排障与对照旧口上都要它）。
+   */
+  readonly functionShape?: string | null;
+  /** 函数形态里的占位符说明（按示例里实际出现的占位符筛选后渲染） */
+  readonly functionHints?: readonly ScaffoldTemplateHint[];
   /** 有 ⇒ 本文件带一份可解析的 2.0 起手正文；`null`/`undefined` ⇒ 本文件先留空 */
   readonly starter?: ScaffoldKojo2Starter | null;
 }
@@ -234,6 +241,14 @@ export function buildScaffoldKojo2Stub(spec: ScaffoldKojo2StubSpec): string {
   lines.push('//');
   lines.push(`// 【面说明】${face.blurb}`);
   for (const note of spec.notes ?? []) lines.push(`// ${note}`);
+  if (spec.functionShape !== undefined && spec.functionShape !== null) {
+    lines.push('//');
+    lines.push(`// 【函数形态】${spec.functionShape}`);
+    for (const hint of spec.functionHints ?? []) {
+      if (!spec.functionShape.includes(hint.token)) continue;
+      lines.push(`//   ${hint.token} = ${hint.text}`);
+    }
+  }
   lines.push('//');
   const starter = spec.starter;
   if (starter !== undefined && starter !== null) {

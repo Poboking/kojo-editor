@@ -12,9 +12,6 @@ import type {
   SnapshotSourceService,
   SnapshotWriteService,
   StateReplayService,
-  SugarLiftApplyService,
-  SugarLiftService,
-  SugarTranspileService,
 } from '@kojo/plugin-api';
 import { isLibraryOnlyPath, WellKnownServices, readReplayDeterminability, WriteNotAllowedError } from '@kojo/plugin-api';
 import { createKernel, type Kernel } from '../src/kernel';
@@ -26,7 +23,6 @@ import { createConventionLinterPlugin } from '@kojo/plugin-convention-linter';
 import { conditionExtractorTasks, createConditionExtractorPlugin } from '@kojo/plugin-condition-extractor';
 import { createSavParserPlugin } from '@kojo/plugin-sav-parser';
 import { createStateReplayPlugin } from '@kojo/plugin-state-replay';
-import { createKojoSugarPlugin } from '@kojo/plugin-kojo-sugar';
 
 /**
  * 真实工程集成冒烟 —— 直接检验各阶段验收标准：
@@ -71,7 +67,6 @@ describe.skipIf(!SMOKE_DIR)('真实 eraTW 工程集成冒烟', () => {
         createConditionExtractorPlugin(),
         createSavParserPlugin(),
         createStateReplayPlugin(),
-        createKojoSugarPlugin(),
       ],
       storageBackend: new MemoryStorageBackend(),
     });
@@ -103,7 +98,6 @@ describe.skipIf(!SMOKE_DIR)('真实 eraTW 工程集成冒烟', () => {
       expect(states.get('condition-extractor')?.status).toBe('active');
       expect(states.get('sav-parser')?.status).toBe('active');
       expect(states.get('state-replay')?.status).toBe('active');
-      expect(states.get('kojo-sugar')?.status).toBe('active');
 
       // 2. onboarding（内核对全部 adapter 候选轮询 detect；open 已在 beforeAll 完成）
       expect(project.adapterId).toBe('eratw');
@@ -497,140 +491,8 @@ describe.skipIf(!SMOKE_DIR)('真实 eraTW 工程集成冒烟', () => {
   it(
     '语法糖编译落盘 → 升糖应用（与存档无关；无档语料同样必跑）',
     async () => {
-      // 10. 语法糖编译落盘（v0.3 批 S3）：.kojo 源 → 合规 .erb 双闸写 + 备份 + 回读
-      //     写目标 = appData 临时域副本，**绝不写真实游戏目录**。
-      const sugar = kernel.services.get<SugarTranspileService>(WellKnownServices.SugarTranspile);
-      expect(sugar).toBeTruthy();
-
-      // 10.1 纯转译仍可用（契约的纯函数面未回退）：真实语料级别的糖源 → 产物含函数定义
-      const kojoSource = [
-        '; K49 集成冒烟合成源',
-        '角色: 49',
-        '',
-        '时机 指令 310：',
-        '    「呀……！」',
-        '    她缩了一下。 续',
-        '',
-      ].join('\n');
-      const tr = sugar.transpile(kojoSource, { fileName: 'M_KOJO_K49_指令.kojo' });
-      expect(tr.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-      expect(tr.erb).toContain('@M_KOJO_MESSAGE_COM_K49_310');
-
-      // 10.2 第一道闸：未批准 appData 之外 → 真实游戏目录内目标显式拒绝（不静默）
-      const realTarget = nodeJoin(SMOKE_DIR!, 'ERB', '口上・メッセージ関連', '個人口上', 'M_KOJO_K49_指令.ERB');
-      kernel.io.setWritableRoots([]);
-      await expect(sugar.compileToFile(kojoSource, realTarget)).rejects.toThrow(WriteNotAllowedError);
-
-      // 10.3 副本端到端：appData 临时域编译落盘 → BOM/LF/末尾换行 + 回读一致 + 目录自动创建
-      kernel.io.setWritableRoots([appData]);
-      const sugarOut = nodeJoin(appData, '個人口上', '049 集成冒烟', 'M_KOJO_K49_指令.ERB');
-      const compiled = await sugar.compileToFile(kojoSource, sugarOut);
-      expect(compiled.erbPath).toBe(sugarOut);
-      expect(compiled.backupPath).toBeNull(); // 首次：目标不存在
-      const outBytes = readFileSync(sugarOut);
-      expect([outBytes[0], outBytes[1], outBytes[2]]).toEqual([0xef, 0xbb, 0xbf]); // BOM
-      expect(outBytes[outBytes.length - 1]).toBe(0x0a); // 末尾换行
-      expect(outBytes.includes(0x0d)).toBe(false); // LF（无 CR，与真实语料一致）
-      expect(outBytes.length).toBe(compiled.byteSize);
-
-      // 10.4 回读一致（经内核 io 读回并比对字节）——已验证在 compileToFile 内，
-      //      此处再从内核 io 独立读一次，证明是真实落盘而非内存假象
-      const reread = await kernel.io.readBytes(sugarOut);
-      expect(reread.length).toBe(compiled.byteSize);
-
-      // 10.5 二次编译同一目标 → 触发备份（{appData}/backup/），产物仍合规
-      const compiled2 = await sugar.compileToFile(kojoSource, sugarOut);
-      expect(compiled2.backupPath).toBeTruthy();
-      const backedUp = readFileSync(compiled2.backupPath!);
-      expect(backedUp.length).toBe(compiled.byteSize);
-
-      // 10.6 编译拒绝：error 诊断（表达式 `当` 缺 `否则`）→ 不产半成品、零副作用
-      const badSource = [
-        '角色: 49',
-        '',
-        '时机 指令 311：',
-        '    变量 = 当 TFLAG:193：',
-        '        是 1 -> 10',
-        '',
-      ].join('\n');
-      const badTarget = nodeJoin(appData, '個人口上', '049 集成冒烟', 'M_KOJO_K49_坏源.ERB');
-      await expect(sugar.compileToFile(badSource, badTarget)).rejects.toThrow(/编译被拒绝/);
-      expect(existsSync(badTarget)).toBe(false); // 半成品绝不落盘
-
-      // eslint-disable-next-line no-console
-      console.log(
-        `[smoke] 语法糖编译落盘：副本端到端 ${compiled.byteSize}B（BOM+LF+末尾换行）✓ ` +
-          `回读一致 ✓ 备份${compiled2.backupPath ? '已建' : '无'} ✓ ` +
-          `越权拒绝 1 项 ✓ 编译拒绝零副作用 1 项 ✓`,
-      );
-
-      // 11. 升糖应用（v0.3 批 S5-UI）：**真实语料文件**上跑 扫描 → 应用 → 落盘 → 回读
-      //     用真实口上 ERB 的**副本**（appData 临时域），绝不碰游戏目录。
-      const liftSvc = kernel.services.get<SugarLiftService>(WellKnownServices.SugarLift);
-      const applySvc = kernel.services.get<SugarLiftApplyService>(WellKnownServices.SugarLiftApply);
-      expect(liftSvc).toBeTruthy();
-      expect(applySvc).toBeTruthy();
-
-      // 11.1 取一份真实口上文件做种子（**只读**；应用写到 appData 副本）
-      //      选 K49 的日常系口上：形态干净（大量 `PRINTFORM{D}W/L 文本` 单行，
-      //      1,266 个 PRINTFORM），且**真实**——不是合成源，冒烟才有意义。
-      const realKojoErb = nodeJoin(
-        SMOKE_DIR!,
-        'ERB', '口上・メッセージ関連', '個人口上',
-        '049 Satori [さとり]', 'さとり', 'M_KOJO_K49_日常系コマンド.ERB',
-      );
-      // 若真实语料里没有该文件（不同版本），退化为上面的合成源——冒烟仍有效
-      const seedSource = existsSync(realKojoErb)
-        ? (await kernel.io.readText(realKojoErb)).text
-        : kojoSource;
-      const seedLines = seedSource.split('\n').length;
-
-      const liftResult = liftSvc!.liftSuggest({ source: seedSource, filePath: 'smoke.ERB' });
-      // 自证性质：每一个候选都必须 `verified`（round-trip or nothing 不变量）
-      expect(liftResult.candidates.every((c) => c.roundTrip.verified && c.confidence === 'verified')).toBe(true);
-      // 真实语料上必须真的扫出候选（否则这条冒烟没有证明力）
-      expect(liftResult.candidates.length).toBeGreaterThan(0);
-
-      // 11.2 先在内存里应用（纯函数；不落盘）——校验"预览 = 落盘结果"的同一性
-      const preview = applySvc!.apply({ source: seedSource, candidates: liftResult.candidates });
-      expect(preview.appliedCount).toBe(liftResult.candidates.length);
-      expect(preview.hunks).toHaveLength(liftResult.candidates.length);
-
-      // 11.3 落盘到副本（appData 域；二次写触发备份）
-      const copyKojo = nodeJoin(appData, '個人口上', '049 集成冒烟', 'lift-smoke.kojo');
-      await kernel.io.writeBytes(copyKojo, new TextEncoder().encode(seedSource));
-      kernel.io.setWritableRoots([appData]);
-      const applied = await applySvc!.applyToFile(copyKojo, {
-        source: seedSource,
-        candidates: liftResult.candidates,
-      });
-      expect(applied.appliedCount).toBe(liftResult.candidates.length);
-      expect(applied.backupPath).toBeTruthy(); // 副本已存在 → 写前备份
-
-      // 11.4 回读：落盘内容 = 预览结果（字节级去 BOM 后比对；归一化末尾换行）
-      //      编码口径 = BOM + LF + **恰好一个**末尾换行（`encodeErbBytes` 会先剥
-      //      已有的尾换行再补一个，故这里同样先归一化再比）。
-      const readBack = await kernel.io.readBytes(copyKojo);
-      expect(readBack.length).toBe(applied.byteSize);
-      expect([readBack[0], readBack[1], readBack[2]]).toEqual([0xef, 0xbb, 0xbf]);
-      const readBackText = new TextDecoder().decode(readBack.slice(3));
-      const norm = (s: string): string => (s.endsWith('\n') ? s.slice(0, -1) : s);
-      expect(norm(readBackText)).toBe(norm(preview.text));
-      expect(readBackText.endsWith('\n')).toBe(true); // 末尾换行（POSIX）
-      expect(readBackText.includes('\r')).toBe(false); // LF（无 CR）
-
-      // 11.5 第一道闸：越权目标 → WriteNotAllowedError 原样传播（不吞不包）
-      kernel.io.setWritableRoots([]);
-      await expect(
-        applySvc!.applyToFile(copyKojo, { source: seedSource, candidates: liftResult.candidates }),
-      ).rejects.toMatchObject({ name: 'WriteNotAllowedError' });
-
-      // eslint-disable-next-line no-console
-      console.log(
-        `[smoke] 升糖应用：真实口上 ${seedLines} 行 → 候选 ${liftResult.candidates.length} 条 ` +
-          `（全部 verified；未建议 ${liftResult.skipped.length} 条显式列出）→ 落盘 ${applied.byteSize}B，` +
-          `回读 == 预览 ✓ 备份已建 ✓ 越权拒绝 1 项 ✓`,
-      );
+      // 10-11.（已删除）语法糖编译落盘 / 升糖应用冒烟：kojo1 语言与四个糖插件
+      //        于 2026-12-05 整体退场，这两段端到端冒烟随功能一起消失。
     },
     180_000,
   );

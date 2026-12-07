@@ -133,8 +133,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'editor.inlineCompletion', section: 'editor', sectionLabel: '编辑器', label: '幽灵文本（内联补全）', keywords: ['inline 内联 幽灵文本 ghost tab 补全'], key: 'editor.inlineCompletion', isModified: () => loadInlineCompletionPref() !== INLINE_COMPLETION_DEFAULT },
   { id: 'editor.inlineMinShowDelay', section: 'editor', sectionLabel: '编辑器', label: '幽灵文本停顿时长', keywords: ['ghost 延迟 停顿 内联 delay'], key: 'editor.inlineMinShowDelay', isModified: () => loadInlineMinShowDelayPref() !== INLINE_MIN_SHOW_DELAY_DEFAULT },
   { id: 'editor.inlineMaxCandidates', section: 'editor', sectionLabel: '编辑器', label: '幽灵文本最多给几条', keywords: ['ghost 上限 条数 候选 内联'], key: 'editor.inlineMaxCandidates', isModified: () => loadInlineMaxCandidatesPref() !== INLINE_MAX_CANDIDATES_DEFAULT },
-  // .kojo 预览与整理（预览总闸 → 保存时整理 → 两条整理规则 → 行内标注）
-  { id: 'editor.sugarView', section: 'editor', sectionLabel: '编辑器', label: '.kojo 预览', keywords: ['糖 中文表层 ctrl+alt+t'], key: 'editor.sugarView' },
+  // 保存时整理（保存时整理 → 两条整理规则 → 行内标注）
   { id: 'editor.formatOnSave', section: 'editor', sectionLabel: '编辑器', label: '保存时整理空白', keywords: ['格式化 format on save'], key: 'editor.formatOnSave' },
   { id: 'editor.formatRuleFullWidth', section: 'editor', sectionLabel: '编辑器', label: '折算全角空格', keywords: ['全角 半角 整理规则'], key: 'editor.formatRuleFullWidth', isModified: formatFullWidthChanged },
   { id: 'editor.formatRuleIndent', section: 'editor', sectionLabel: '编辑器', label: '统一 .kojo 缩进写法', keywords: ['缩进 整理规则 tab'], key: 'editor.formatRuleIndent', isModified: formatIndentChanged },
@@ -161,8 +160,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'editor.minimap', section: 'editor', sectionLabel: '编辑器', label: '缩略图', keywords: ['小地图 minimap 右侧概览'], key: 'editor.minimap', isModified: displayKeyModified('minimap') },
   { id: 'editor.inlayHints', section: 'editor', sectionLabel: '编辑器', label: '行内提示', keywords: ['inlay hints 形参名 内联'], key: 'editor.inlayHints', isModified: displayKeyModified('inlayHints') },
   { id: 'editor.fontFamily', section: 'editor', sectionLabel: '编辑器', label: '编程字体', keywords: ['font family 字体族 开源 等宽 cascadia consolas jetbrains fira 更纱 霞鹜 思源 档位 许可证'], key: 'editor.fontFamily', isModified: codeFontChanged },
-  // Kojo 2.0 档位（整块在 Kojo2CutoverSettings 里，档位与破例清单各有自己的行）/ 直连
-  { id: 'editor.kojo2Stage', section: 'editor', sectionLabel: '编辑器', label: 'Kojo 2.0 档位', keywords: ['kojo2 2.0 破例 恢复出厂 切换'] },
+  // 直连模式（游戏目录写入）
   { id: 'editor.directMode', section: 'editor', sectionLabel: '编辑器', label: '直连模式（就地编辑游戏目录）', keywords: ['direct mode 游戏目录 写权限'], key: 'editor.directMode', isModified: () => loadDirectMode() !== DIRECT_MODE_DEFAULT },
 
   // ---- 外观 ----
@@ -187,9 +185,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { id: 'general.zenLimitWidth', section: 'general', sectionLabel: '通用', label: '编辑器居中限宽', keywords: ['居中 限宽 宽度'], key: 'general.zenLimitWidth' },
   // 可选面板的显示开关（用户 2026-10-27 反馈 5）：真源 `panel-visibility.ts`，缺省收起
   { id: 'general.panel.kojo-xml', section: 'general', sectionLabel: '通用', label: '「口上 XML」面板', keywords: ['xml 面板 活动栏 侧栏 显示 收起'], key: 'general.panel.kojo-xml' },
-  // 全局搜索呼出腿（2026-10-28 体验对等批）：页面上「搜索」组那一行，行序在「面板」之后、「封存」之前
+  // 全局搜索呼出腿（2026-10-28 体验对等批）：页面上「搜索」组那一行，行序在「面板」之后、「布局」之前
   { id: 'general.doubleShiftSearch', section: 'general', sectionLabel: '通用', label: '双击 Shift 呼出全局搜索', keywords: ['search everywhere 全局搜索 综合搜索 双击 shift 快捷'], key: 'general.doubleShiftSearch', isModified: () => loadDoubleShiftPref() !== DOUBLE_SHIFT_DEFAULT },
-  { id: 'general.sealed', section: 'general', sectionLabel: '通用', label: '显示已封存功能', keywords: ['封存 sealed 实验'], key: 'general.sealed' },
   { id: 'general.layout', section: 'general', sectionLabel: '通用', label: '重置布局', keywords: ['布局 侧栏 面板 分屏'], key: 'general.layout' },
 
   // ---- 工作区（2026-11-03 默认工作区批）----

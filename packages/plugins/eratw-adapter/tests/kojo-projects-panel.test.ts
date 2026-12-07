@@ -29,7 +29,6 @@ import {
   KOJO2_TUTORIAL_OVERLAY_ID,
   KOJO_TUTORIAL_OVERLAY_ID,
   REFERENCE_TUTORIAL_OVERLAY_ID,
-  SUGAR_TUTORIAL_OVERLAY_ID,
 } from '../src/tutorial-overlay';
 
 /* ------------------------------ 纯函数 ------------------------------ */
@@ -299,21 +298,19 @@ describe('口上项目向导注册（P-C 新建 / P-F 导入 / P-E 部署 / 发�
     expect(ids).toContain(IMPORT_KOJO_OVERLAY_ID);
     expect(ids).toContain(DEPLOY_KOJO_OVERLAY_ID);
     expect(ids).toContain(PUBLISH_KOJO_OVERLAY_ID);
-    expect(ids).toContain(SUGAR_TUTORIAL_OVERLAY_ID);
     expect(ids).toContain(KOJO_TUTORIAL_OVERLAY_ID);
     expect(ids).toContain(KOJO2_TUTORIAL_OVERLAY_ID);
     expect(ids).toContain(REFERENCE_TUTORIAL_OVERLAY_ID);
-    // 四本教程 ⇒ 四枚常驻贡献（一枚都不能少：入口点了却没提供方就是"静默无反应"）
-    expect(ids.filter((id) => /tutorial/i.test(id))).toHaveLength(4);
-    expect(overlays).toHaveLength(8);
+    // 三本教程 ⇒ 三枚常驻贡献（一枚都不能少：入口点了却没提供方就是"静默无反应"）
+    expect(ids.filter((id) => /tutorial/i.test(id))).toHaveLength(3);
+    expect(overlays).toHaveLength(7);
     for (const o of overlays) expect(typeof o.component).toBe('function');
   });
 
-  it('四本教程 + 发布口上向导标 size: wide（E9 宽版）；其余向导浮层维持缺省宽度档', () => {
+  it('三本教程 + 发布口上向导标 size: wide（E9 宽版）；其余向导浮层维持缺省宽度档', () => {
     const { overlays } = activateWithPanel();
     for (const o of overlays) {
       const isWide =
-        o.id === SUGAR_TUTORIAL_OVERLAY_ID ||
         o.id === KOJO_TUTORIAL_OVERLAY_ID ||
         o.id === KOJO2_TUTORIAL_OVERLAY_ID ||
         o.id === REFERENCE_TUTORIAL_OVERLAY_ID ||
@@ -517,16 +514,15 @@ function tutorialRowsOf(node: unknown, out: TutorialRow[] = []): TutorialRow[] {
 /** 行序 = 阅读顺序（工作流 → v1 写法 → 2.0 写法 → 查表）；行名逐字取各本教程自己的 title */
 const TUTORIAL_ROWS = [
   ['kojo', '口上教程'],
-  ['sugar', '.kojo1 语言教程'],
   ['kojo2', 'Kojo 2.0 语言教程'],
   ['reference', 'kojo 语法全表'],
 ] as const;
 
-describe('面板教程区 · 四行入口（2.0 批接线）', () => {
-  it('四行按阅读顺序排，行名逐字对得上（第四行＝《Kojo 2.0 语言教程》）', () => {
+describe('面板教程区 · 三行入口（2.0 批接线）', () => {
+  it('三行按阅读顺序排，行名逐字对得上（第三行＝《kojo 语法全表》）', () => {
     const rows = tutorialRowsOf(renderPanel(panelDeps()));
     expect(rows.map((r) => r.name)).toEqual(TUTORIAL_ROWS.map(([, name]) => name));
-    // 每行都自带人话说明（四枚都是图标+名称的行按钮，没有 title 就等于少一半可达性）
+    // 每行都自带人话说明（都是图标+名称的行按钮，没有 title 就等于少一半可达性）
     for (const r of rows) expect(r.title.trim().length, r.name).toBeGreaterThan(0);
   });
 
@@ -537,9 +533,9 @@ describe('面板教程区 · 四行入口（2.0 批接线）', () => {
     expect(opened).toEqual(TUTORIAL_ROWS.map(([id]) => id));
   });
 
-  it('没有教程提供方（不传 openTutorial）⇒ 教程区整块不画，不摆四枚点了没反应的按钮', () => {
+  it('没有教程提供方（不传 openTutorial）⇒ 教程区整块不画，不摆点了没反应的按钮', () => {
     expect(tutorialRowsOf(renderPanel(panelDeps({ openTutorial: undefined })))).toEqual([]);
-    // 对照组：注入提供方 ⇒ 四行全在
-    expect(tutorialRowsOf(renderPanel(panelDeps()))).toHaveLength(4);
+    // 对照组：注入提供方 ⇒ 三行全在
+    expect(tutorialRowsOf(renderPanel(panelDeps()))).toHaveLength(3);
   });
 });

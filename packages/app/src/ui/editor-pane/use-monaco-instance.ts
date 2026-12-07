@@ -5,7 +5,7 @@
  * create（含全部选项基线）→ boot 探针 → 多实例登记 → 全局 provider 接线 → 4 个编辑
  * 命令 → 偏好安装 → 焦点监听 → 面包屑安装 → 视图/光标/补全监听 → beforeunload；
  * 卸载时按**原来的清账顺序**逐段拆除（偏好 → 焦点 → 面包屑 → 实例监听 → provider →
- * 糖视图 → 定时器 → 最后 ed.dispose + model 池引用释放）。
+ * 定时器 → 最后 ed.dispose + model 池引用释放）。
  *
  * 时序不可动（与 create options 那条 `codeLens` 注释同一条理由：默认值与偏好覆盖
  * 不能依赖时序）：本 hook 只在组件里被调用一次，内部**只有一个** effect、依赖数组仍为空（`eslint-disable` 与拆前一致）。偏好的安装器由
@@ -20,8 +20,6 @@ import type * as Monaco from '../../monaco/entry';
 import * as monaco from '../../monaco/entry';
 import type { Kernel } from '@kojo/kernel';
 import { ERB_LANGUAGE_ID } from '../../monaco/erb-language';
-// 1023 那一版在这里 import 过 kojo1 的语言常量拼语言族 when；ERB-PARITY G8 起判据全部
-// 走 descriptor（`languageIdsForContextFace`），本文件不再认识 kojo1 这个名字。
 import { monacoThemeIdFor } from '../../monaco/theme';
 import { subscribeFindState } from '../../monaco/find-state-sync'; // FIND-STATE-PERSIST
 import { loadThemePref } from '../theme-pref';
@@ -57,7 +55,7 @@ import { setJumpProbe } from '../jump-to-state';
 import { flushViewStates } from '../view-state-store';
 import { editorModelPool } from '../editor-model-pool-instance';
 import { perf } from '../../perf';
-import { PREVIEW_WRITE_VETO, baseNameOf } from './pane-helpers';
+import { baseNameOf } from './pane-helpers';
 import type { EditorPaneRefs, MutableRef } from './pane-context';
 import type { PreferencesInstaller } from './use-editor-preferences';
 // 1023 右键覆盖面批（WP1.1 / 1.3 / 1.4）：编辑区「应用动作」表是纯数据 + 可用性判定，
@@ -88,12 +86,10 @@ import { installBookmarkDecorations } from './use-bookmarks';
 import '../editor-widget.css';
 import { revealInExplorer, revealFailureText } from '../reveal-explorer';
 import { relativeToRoot } from '../file-tree-ops';
-import { isInWorkspaceFile } from '../file-area';
-import { isErbLike } from '../lift-preview';
 // 「在资源管理器中显示」只有桌面壳才有（浏览器壳里这条动作整项不注册——铁律 4）
 import { isTauri } from '../../bridge/invoke';
 // K2 batch-3：2.0 诊断接线（flag 关时安装器立即返回空操作，连监听都不挂）。
-// 住在本实例 effect 里而不是 EditorPane：事件源（ed / filePathRef / sugarModelRef）都在
+// 住在本实例 effect 里而不是 EditorPane：事件源（ed / filePathRef）都在
 // 这一拍之后才齐，且退场次序本来就由本 hook 的清账段钉死。
 import {
   charNoForProjectPath,
@@ -131,9 +127,6 @@ export interface MonacoInstanceParams {
   refs: EditorPaneRefs;
   /** Ctrl+S 命令经 ref 读最新 save（编辑器只创建一次，save 闭包随 kernel 更新） */
   saveRef: MutableRef<() => Promise<boolean>>;
-  /** 预览面写类动作的统一否决出口（F2 / Shift+Alt+F 两条命令用） */
-  notifyPreviewWriteVeto: (message: string) => void;
-  clearSugarView: () => void;
   persistEditorSlice: (ed: Monaco.editor.IStandaloneCodeEditor, path: string) => void;
   snapshotActiveView: () => void;
   publishCursor: () => void;
@@ -171,8 +164,6 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
     kernel,
     refs,
     saveRef,
-    notifyPreviewWriteVeto,
-    clearSugarView,
     persistEditorSlice,
     snapshotActiveView,
     publishCursor,
@@ -193,9 +184,6 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
     editorRef,
     entriesRef,
     filePathRef,
-    sugarModelRef,
-    sugarOriginalModelRef,
-    sugarLineMapRef,
     pendingActionsRef,
     actionSeqRef,
     crumbTreeCacheRef,
@@ -279,7 +267,8 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
       ...editorDisplayFontPatch(),
       // 中文打字噪声 / 选词基线（A2+A3）：与切文件降级集同源（editor-options.ts）
       ...CJK_TYPING_BASELINE,
-      // 快建议总开关与延迟同源设置页；只读 / 预览的关闭由切文件与糖视图两处 updateOptions 覆盖
+      // 快建议总开关与延迟同源设置页；只读态的关闭由切文件 / 可写性变化时的
+      // applyEditabilityAndSuggest 落 updateOptions 覆盖。
       quickSuggestions: quickSuggestionsFor(false, loadQuickSuggestionsPref()),
       quickSuggestionsDelay: loadSuggestDelayPref(),
       // find 体验基线（A7）：create 与切文件两条路径都要带上，吞一条就是档位漂移
@@ -304,8 +293,6 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
       editorRef,
       entriesRef,
       filePathRef,
-      sugarModelRef,
-      sugarLineMapRef,
       pendingActionsRef,
       actionSeqRef,
       crumbTreeCacheRef,
@@ -352,25 +339,11 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
       if (!action) return;
       void action.run({ searchString: model.getValueInRange(selection), findInSelection: true });
     });
-    /**
-     * VETO-1：预览面上 F2 改名 / Shift+Alt+F 格式化同样是**写类**动作——派生文本上没有
-     * 可落点，Monaco 内建动作在糖 model 上要么被 provider 静默拒绝、要么什么都不发生。
-     * 键位表不碰（`keybindings.ts` 明说不劫持 Monaco 内建键），只在本实例 `addCommand`
-     * 拦一拍：**预览面** ⇒ 与两条总线否决同一条带「切回原文」按钮的通知；
-     * **原文面** ⇒ 原样交回 Monaco 内建动作，零新增通知（同一条命令逐字照旧）。
-     */
+    // F2 改名 / Shift+Alt+F 格式化直接交回 Monaco 内建动作（键位表不劫持内建键）。
     ed.addCommand(monaco.KeyCode.F2, () => {
-      if (sugarModelRef.current) {
-        notifyPreviewWriteVeto(PREVIEW_WRITE_VETO);
-        return;
-      }
       void ed.getAction('editor.action.rename')?.run();
     });
     ed.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF, () => {
-      if (sugarModelRef.current) {
-        notifyPreviewWriteVeto(PREVIEW_WRITE_VETO);
-        return;
-      }
       void ed.getAction('editor.action.formatDocument')?.run();
     });
     // 偏好订阅：字体 / 缩放 / 快建议 / 排版 / 显示（安装器在 use-editor-preferences.ts，
@@ -383,11 +356,10 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
     });
     // 面包屑：刷新入口 + 光标/model 两条监听（判据与缓存全在 use-breadcrumb.ts）
     const disposeBreadcrumb = installBreadcrumb(ed, pushSelStatus);
-    // 书签装饰（C 批）：路径与派生面判据都取本实例持有的 ref 壳，与面包屑同一拍安装。
-    // 换标签 / 挂撒糖预览 / 销毁三条边界由安装器内部的监听与卸载函数兜住。
+    // 书签装饰（C 批）：路径取本实例持有的 ref 壳，与面包屑同一拍安装。
+    // 换标签 / 销毁两条边界由安装器内部的监听与卸载函数兜住。
     const disposeBookmarks = installBookmarkDecorations(ed, {
       getPath: () => filePathRef.current,
-      isDerivedView: () => sugarModelRef.current !== null,
     });
     /* ---------------- 右键「应用动作」（1023 覆盖面批 · WP1.1 / 1.3 / 1.4） ----------------
      * 语义住在 `editor-pane/editor-context-actions.ts`（纯函数、可单测），本段只做三件事：
@@ -404,8 +376,8 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
     /**
      * 语言族（ERB-PARITY G8）：**从 descriptor 派生，不再手写名单**。
      *
-     * 旧写法是 `[ERB_LANGUAGE_ID, KOJO_LANGUAGE_ID]` 一枚常量，两处毛病：① 2.0 漏在外面
-     * （`.kojo` 里"快速修复 / 一键修复 / 看这一行的状态"三项根本不出现）；② 宿主加一门
+     * 旧写法是一枚手写语言 id 常量，两处毛病：① 2.0 漏在外面
+     * （`.kojo` 里"快速修复 / 看这一行的状态"两项根本不出现）；② 宿主加一门
      * 语言要改这里，与"新增语言 = 加一枚 descriptor"的纪律相反。
      *
      * 现在每一项各问各的能力声明（`LanguageDescriptor.contextFaces`），拼成 Monaco 的
@@ -415,7 +387,7 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
      */
     const whenOfFace = (face: EditorContextFaceId): string =>
       languageFamilyWhen(languageIdsForContextFace(face));
-    const DIALECT_FACE_IDS: readonly EditorContextFaceId[] = ['quick-fix', 'fix-all', 'jump-to-state'];
+    const DIALECT_FACE_IDS: readonly EditorContextFaceId[] = ['quick-fix', 'jump-to-state'];
     const KOJO_FAMILY_LANGUAGE_IDS: ReadonlySet<string> = new Set(
       DIALECT_FACE_IDS.flatMap((face) => [...languageIdsForContextFace(face)]),
     );
@@ -423,7 +395,7 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
     const clipboardReadable = (): boolean =>
       typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
 
-    /** 宿主命令通道（全部保存 / 一键修复 / 跳转状态 / 切预览 / 文件历史都走既有的那条腿） */
+    /** 宿主命令通道（全部保存 / 跳转状态 / 文件历史都走既有的那条腿） */
     const runHostCommand = (id: string): void => {
       if (runContextMenuCommand(id)) return;
       notify({ kind: 'info', message: '这个动作当前不可用（命令通道还没就绪）。' });
@@ -450,32 +422,22 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
       );
     };
 
-    /** 当下的应用动作上下文（每次派发现取：路径 / 只读 / 预览面 / 脏 / 选区 / 语言都是活读数） */
+    /** 当下的应用动作上下文（每次派发现取：路径 / 只读 / 脏 / 选区 / 语言都是活读数） */
     const editorContextOf = (): EditorContextActionContext => {
       const path = filePathRef.current;
       const model = ed.getModel();
       const readOnly = ed.getOption(monaco.editor.EditorOption.readOnly) === true;
-      const sugarPreview = sugarModelRef.current !== null;
-      // 糖预览的可用门与 `EditorPane.applySugarView` **等价**（不是第二份判据）：
-      // 那份门 = 方言 ∧ 不在工作区 ∧ 未解锁；而"游戏目录里未解锁的方言文件"正是
-      // 编辑器只读面（`sourceReadOnlyGate` 同一个表达式）⇒ `readOnly` 一位就够。
-      // ERB-PARITY G6：只读门已铺到 kojo 家族（受保护的源文件），所以**方言**这一半
-      // 必须留着——`isErbLike` 答的就是"糖视图有没有可投影面"。
-      // 这样本 hook 不必把 `unlockedPathsRef` 再搬进来一份。
-      const canToggleSugar = isErbLike(path) && !isInWorkspaceFile(kernel, path) && readOnly;
       return {
         hasFile: path !== '' && model !== null,
         readOnly,
-        sugarPreview,
         dirty: path !== '' && computeDirty(path),
         hasSelection: ed.getSelection()?.isEmpty() === false,
         kojoFamily: model !== null && KOJO_FAMILY_LANGUAGE_IDS.has(model.getLanguageId()),
-        canToggleSugar,
         canReveal: isTauri(),
         canFileHistory: canRunContextMenuCommand(SHOW_FILE_HISTORY_COMMAND_ID),
         canClipboardCompare: clipboardReadable(),
         // 通道恒在（`onReauth` 是组件的必填 prop），所以这一位表达的是**此刻该不该
-        // 给这条出路**：只读面（含预览面——根因可能是目录本来没授权）才出现
+        // 给这条出路**：只读保护面（根因可能是目录本来没授权）才出现
         canRequestWrite: readOnly,
         runSave: () => {
           void saveRef.current();
@@ -484,11 +446,9 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
         runFormatDocument: () => runEditorAction('editor.action.formatDocument'),
         runFormatSelection: () => runEditorAction('editor.action.formatSelection'),
         runQuickFix: () => runEditorAction('editor.action.quickFix'),
-        runFixAll: () => runHostCommand('workbench.fixAll'),
         runFindReferences: () => runEditorAction('editor.action.goToReferences'),
         runRename: () => runEditorAction('editor.action.rename'),
         runJumpToState: () => runHostCommand('workbench.jumpToState'),
-        runToggleSugar: () => runHostCommand('workbench.toggleSugarView'),
         // 历史版本走**已注册的命令**（`when: activeFile`），不在这里重写"开哪份文件的历史"
         runFileHistory: () => runHostCommand(SHOW_FILE_HISTORY_COMMAND_ID),
         runCopyPath: () => copyToClipboard(path, '已复制完整路径'),
@@ -539,18 +499,11 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
 
     /**
      * 静态 when 表（注册面）：只写 Monaco 上下文键**能表达**的那几项。
-     * `editorReadOnly` / `editorLangId` 都是 Monaco 自己维护的键（预览面也是只读 ⇒ 同样在场）。
+     * `editorReadOnly` / `editorLangId` 都是 Monaco 自己维护的键（只读保护面同样在场）。
      */
     const CONTEXT_ACTION_WHEN: Readonly<Record<string, string>> = {
       'quick-fix': whenOfFace('quick-fix'),
       'jump-to-state': whenOfFace('jump-to-state'),
-      'fix-all': whenOfFace('fix-all'),
-      // 切预览只对"游戏目录、未解锁的方言文件"有意义（那份门里的"只读面"这一位）。
-      // 语言族按 `toggle-sugar` 那一格声明判：预览面挂着的是**投影 model**（语言 = kojo1），
-      // 只认原文语言的话，恰恰在最需要"切回源码"的时候这一项会消失。
-      // 2.0（`.kojo`）**不声明**这一格：它没有 v1 糖视图投影面，声明了只会长出一项按下去
-      // 只能回"当前不可用"的菜单项。
-      'toggle-sugar': `${whenOfFace('toggle-sugar')} && editorReadOnly`,
       'request-write': 'editorReadOnly',
     };
     /**
@@ -646,16 +599,13 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
      *
      * 路径判据与诊断接线同一条（`pathOfKojo2Model` + `isKojo2DiagnosticsPath`）——
      * `onDidChangeModel` 那一拍 `filePathRef` 可能还是旧标签的值，所以以 model URI 为准。
-     * **糖投影 model 是派生物**（`inmemory://sugar/...`，不是文件）：跳过这一拍，别把它的
-     * 伪路径当文件塞给预览；糖视图的开关会让诊断那一条腿让路（派生物没有可诊断的语义），
-     * 预览随 `onCompile(null)` 一起撤——与波浪线同一个真相，回来时一起回来。
      */
     const kojo2PreviewModelSub =
       kojo2Preview === null
         ? null
         : ed.onDidChangeModel(() => {
             const model = ed.getModel();
-            if (model === null || sugarModelRef.current === model) return;
+            if (model === null) return;
             const next = pathOfKojo2Model(model, filePathRef.current);
             kojo2Preview.setFile(next.length > 0 && isKojo2DiagnosticsPath(next) ? next : null);
           });
@@ -665,7 +615,6 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
       editor: ed,
       kernel,
       filePathRef,
-      sugarModelRef,
       markerHost: monaco,
       severitySource: monaco,
       notify,
@@ -702,7 +651,8 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
     // 卸载由 `contextSuggestSub.dispose()` 一并清掉未响的那一拍定时器。
     const contextSuggestSub = installSuggestContextTrigger(ed, {
       getPath: () => filePathRef.current,
-      isDerivedView: () => sugarModelRef.current !== null,
+      // 旧的派生预览面已整条删除：本编辑器只显示真实文件 model，恒非派生视图。
+      isDerivedView: () => false,
       getDebounceMs: () => loadSuggestDelayPref(),
       getQuickSuggestionsEnabled: () => loadQuickSuggestionsPref(),
     });
@@ -736,17 +686,12 @@ export function useMonacoInstance(params: MonacoInstanceParams): void {
       window.removeEventListener('beforeunload', flushViewOnUnload);
       // SPLIT-1：本实例退册；全局 provider 属于"活实例集合"，最后一个实例退场才拆
       // （unregisterPane 只退册并回答"是不是最后一个"；拆毁顺序不许动：provider → 跳转探针
-      //  → 问题汇总，且整段都在 clearSugarView / ed.dispose 之前）
+      //  → 问题汇总，且整段都在 ed.dispose 之前）
       if (unregisterPane(paneId)) {
         disposeGlobalProviders();
         setJumpProbe(null);
         clearAllProblems(); // 清掉全部文件的问题，防幽灵诊断残留
       }
-      clearSugarView();
-      // 兜底：糖 model 若因"无处可还原"被保留挂载，随卸载一并回收（编辑器即将 dispose）
-      sugarModelRef.current?.dispose();
-      sugarModelRef.current = null;
-      sugarOriginalModelRef.current = null;
       if (markerTimerRef.current !== null) window.clearTimeout(markerTimerRef.current);
       markerTimerRef.current = null;
       if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);

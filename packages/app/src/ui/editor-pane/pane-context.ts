@@ -45,12 +45,6 @@ export interface EditorPaneRefs {
   entriesRef: MutableRef<Map<string, ModelEntry>>;
   /** 当前文件路径（供只注册一次的 Monaco 回调读取最新值，避免闭包过时） */
   filePathRef: MutableRef<string>;
-  /** 糖视图当前挂载的只读内存 model（null = 未启用糖视图） */
-  sugarModelRef: MutableRef<Monaco.editor.ITextModel | null>;
-  /** 糖视图挂载前编辑器上的原文 model（糖模式降级取模 / 还原兜底用） */
-  sugarOriginalModelRef: MutableRef<Monaco.editor.ITextModel | null>;
-  /** 屏幕上这份糖投影的「预览行 → 源行」表（与 `sugarModelRef` 同批换上/清空） */
-  sugarLineMapRef: MutableRef<readonly number[]>;
   /** CodeAction 待执行动作表（Monaco command 参数须可序列化 → 以 id 反查动作本体） */
   pendingActionsRef: MutableRef<Map<string, EditorCodeAction>>;
   /** CodeAction id 序号（**单调递增不复用**：Monaco 可能持有上一轮列表） */

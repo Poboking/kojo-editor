@@ -9,7 +9,6 @@ import {
   ZIP_FLAG_UTF8,
 } from '@kojo/plugin-api';
 import { STATUS_OK_DISMISS_MS, buildPackageZip, createPackageActions } from '@kojo/kojo-project-kit';
-import type { KojoCompiler } from '@kojo/kojo-project-kit';
 import type { DeployTargetOk, PendingDeploy } from '../src/deploy';
 import type { PanelStatus } from '@kojo/kojo-project-kit';
 
@@ -32,7 +31,7 @@ function fakeLogger(): Logger & { warnings: string[] } {
   };
 }
 
-function setup(io: Partial<FileIO>, compileKojo: KojoCompiler = throwingCompile) {
+function setup(io: Partial<FileIO>) {
   const log = fakeLogger();
   let notifies = 0;
   const actions = createPackageActions({
@@ -41,25 +40,15 @@ function setup(io: Partial<FileIO>, compileKojo: KojoCompiler = throwingCompile)
     notify: () => {
       notifies += 1;
     },
-    compileKojo,
   });
   return { actions, log, notifyCount: () => notifies };
 }
 
-/** 默认编译器：被调用即说明用例忘了提供 .kojo1 的替身，宁可响也不静默 */
-function throwingCompile(_source: string, label: string): SugarCompiledBytes {
-  throw new Error(`本用例未提供编译器，却被要求转译：${label}`);
-}
-
-/** 把 .kojo1 源变成"加一行的 .ERB"，好断言转译真的发生了 */
-const fakeCompile: KojoCompiler = (source, label) => ({
-  bytes: new TextEncoder().encode(`; from ${label}\n${source}`),
-  transpile: { erb: '', sourceMap: [], diagnostics: [] },
-});
-
 /**
- * 导出链路的最小 io 替身：包内一个 `.kojo1` + 一个 `.txt`，落点由 `exportFile` 决定。
- * （导出已从"整目录复制"改成"制品 ZIP"，见 package-actions.ts 头注。）
+ * 导出链路的最小 io 替身：包内一个原生 `.ERB` + 一个 `.txt`，落点由 `exportFile` 决定。
+ * （导出已从"整目录复制"改成"制品 ZIP"；2026-12-05 kojo1 封存语法糖整条退场后，
+ *  制品计划不再有"转译"档，所有文件字节级原样打包，见 package-actions.ts 头注与
+ *  artifact.ts 的 `planArtifacts`。）
  */
 function exportSetup(
   exportFile: FileIO['exportFile'],
@@ -67,7 +56,7 @@ function exportSetup(
 ) {
   const enc = new TextEncoder();
   const files: Record<string, Uint8Array> = {
-    [`${SRC}/事件.kojo1`]: enc.encode('如果 A：\n'),
+    [`${SRC}/事件.ERB`]: enc.encode('; 事件空壳\n'),
     [`${SRC}/说明.txt`]: enc.encode('原样'),
   };
   return setup(
@@ -78,7 +67,6 @@ function exportSetup(
       exportFile,
       ...overrides,
     },
-    fakeCompile,
   );
 }
 
@@ -147,7 +135,7 @@ describe('导出制品 ZIP（P-D + 2026-10-12 导出批）', () => {
     expect(calls[0]!.bytes).toBeGreaterThan(0);
   });
 
-  it('进行中为忙碌态，成功后报出落点完整路径与转译计数', async () => {
+  it('进行中为忙碌态，成功后报出落点完整路径与原样打包计数', async () => {
     const { actions } = exportSetup(async () => `D:/发布/${NAME}.zip`);
     actions.exportArtifact(SRC, NAME);
     // 尚未落定：忙碌态已经在面上（用户不会以为按钮没响应）
@@ -155,8 +143,10 @@ describe('导出制品 ZIP（P-D + 2026-10-12 导出批）', () => {
     await settle(actions);
     expect(actions.status()?.kind).toBe('ok');
     expect(actions.status()!.text).toContain(`D:/发布/${NAME}.zip`);
-    expect(actions.status()!.text).toContain('1 个 .kojo1 转译为 .ERB');
-    expect(actions.status()!.text).toContain('1 个文件原样打包');
+    // 2026-12-05 kojo1 退场后制品计划不再有转译档（`transpiled` 恒 0）：
+    // 原生 `.ERB` 与 `.txt` 都字节级原样打包，成功通知只报原样份数，不再提转译。
+    expect(actions.status()!.text).toContain('2 个文件原样打包');
+    expect(actions.status()!.text).not.toContain('转译');
   });
 
   it('成功态到点自动收起（保持面板清爽）', async () => {
@@ -195,33 +185,37 @@ describe('导出制品 ZIP（P-D + 2026-10-12 导出批）', () => {
   });
 
   /**
-   * 时序契约（本批新增）：**转译失败必须发生在弹框之前**。
-   * 用户选完落点才吃到"转译失败"，比不弹框恶劣得多——他已经做完了决定。
+   * 时序契约：**制品计划 fail-closed 必须发生在弹框之前**。
+   * 用户选完落点才吃到"打包失败"，比不弹框恶劣得多——他已经做完了决定。
+   * 2026-12-05 kojo1 转译腿退场后，"转译失败"这一档已不存在；改由仍存活的
+   * 制品计划闸（跨文件函数名全局唯一冲突，见 artifact.ts `claimNames`）承载同一条时序。
    */
-  it('转译失败 → 根本不弹对话框，失败态常驻', async () => {
+  it('制品计划失败（跨文件函数名冲突）→ 根本不弹对话框，失败态常驻', async () => {
     vi.useFakeTimers();
     let dialogOpened = false;
     const { actions } = setup(
       {
         walkDir: async () => [
-          { name: '坏.kojo1', path: `${SRC}/坏.kojo1`, isDirectory: false } satisfies DirEntry,
+          { name: 'a.ERB', path: `${SRC}/a.ERB`, isDirectory: false } satisfies DirEntry,
+          { name: 'b.ERB', path: `${SRC}/b.ERB`, isDirectory: false } satisfies DirEntry,
         ],
-        readBytes: async () => new TextEncoder().encode('x'),
+        readBytes: async (p: string) =>
+          new TextEncoder().encode(p.endsWith('a.ERB') ? '@SHARED()\n' : '@SHARED()\n'),
         exportFile: async () => {
           dialogOpened = true;
           return 'D:/不该被调用.zip';
         },
-      },
-      (_s, label) => {
-        throw new Error(`第 3 行：缺少 否则（${label}）`);
       },
     );
     actions.exportArtifact(SRC, NAME);
     await settle(actions);
     expect(dialogOpened).toBe(false);
     expect(actions.status()?.kind).toBe('err');
-    expect(actions.status()!.text).toContain('转译失败');
-    expect(actions.status()!.text).toContain('未生成制品');
+    // 失败原因来自制品计划层（函数名全局冲突），不是本层自造文案
+    expect(actions.status()!.text).toMatch(/函数名冲突|产物名冲突|entry-duplicate/);
+    // 失败态远超成功态收起延时也不自动消失（原因要留给用户读完）
+    await vi.advanceTimersByTimeAsync(STATUS_OK_DISMISS_MS * 10);
+    expect(actions.status()?.kind).toBe('err');
   });
 
   it('非 Error 抛出也收敛成可读文案（不吐 [object Object]）', async () => {
@@ -281,32 +275,43 @@ describe('buildPackageZip（ZIP 组装本身）', () => {
     return out;
   };
 
-  it('包内根 = 源目录名，.kojo1 已换成 .ERB，非 .kojo1 原样', async () => {
+  it('包内根 = 源目录名；所有文件字节级原样打包（kojo1 转译腿已退场，无改名）', async () => {
     const io = {
       walkDir: async () =>
         [
-          { name: '事件.kojo1', path: `${SRC}/事件.kojo1`, isDirectory: false },
+          { name: '事件.ERB', path: `${SRC}/事件.ERB`, isDirectory: false },
+          { name: '正文.kojo', path: `${SRC}/正文.kojo`, isDirectory: false },
           { name: '说明.txt', path: `${SRC}/说明.txt`, isDirectory: false },
         ] as DirEntry[],
-      readBytes: async (p: string) => (p.endsWith('.kojo1') ? enc.encode('如果 A：\n') : enc.encode('原样')),
+      readBytes: async (p: string) =>
+        p.endsWith('.kojo')
+          ? enc.encode('# 台词\n')
+          : p.endsWith('.ERB')
+            ? enc.encode('; 事件\n')
+            : enc.encode('原样'),
     } as unknown as FileIO;
 
-    const { fileName, bytes, plan } = await buildPackageZip(io, SRC, fakeCompile);
+    const { fileName, bytes, plan } = await buildPackageZip(io, SRC);
     expect(fileName).toBe(`${NAME}.zip`);
-    expect(namesIn(bytes).sort()).toEqual([`${NAME}/事件.ERB`, `${NAME}/说明.txt`]);
-    expect(plan.transpiled).toBe(1);
-    expect(plan.passthrough).toBe(1);
+    expect(namesIn(bytes).sort()).toEqual(
+      [`${NAME}/事件.ERB`, `${NAME}/正文.kojo`, `${NAME}/说明.txt`].sort(),
+    );
+    // kojo1 退场后 transpiled 恒 0：原生 .ERB / 2.0 .kojo / .txt 全部原样携带
+    expect(plan.transpiled).toBe(0);
+    expect(plan.passthrough).toBe(3);
+    // .kojo 是 Kojo 2.0 源：不转译但必须被诚实闸点名
+    expect(plan.untranspiledKojo2.map((s) => s.relPath)).toEqual(['正文.kojo']);
   });
 
   it('路径以分隔符结尾也能取到包目录名（walkDir 各家形态不一）', async () => {
     const io = { walkDir: async () => [] as DirEntry[], readBytes: async () => new Uint8Array(0) } as unknown as FileIO;
-    const { fileName } = await buildPackageZip(io, `${SRC}/`, fakeCompile);
+    const { fileName } = await buildPackageZip(io, `${SRC}/`);
     expect(fileName).toBe(`${NAME}.zip`);
   });
 
   it('根路径取不到目录名 → 明确报错，不打出无根的空包', async () => {
     const io = { walkDir: async () => [] as DirEntry[], readBytes: async () => new Uint8Array(0) } as unknown as FileIO;
-    await expect(buildPackageZip(io, '/', fakeCompile)).rejects.toThrow(/无法从源路径取到包目录名/);
+    await expect(buildPackageZip(io, '/')).rejects.toThrow(/无法从源路径取到包目录名/);
   });
 });
 
@@ -406,8 +411,9 @@ describe('导出链路的往返契约（W14）', () => {
   }
 
   it('导出的字节是平台解包器认识的容器（逐条目读回内容与字节全平）', async () => {
-    const io = readOnlyIo({ '事件.kojo1': '如果 A：\n', '说明.txt': '原样', '子目录/备注.md': '# 备注' });
-    const { fileName, bytes } = await buildPackageZip(io, SRC, fakeCompile);
+    // kojo1 转译腿退场后不再有 `.kojo1 → .ERB` 改名与转译头；原生 .ERB / .txt / .md 原样入包。
+    const io = readOnlyIo({ '事件.ERB': '; 事件\n', '说明.txt': '原样', '子目录/备注.md': '# 备注' });
+    const { fileName, bytes } = await buildPackageZip(io, SRC);
     expect(fileName).toBe(`${NAME}.zip`);
     const container = readZipContainer(bytes);
     expect(zipContainerContractProblem(container)).toBeNull();
@@ -421,7 +427,9 @@ describe('导出链路的往返契约（W14）', () => {
       expect(entry.flags & ZIP_FLAG_UTF8).toBe(ZIP_FLAG_UTF8);
       back.push(await inflateZipEntry(entry));
     }
-    expect(new TextDecoder().decode(back[0]!)).toContain('; from 事件.kojo1');
+    // 字节级原样：读回内容与源逐字一致（旧的 `; from 事件.kojo1` 转译头已随转译腿删除）
+    expect(new TextDecoder().decode(back[0]!)).toBe('; 事件\n');
+    expect(new TextDecoder().decode(back[1]!)).toBe('原样');
     expect(new TextDecoder().decode(back[2]!)).toBe('# 备注');
     // 自证与产品链路同一条判据：通过 = null
     expect(
@@ -443,8 +451,7 @@ describe('导出链路的往返契约（W14）', () => {
           return 'D:/不该被调用.zip';
         },
       },
-      fakeCompile,
-    );
+      );
     actions.exportArtifact(SRC, NAME);
     await settle(actions);
     expect(dialogOpened).toBe(false);
@@ -470,7 +477,7 @@ describe('导出链路的往返契约（W14）', () => {
   it('超深的工作区目录 → path-depth 同样拒在弹框之前', async () => {
     const deep = Array.from({ length: 14 }, (_v, i) => `d${i}`).join('/');
     const io = { ...readOnlyIo({ [`${deep}/事件.kojo1`]: '如果 A：\n' }) } as unknown as FileIO;
-    await expect(buildPackageZip(io, SRC, fakeCompile)).rejects.toThrow(/^path-depth：/);
+    await expect(buildPackageZip(io, SRC)).rejects.toThrow(/^path-depth：/);
   });
 });
 
@@ -487,10 +494,10 @@ describe('导出链路的往返契约（W14）', () => {
 describe('发布诚实闸：导出 / 部署两腿都点名 Kojo 2.0 源', () => {
   const enc = new TextEncoder();
 
-  /** 混包：封存层 .kojo1（会转译）+ 两份 2.0 .kojo（这一版不转译）+ 一份说明 */
+  /** 混包：一份原生 .ERB（原样）+ 两份 2.0 .kojo（这一版不转译，诚实闸点名）+ 一份说明 */
   function kojo2Io(exportFile: FileIO['exportFile']): Partial<FileIO> {
     const files: Record<string, Uint8Array> = {
-      [`${SRC}/事件.kojo1`]: enc.encode('如果 A：\n'),
+      [`${SRC}/事件.ERB`]: enc.encode('; 事件\n'),
       [`${SRC}/正文.kojo`]: enc.encode('# 台词\n'),
       [`${SRC}/子/日常.kojo`]: enc.encode('# 别的\n'),
       [`${SRC}/说明.txt`]: enc.encode('原样'),
@@ -507,8 +514,7 @@ describe('发布诚实闸：导出 / 部署两腿都点名 Kojo 2.0 源', () => 
     const titles: string[] = [];
     const { actions } = setup(
       { ...kojo2Io(async (fileName, _bytes, opts) => { titles.push(opts?.title ?? ''); return null; }) },
-      fakeCompile,
-    );
+      );
     actions.exportArtifact(SRC, NAME);
     await settle(actions);
     expect(titles).toHaveLength(1);
@@ -521,20 +527,21 @@ describe('发布诚实闸：导出 / 部署两腿都点名 Kojo 2.0 源', () => 
 
   it('含 .kojo ⇒ 成功通知带上份数与相对路径，并且**不自动收起**（会消失的诚实等于没有）', async () => {
     vi.useFakeTimers();
-    const { actions } = setup({ ...kojo2Io(async () => 'D:/发布/out.zip') }, fakeCompile);
+    const { actions } = setup({ ...kojo2Io(async () => 'D:/发布/out.zip') });
     actions.exportArtifact(SRC, NAME);
     await settle(actions);
     expect(actions.status()?.kind).toBe('ok');
     const text = actions.status()!.text;
     expect(text).toContain('已导出');
-    expect(text).toContain('1 个 .kojo1 转译为 .ERB、3 个文件原样打包'); // 原句三格语义零改动
+    // kojo1 退场后无转译档：4 个文件（原生 .ERB + 2 份 .kojo + .txt）全部原样打包
+    expect(text).toContain('4 个文件原样打包');
     expect(text).toContain('本包含 2 份 Kojo 2.0 源');
     expect(text).toContain('子/日常.kojo');
     await vi.advanceTimersByTimeAsync(STATUS_OK_DISMISS_MS * 3);
     expect(actions.status()?.kind).toBe('ok');
   });
 
-  it('不含 .kojo ⇒ 标题与成功通知逐字与历史相同（含"到点自动收起"）', async () => {
+  it('不含 .kojo ⇒ 成功通知为原样打包口径、不带诚实闸（含"到点自动收起"）', async () => {
     vi.useFakeTimers();
     const titles: string[] = [];
     const { actions } = exportSetup(async (_f, _b, opts) => {
@@ -544,8 +551,9 @@ describe('发布诚实闸：导出 / 部署两腿都点名 Kojo 2.0 源', () => 
     actions.exportArtifact(SRC, NAME);
     await settle(actions);
     expect(titles).toEqual([`导出「${NAME}」为…`]);
+    // kojo1 转译腿退场后零 2.0 源的包：2 个文件（.ERB + .txt）原样打包，无诚实闸后缀
     expect(actions.status()!.text).toBe(
-      `已导出「${NAME}」1 个 .kojo1 转译为 .ERB、1 个文件原样打包 → D:/发布/out.zip`,
+      `已导出「${NAME}」2 个文件原样打包 → D:/发布/out.zip`,
     );
     expect(actions.status()!.text).not.toContain('Kojo 2.0');
     await vi.advanceTimersByTimeAsync(STATUS_OK_DISMISS_MS);

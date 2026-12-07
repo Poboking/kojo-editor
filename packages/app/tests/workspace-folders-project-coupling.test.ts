@@ -232,9 +232,8 @@ describe('③ 五条消费者逐条取根（快照式）', () => {
     const scan = read('ui/project-scan-schedule.ts');
     expect(scan).toContain('if (!p) return [];');
     expect(scan).toContain('return scanRootsOf(workspaceFoldersOf(kernel, p, opts.extraRoots?.() ?? []));');
-    // 糖源枚举（F2 改名 / 改名台账）同一道闸：无项目 ⇒ 交空清单
-    expect(read('ui/kojo-source-scan.ts')).toContain('if (!project) return [];');
-    expect(read('ui/kojo-source-scan.ts')).toContain('const roots = searchRootsOf(workspaceFoldersOf(kernel, project));');
+    // 2026-12-05 kojo1 退场：糖源枚举 ui/kojo-source-scan.ts（F2 改名 / 改名台账的 .kojo1 糖腿）
+    // 已随糖插件族整包删除；「无项目 ⇒ 交空清单」由 scanRootsOf / project-scan-schedule 这道闸承接。
   });
 
   it('根表为空（= 不在任何会话里）⇒ 五条腿一律空；有会话就有根（两态见 ①）', () => {

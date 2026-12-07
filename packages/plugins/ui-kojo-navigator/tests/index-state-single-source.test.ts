@@ -349,9 +349,11 @@ describe('⑦ 补全与面包屑没地方说（实测记档；为它们新开一
     }
   });
 
-  it('补全只留 kojo1 一枚旧桥安装点；降级出口只出现在格式化腿上（补全 / 面包屑不许加）', () => {
-    // LAU-4 补全腿第三批（2026-10-31）：ERB 补全改走槽供方，宿主不再有它自己的安装点。
-    expect(hits(PROVIDERS, /installKojoCompletion\(monaco, \(\) => editorTables\(requireKernel\(\)\)\)/)).toHaveLength(1);
+  it('补全无宿主直挂安装点（kojo1 退场后统一走槽 completion.source）；降级出口只出现在格式化腿上（补全 / 面包屑不许加）', () => {
+    // kojo1 退场（2026-12-05）：旧 `installKojoCompletion` 直挂安装点随糖补全腿整段删除；
+    // ERB / kojo2 补全统一由槽 `completion.source` 供方应答（宿主经 installInlineCompletion 接槽），
+    // 宿主不再保留任何补全直挂安装点。
+    expect(hits(PROVIDERS, /installKojoCompletion/)).toEqual([]);
     expect(hits(PROVIDERS, /installErbCompletion/)).toEqual([]);
     const wired = hits(PROVIDERS, /onDegrade\w*:/);
     // 批次十三：`.kojo` 区间格式化从装配点的无参注册搬到宿主带闸版 ⇒ 格式化腿由一条变两条

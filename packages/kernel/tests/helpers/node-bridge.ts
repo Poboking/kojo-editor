@@ -41,6 +41,26 @@ function isAtomicWriteTemp(relativePath: string): boolean {
 /** 批量原语的并行度（与 Rust 侧 `BATCH_READ_THREADS` 同量级：读并行 8） */
 const BATCH_IO_CONCURRENCY = 8;
 
+/**
+ * `FileEncoding` → iconv-lite 编码名（**只在编码方向需要转译**）。
+ *
+ * 唯一一处转译：`gbk` → `gb18030`（C-2，2026-12）。
+ *
+ * 为什么：WHATWG 的 GBK 与 GB18030 **共用一个编码器**（spec 的 gb18030 encoder；两档只差
+ * 解码侧的边界处理），`encoding_rs::GBK` 因此在产品路径上能把四字节区（如 U+20000）编成
+ * 真正的 GB18030 四字节序列。iconv-lite 的 `'gbk'` 却是 cp936 **码表**（只到两字节），
+ * 编不动的字符被它**静默换成 `?`**——测试桥于是在"产品会写出四字节"的地方写出一串 `0x3F`，
+ * 量具与产品对不上（本项目已为此付过一次排查成本：GB18030 四字节文本在测试里读回来是
+ * `"�2�6�5�7"`）。改吃 `gb18030` 码表后两个方向都对得上，且**不放松**任何判据：
+ * 真编不动的字符 iconv 仍按 `?` 处理，产品侧 `encode_string_of` 仍按 `had_errors` 拒写。
+ *
+ * 解码方向**不转译**：`decode` 走 `TextDecoder(DECODE_LABEL[enc])`，`gbk` 标签在 WHATWG
+ * 里本来就是 gb18030 解码器，与 Rust 逐字节同判据（这条由 `bridge-decode.test.ts` 钉着）。
+ */
+function iconvNameOf(encoding: FileEncoding): string {
+  return encoding === 'gbk' ? 'gb18030' : encoding;
+}
+
 /** 保序限并发（结果按下标回位；node 侧无 IPC，等价于 Rust 侧的线程池读） */
 async function mapLimitOrdered<T, R>(items: readonly T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length) as R[];
@@ -342,7 +362,7 @@ export class NodeBridge implements PlatformBridge {
   async encode(text: string, encoding: FileEncoding): Promise<Uint8Array> {
     // 多字节 CJK 族（iconv-lite 与 encoding_rs/TextDecoder 同为 WHATWG/微软代码页口径）
     if (encoding === 'shift_jis' || encoding === 'gbk' || encoding === 'gb18030' || encoding === 'big5') {
-      return new Uint8Array(iconv.encode(text, encoding));
+      return new Uint8Array(iconv.encode(text, iconvNameOf(encoding)));
     }
     if (encoding === 'utf-16le') {
       return new Uint8Array(iconv.encode(text, 'utf-16le'));

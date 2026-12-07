@@ -19,7 +19,7 @@
  * ⑤ 成功回报必带 `dirty:true` + `saved:false` + `persisted:false`（磁盘没动必须写明），
  *    且 kernel.io 写原语 / invoke / bus.emit **零触达**（铁律 5/6/7：本批零新增写盘通道）；
  * ⑥ 内容类腿 undo：`editor.type` 一次 Ctrl+Z 退得掉（一次 executeEdits = 一个撤销步）；
- * ⑦ 跨会话不串味：两个 pane 各拿各的模型，写 A 不动 B；糖投影（派生视图）显式拒；
+ * ⑦ 跨会话不串味：两个 pane 各拿各的模型，写 A 不动 B；
  * ⑧ WebView registry 档位：read 会话调五枚即 PERMISSION_DENIED（腿零触达）。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -84,7 +84,7 @@ let uriSeq = 0;
  * 一个「开着文档的编辑器实例」：model 用真 Monaco（脏态 / 行数 / 列上界 / 撤销栈
  * 都是真读数，不靠假件自报），editor 是转发桩（光标 / 选区 / 视口状态自己记）。
  */
-function makeRig(text: string, opts: { readOnly?: boolean; sugar?: boolean } = {}): Rig {
+function makeRig(text: string, opts: { readOnly?: boolean } = {}): Rig {
   const model = monaco.editor.createModel(
     text,
     'plaintext',
@@ -155,8 +155,6 @@ function makeRig(text: string, opts: { readOnly?: boolean; sugar?: boolean } = {
 
   const handle: EditorWritePaneHandle = {
     editor,
-    // 派生视图闸：sugarModel === 当前 model ⇒ 「显示的是糖投影」，内容写必须显式拒。
-    sugarModel: opts.sugar ? model : null,
     path: `D:\\proj\\doc${uriSeq}.kojo`,
     // 生产同形态的写后脏态反查（EditorPane.computeDirty 同一个表达式）。
     readDirty: () => model.getAlternativeVersionId() !== baseline,
@@ -584,10 +582,10 @@ describe('editor.* ⑥ 撤销语义', () => {
 });
 
 /* ================================================================== *
- * ⑦ 跨会话不串味 + 派生视图闸
+ * ⑦ 跨会话不串味
  * ================================================================== */
 
-describe('editor.* ⑦ 跨会话不串味 / 派生视图', () => {
+describe('editor.* ⑦ 跨会话不串味', () => {
   it('两个 pane 各拿各的模型：写 A 不动 B（无「当前聚焦」兜底）', async () => {
     const a = makeRig('AAA');
     const b = makeRig('BBB');
@@ -609,18 +607,6 @@ describe('editor.* ⑦ 跨会话不串味 / 派生视图', () => {
       code: 'NOT_WIRED',
     });
     expect(a.model.getValue()).toBe('AAA');
-  });
-
-  it('糖投影（派生视图）⇒ 显式 [E_EDITOR_DERIVED_VIEW]，内容写两枚都不开放', async () => {
-    const rig = makeRig('derived view body', { sugar: true });
-    const run = sup([rig]);
-    for (const tool of ['editor.setValue', 'editor.type']) {
-      await expect(run(tool, { paneId: rig.paneId, text: 'x' }, editScope)).rejects.toMatchObject({
-        code: 'NOT_WIRED',
-        message: expect.stringContaining('[E_EDITOR_DERIVED_VIEW]'),
-      });
-    }
-    expect(rig.model.getValue()).toBe('derived view body');
   });
 });
 

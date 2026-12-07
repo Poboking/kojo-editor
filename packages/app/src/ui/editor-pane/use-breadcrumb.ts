@@ -11,7 +11,7 @@
  * - `crumbRefreshRef` 仍是同一只 ref 壳（组件持有，hook 只赋值/置空）。
  *
  * 数据**复用 B3 的 documentSymbol 树**（与大纲/吸顶同源同判据，不建第二份符号树）；
- * 糖视图 / 无文件 / 光标不在任何块内 ⇒ 空链（只读派生态下绝不导到派生行号）。
+ * 无文件 / 光标不在任何块内 ⇒ 空链（绝不导到不存在的行号）。
  */
 import { useCallback, useRef, useState } from 'react';
 import type * as Monaco from '../../monaco/entry';
@@ -31,7 +31,7 @@ import { kojo2DocumentSymbols, type Kojo2SymbolFact } from '@kojo/kojo-lang';
 import { KOJO2_LANGUAGE_ID } from '@kojo/kojo-lang/constants';
 import { erbParserIndex } from '../editor-global-providers';
 import { documentRequestFields } from '../language-service-request';
-import { isErbLike } from '../lift-preview';
+import { isErbLike } from '../file-kind';
 import { erbFileInIndex, MARKER_DEBOUNCE_MS } from './pane-helpers';
 import type { CrumbTreeCache, MutableRef } from './pane-context';
 
@@ -79,7 +79,6 @@ export interface BreadcrumbParams {
   kernel: Kernel;
   editorRef: MutableRef<Monaco.editor.IStandaloneCodeEditor | null>;
   filePathRef: MutableRef<string>;
-  sugarModelRef: MutableRef<Monaco.editor.ITextModel | null>;
   /** O(1) 脏判定（与保存/广播共用同一把尺子） */
   computeDirty: (path: string) => boolean;
 }
@@ -97,13 +96,13 @@ export interface BreadcrumbControls {
 }
 
 export function useBreadcrumb(params: BreadcrumbParams): BreadcrumbControls {
-  const { kernel, editorRef, filePathRef, sugarModelRef, computeDirty } = params;
+  const { kernel, editorRef, filePathRef, computeDirty } = params;
 
   /**
    * D1 面包屑链（宿主自绘——取证：standalone Monaco 0.57 的 `monaco.d.ts` 里 `breadcrumb`
    * 零命中，公开面没有面包屑，见 `breadcrumb-path.ts` 头注）。数据**复用 B3 的 documentSymbol
    * 树**（与大纲/吸顶同源同判据，不建第二份符号树）；空数组 = 不渲染整条栏
-   * （糖视图 / 无文件 / 光标不在任何块内——只读派生态下绝不导到派生行号）。
+   * （无文件 / 光标不在任何块内——绝不导到不存在的行号）。
    *
    * 1020 编辑器体感批改存**逐级下拉数据**（`CrumbLevel`）而不是裸链：同级列表要的是
    * "这一层还有哪些块"，那份数据本来就在同一棵缓存树里，另存一份链反而要第二次下行。
@@ -138,7 +137,7 @@ export function useBreadcrumb(params: BreadcrumbParams): BreadcrumbControls {
    *
    * 三条判据任一不过即**不用索引**，因为面包屑点击会 reveal 行号，行号错一位就是
    * 把作者导到别处（比没有面包屑更糟，同 `crumbRefresh` 大文件清链那条理由）：
-   * ① 只有 ERB 方言在索引里（`.kojo` 的树由糖线按现文本现算，索引没有它）；
+   * ① 只有 ERB 方言在索引里（`.kojo` 的树走 Kojo 2.0 符号按现文本现算，索引没有它）；
    * ② 缓冲区必须**干净**——索引读的是盘上那份，作者改了没保存时它是过期真相；
    * ③ 索引里那份的行数必须等于当前 model 的行数（干净 + 行数一致 ⇒ 盘上==缓冲，
    *    行号坐标系对得上；对不上宁可不猜）。
@@ -188,7 +187,7 @@ export function useBreadcrumb(params: BreadcrumbParams): BreadcrumbControls {
     (ed: Monaco.editor.IStandaloneCodeEditor, onCursorActivity: () => void): (() => void) => {
       // 面包屑（D1，宿主自绘——standalone Monaco 无面包屑 API，取证见 `breadcrumb-path.ts`）。
       // 数据复用大纲那棵树：`collectDocumentSymbols` 的应答判据与 provider 接线逐字同款
-      // （糖视图只读 model 一律不给——行号属派生物，面包屑不许把作者导到不存在的位置）。
+      // （只读保护文件同样给面包屑——行号属当前 model，面包屑不许把作者导到不存在的位置）。
       //
       // PS-5 把"这棵树什么时候必须重算"收成三条，按代价从低到高排：
       // ① **版本号没动** ⇒ 用缓存（改前就有）；索引派生的条目额外认索引指纹——保存之后
@@ -215,7 +214,7 @@ export function useBreadcrumb(params: BreadcrumbParams): BreadcrumbControls {
           crumbsKeyRef.current = key;
           setCrumbLevels(next);
         };
-        if (!ed || !path || sugarModelRef.current || !model) {
+        if (!ed || !path || !model) {
           crumbLastRef.current = null;
           apply([]);
           return;
@@ -307,7 +306,7 @@ export function useBreadcrumb(params: BreadcrumbParams): BreadcrumbControls {
         crumbRefreshRef.current = null;
       };
     },
-    [currentErbIndex, editorRef, filePathRef, kernel, scheduleCrumbRebuild, symbolsFromIndex, sugarModelRef],
+    [currentErbIndex, editorRef, filePathRef, kernel, scheduleCrumbRebuild, symbolsFromIndex],
   );
 
   return { crumbLevels, crumbTreeCacheRef, install };

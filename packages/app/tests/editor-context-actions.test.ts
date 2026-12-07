@@ -4,9 +4,13 @@
  * 打的是纯函数 `buildEditorContextActions`——不挂 Monaco、不渲染 React，
  * 判据（有哪些项 / 能不能点 / 为什么不能点 / 文案是否中文）因此能被逐条钉住。
  *
- * 五类上下文（任务书要求）：
- * ① 普通可写（工作区 .kojo）；② .kojo 预览面；③ 只读未授权（游戏目录 ERB）；
- * ④ 没有活动文件；⑤ 通道缺席（无桌面壳 / 无文件历史）。
+ * 四类上下文（kojo1 糖预览面退场后）：
+ * ① 普通可写（工作区 .kojo）；② 只读未授权（游戏目录 ERB）；
+ * ③ 没有活动文件；④ 通道缺席（无桌面壳 / 无文件历史）。
+ *
+ * 2026-12-05 kojo1 退场：糖预览面（`sugarPreview` / `canToggleSugar` / `toggle-sugar` /
+ * `fix-all` / `PREVIEW_*_REASON`）整组删除，相关用例与夹具一并移除；ERB 只读、方言族、
+ * 通道缺席、脏态 / 选区等存活断言保留。
  */
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -15,9 +19,6 @@ import {
   EDITOR_CONTEXT_GROUP_MENU_ID,
   EDITOR_CONTEXT_GROUP_SEQUENCE,
   DIRTY_RELOAD_REASON,
-  PREVIEW_EDIT_REASON,
-  PREVIEW_RELOAD_REASON,
-  PREVIEW_SAVE_REASON,
   READ_ONLY_WRITE_REASON,
   buildEditorContextActions,
   findEditorContextAction,
@@ -34,11 +35,9 @@ function makeContext(overrides: Partial<EditorContextActionContext> = {}): Edito
   return {
     hasFile: true,
     readOnly: false,
-    sugarPreview: false,
     dirty: false,
     hasSelection: true,
     kojoFamily: true,
-    canToggleSugar: false,
     canReveal: true,
     canFileHistory: true,
     canClipboardCompare: true,
@@ -48,11 +47,9 @@ function makeContext(overrides: Partial<EditorContextActionContext> = {}): Edito
     runFormatDocument: vi.fn(),
     runFormatSelection: vi.fn(),
     runQuickFix: vi.fn(),
-    runFixAll: vi.fn(),
     runFindReferences: vi.fn(),
     runRename: vi.fn(),
     runJumpToState: vi.fn(),
-    runToggleSugar: vi.fn(),
     runFileHistory: vi.fn(),
     runCopyPath: vi.fn(),
     runCopyRelPath: vi.fn(),
@@ -68,11 +65,9 @@ function makeContext(overrides: Partial<EditorContextActionContext> = {}): Edito
 function plain(): EditorContextActionContext {
   return makeContext({
     readOnly: false,
-    sugarPreview: false,
     dirty: false,
     hasSelection: true,
     kojoFamily: true,
-    canToggleSugar: false,
     canReveal: true,
     canFileHistory: true,
     canClipboardCompare: true,
@@ -90,7 +85,7 @@ function disabledOf(actions: readonly EditorContextAction[], id: string): Editor
   return found;
 }
 
-describe('buildEditorContextActions：五类上下文的项集合', () => {
+describe('buildEditorContextActions：各上下文的项集合', () => {
   it('普通可写：基础组 / 代码组 / 文件组齐备，且按 order 递增', () => {
     const actions = buildEditorContextActions(plain());
     expect(ids(actions)).toEqual([
@@ -102,7 +97,6 @@ describe('buildEditorContextActions：五类上下文的项集合', () => {
       'find-references',
       'rename',
       'jump-to-state',
-      'fix-all',
       'file-history',
       'copy-path',
       'copy-rel-path',
@@ -118,37 +112,9 @@ describe('buildEditorContextActions：五类上下文的项集合', () => {
     expect(actions.filter((a) => !a.enabled)).toEqual([]);
   });
 
-  it('预览面：写类项禁用且都说「切回源码」，只读探测项仍在', () => {
-    const actions = buildEditorContextActions(
-      makeContext({ readOnly: true, sugarPreview: true, canToggleSugar: true, canRequestWrite: false }),
-    );
-    expect(disabledOf(actions, 'save')).toMatchObject({
-      enabled: false,
-      disabledReason: PREVIEW_SAVE_REASON,
-    });
-    expect(disabledOf(actions, 'save-all')).toMatchObject({
-      enabled: false,
-      disabledReason: PREVIEW_SAVE_REASON,
-    });
-    for (const id of ['format-document', 'format-selection', 'quick-fix', 'rename']) {
-      expect(disabledOf(actions, id)).toMatchObject({
-        enabled: false,
-        disabledReason: PREVIEW_EDIT_REASON,
-      });
-    }
-    expect(disabledOf(actions, 'reload-from-disk')).toMatchObject({
-      enabled: false,
-      disabledReason: PREVIEW_RELOAD_REASON,
-    });
-    // 只读动作照旧可用；预览面自己那枚开关也在（作者要能切回去）
-    expect(disabledOf(actions, 'find-references').enabled).toBe(true);
-    expect(disabledOf(actions, 'copy-path').enabled).toBe(true);
-    expect(disabledOf(actions, 'toggle-sugar').enabled).toBe(true);
-  });
-
   it('只读未授权：写类项禁用并指向「申请写权限」，该通道此时才出现', () => {
     const actions = buildEditorContextActions(
-      makeContext({ readOnly: true, sugarPreview: false, canRequestWrite: true }),
+      makeContext({ readOnly: true, canRequestWrite: true }),
     );
     for (const id of ['save', 'save-all', 'format-document', 'rename']) {
       expect(disabledOf(actions, id)).toMatchObject({
@@ -181,7 +147,6 @@ describe('buildEditorContextActions：五类上下文的项集合', () => {
     const actions = buildEditorContextActions(makeContext({ kojoFamily: false }));
     expect(ids(actions)).not.toContain('quick-fix');
     expect(ids(actions)).not.toContain('jump-to-state');
-    expect(ids(actions)).not.toContain('fix-all');
     expect(ids(actions)).toContain('format-document');
     expect(ids(actions)).toContain('find-references');
   });
@@ -214,7 +179,7 @@ describe('buildEditorContextActions：文案与结构不变量', () => {
   it('禁用项一定带中文原因（不出现"灰着不说话"）', () => {
     const contexts = [
       plain(),
-      makeContext({ readOnly: true, sugarPreview: true }),
+      makeContext({ readOnly: true }),
       makeContext({ readOnly: true, canRequestWrite: true }),
       makeContext({ dirty: true, hasSelection: false }),
       makeContext({ kojoFamily: false, canReveal: false, canFileHistory: false }),
@@ -263,10 +228,10 @@ describe('buildEditorContextActions：文案与结构不变量', () => {
     }
   });
 
-  it('五类上下文都能求值、不抛错，且 run 只调注入的通道', () => {
+  it('各上下文都能求值、不抛错，且 run 只调注入的通道', () => {
     const contexts = [
       plain(),
-      makeContext({ readOnly: true, sugarPreview: true, canToggleSugar: true }),
+      makeContext({ readOnly: true }),
       makeContext({ readOnly: true, canRequestWrite: true }),
       makeContext({ hasFile: false }),
       makeContext({ canReveal: false, canFileHistory: false, kojoFamily: false }),
@@ -289,7 +254,7 @@ describe('buildEditorContextActions：文案与结构不变量', () => {
     const union = new Set<string>();
     for (const ctx of [
       plain(),
-      makeContext({ readOnly: true, sugarPreview: true, canToggleSugar: true, canRequestWrite: true }),
+      makeContext({ readOnly: true, canRequestWrite: true }),
       makeContext({ canReveal: false, canFileHistory: false, canClipboardCompare: false }),
     ]) {
       for (const id of ids(buildEditorContextActions(ctx))) union.add(id);

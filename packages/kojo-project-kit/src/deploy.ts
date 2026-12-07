@@ -20,7 +20,7 @@
 
 import type { FileIO, GameProject, OpJournal } from '@kojo/plugin-api';
 import { dirname, join } from '@kojo/plugin-api';
-import { planArtifacts, readPackageSources, type KojoCompiler } from './artifact';
+import { planArtifacts, readPackageSources } from './artifact';
 
 /** 待部署请求（插件闭包持有；overlay 组件无 props，经 deps 读取） */
 export interface PendingDeploy {
@@ -96,12 +96,10 @@ export async function deployPackage(opts: {
   io: FileIO;
   srcDir: string;
   targetDir: string;
-  /** `.kojo` → 产物字节（来自 `SugarTranspileService.compileToBytes`） */
-  compile: KojoCompiler;
   /** 批操作 journal（2026-10-18 undo 覆盖批，additive 可选） */
   journal?: Pick<OpJournal, 'begin' | 'record' | 'commit' | 'abort'>;
 }): Promise<number> {
-  const { io, srcDir, targetDir, compile, journal } = opts;
+  const { io, srcDir, targetDir, journal } = opts;
 
   const srcStat = await io.stat(srcDir);
   if (!srcStat || !srcStat.isDirectory) {
@@ -114,7 +112,7 @@ export async function deployPackage(opts: {
     throw new Error(`目标不在写白名单内，请先批准游戏目录的写权限：${targetDir}`);
   }
 
-  const plan = planArtifacts(await readPackageSources(io, srcDir), compile);
+  const plan = planArtifacts(await readPackageSources(io, srcDir));
 
   // begin 在动盘之前、制品计划之后（标签里要有确切的文件数）；失败 ⇒ 整个部署取消
   const opId = journal !== undefined

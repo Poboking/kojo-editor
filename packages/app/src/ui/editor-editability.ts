@@ -27,7 +27,6 @@
  * |---|---|---|
  * | `author` | 落在作者工作区根内（轴一恒可写） | 主色 |
  * | `unlocked` | 工作区外且此刻可编辑（轴二破例 / 直连开门） | 警示（琥珀族） |
- * | `derived` | 屏上是 `.kojo` 预览挂的**派生** model，不是盘上那一份 | 中性 |
  * | `read-only` | 其余（游戏目录、未解锁） | **不给色**——"没有额外颜色"本身就是"没有特权"的信号 |
  *
  * `canEdit` / `inWorkspace` 两枚字段是搬家口径的锚：档位**只由它们派生**，`read-only` 档
@@ -58,9 +57,9 @@ import { isUntitledPath } from './untitled-document';
 type EditabilityKernel = Pick<Kernel, 'io' | 'workspaces'>;
 
 /** 可写性语义档位（标签色轨的输入；`read-only` 刻意不给色） */
-export type EditorEditabilityGrade = 'author' | 'unlocked' | 'derived' | 'read-only';
+export type EditorEditabilityGrade = 'author' | 'unlocked' | 'read-only';
 
-/** 会给色的三档（`read-only` 不在其内） */
+/** 会给色的两档（`read-only` 不在其内） */
 export type EditorRailGrade = Exclude<EditorEditabilityGrade, 'read-only'>;
 
 /** {@link editabilityOf} 的输入：三份环境全由调用方给，判定本体零全局读取 */
@@ -74,8 +73,6 @@ export interface EditabilityAxes {
   readonly directMode: boolean;
   /** 内核写允许域（`kernel.io.isWritable` 的转调） */
   readonly writable: (path: string) => boolean;
-  /** 屏上是派生只读面（`.kojo` 预览挂的 model）——只影响档位，不影响 `canEdit` */
-  readonly derivedView?: boolean;
 }
 
 /** 一次判定的输出：两枚轴字段 + 一枚档位 */
@@ -98,8 +95,7 @@ export function editabilityOf(axes: EditabilityAxes): Editability {
   }
   const inWorkspace = fileWritableAreaOf(axes.path, axes.workspaceRoots) === 'workspace';
   const canEdit = axes.unlockedPaths.has(axes.path) || (axes.directMode && axes.writable(axes.path));
-  const grade: EditorEditabilityGrade =
-    axes.derivedView === true ? 'derived' : inWorkspace ? 'author' : canEdit ? 'unlocked' : 'read-only';
+  const grade: EditorEditabilityGrade = inWorkspace ? 'author' : canEdit ? 'unlocked' : 'read-only';
   return { canEdit, inWorkspace, grade };
 }
 
@@ -113,18 +109,13 @@ export interface EditabilityEnv {
  * 现取现判（根表与开关每次重读——口径同 `workspace-roots.ts` / `file-area.ts`：
  * 缓存会把"本会话刚新建的作品目录 / 刚翻上去的直连开关"永远排除在外）。
  */
-export function editabilityNow(
-  path: string,
-  env: EditabilityEnv,
-  opts: { readonly derivedView?: boolean } = {},
-): Editability {
+export function editabilityNow(path: string, env: EditabilityEnv): Editability {
   return editabilityOf({
     path,
     unlockedPaths: env.unlockedPaths,
     workspaceRoots: workspaceProjectDirsOf(env.kernel),
     directMode: isDirectMode(),
     writable: (p: string): boolean => env.kernel.io.isWritable(p),
-    derivedView: opts.derivedView === true,
   });
 }
 
@@ -143,7 +134,7 @@ export interface TabRail {
   readonly grade: EditorRailGrade;
   /** 悬停说明：与状态栏胶囊同一口径（`file-area.ts` 的 `WRITABLE_HINTS`），不造第二套说法 */
   readonly hint: string;
-  /** 挂在标签行上的语义轨 class（`rail-author` / `rail-unlocked` / `rail-derived`） */
+  /** 挂在标签行上的语义轨 class（`rail-author` / `rail-unlocked`） */
   readonly railClass: string;
 }
 
@@ -151,28 +142,24 @@ export interface TabRail {
 const RAIL_HINTS: Record<EditorRailGrade, string> = {
   author: WRITABLE_HINTS.workspace,
   unlocked: `${WRITABLE_HINTS.gameErb}本会话已为这一份破例解锁——你现在改的就是游戏库里的东西。`,
-  derived: '这一格挂的是 .kojo 预览的派生只读面，不是盘上那一份文件本身；在它上面改不到磁盘。',
 };
 
 /** 档位 → class（`read-only` 不进这张表：没有额外颜色就是它的颜色） */
 export const RAIL_CLASS: Record<EditorRailGrade, string> = {
   author: 'rail-author',
   unlocked: 'rail-unlocked',
-  derived: 'rail-derived',
 };
 
 /**
  * 一批标签的色轨表（ProjectView 一帧算一次，键 = 路径，**只收有轨的**）。
  *
- * 解锁集合与派生面各扫登记簿**一遍**（不是逐格扫）：一帧里读到两种状态就会给出自相矛盾的
+ * 解锁集合扫登记簿**一遍**（不是逐格扫）：一帧里读到多个实例的解锁状态就会给出自相矛盾的
  * 色轨。判定仍走 {@link editabilityOf} 那一条——这里只是把它的输入凑齐。
  */
 export function tabRailsOf(kernel: EditabilityKernel, paths: readonly string[]): ReadonlyMap<string, TabRail> {
   const unlocked = new Set<string>();
-  const derived = new Set<string>();
   for (const ctx of livePanes.values()) {
     for (const path of ctx.unlockedPathsRef.current) unlocked.add(path);
-    if (ctx.sugarModelRef.current !== null && ctx.filePathRef.current !== '') derived.add(ctx.filePathRef.current);
   }
   const roots = workspaceProjectDirsOf(kernel);
   const directMode = isDirectMode();
@@ -184,7 +171,6 @@ export function tabRailsOf(kernel: EditabilityKernel, paths: readonly string[]):
       workspaceRoots: roots,
       directMode,
       writable: (p: string): boolean => kernel.io.isWritable(p),
-      derivedView: derived.has(path),
     }).grade;
     if (grade === 'read-only') continue;
     rails.set(path, { grade, hint: RAIL_HINTS[grade], railClass: RAIL_CLASS[grade] });

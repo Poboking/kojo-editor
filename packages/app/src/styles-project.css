@@ -1846,19 +1846,6 @@ textarea {
   height: 10px;
   flex: none;
 }
-/* 糖 ↔ 代码切换的 200ms 过渡（批次十一 L13）：阅读态与代码态整屏排版不同，切换硬跳一次；
-   EditorPane 只在糖 model 真上/下屏那一拍挂 `sugar-swapping`。减弱动效由 UI-5 全局段压平。 */
-@keyframes sugar-swap-fade {
-  from {
-    opacity: 0.4;
-  }
-  to {
-    opacity: 1;
-  }
-}
-.editor-body.sugar-swapping {
-  animation: sugar-swap-fade var(--dur-2) var(--ease-out);
-}
 /* ERB 只读状态徽章（2026-10-12 反馈 5 归一）。
    批次十一 L13 **度量合一**：这一族（说明徽章 / 「已解锁编辑」按钮 / 「直连可编辑」 /
    校验暂停与折叠超额两枚通知）此前两套度量并存——只读徽章 `0 4px + --radius-sm`、
@@ -1893,27 +1880,6 @@ textarea {
   justify-content: center;
 }
 
-/* 预览开关（2026-10-12 语法糖批）：整份 ERB 投影成 .kojo 写法 / 切回原生代码。
-   观感对齐壳层工具栏那一族 toggle（`.toolbar-btn` / `.toolbar-btn.on`）：
-   常态幽灵底 + 描边，hover 走淡底，开启态 accent 文字 + accent 淡底 + accent 描边；
-   图标是单色 SVG（`currentColor`），跟着文字色一起变，不为它另写一档颜色。 */
-.sugar-toggle {
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.sugar-toggle:hover:not(:disabled) {
-  background: var(--hover);
-}
-.sugar-toggle.on {
-  color: var(--accent-text);
-  background: rgb(var(--accent-rgb) / 0.12);
-  border-color: var(--accent);
-}
-.sugar-toggle.on:hover:not(:disabled) {
-  background: rgb(var(--accent-rgb) / 0.18);
-}
 /* ERB 已解锁编辑：写保护此刻对这一份文件失效 → 警示色（口径见上方基类注释） */
 .erb-mode-hint.unlocked {
   color: var(--warning);
@@ -1934,18 +1900,6 @@ button.erb-mode-hint.unlocked:hover {
   background: var(--hover);
   border-color: var(--border);
 }
-/* 糖视图摘要：给一个"这份文件读到了多少"的量感，不抢视线。
-   工具条里它是**第一个让位**的（`min-width: 0` + 省略号）：全文在 `title` 悬停里读得到，
-   而它若不许缩，被挤的就轮到只读胶囊（§九 那条"让位次序要显式写出来"的同类）。 */
-.sugar-stats {
-  font-size: var(--fs-0);
-  white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 0 1 auto;
-}
-
 /* 窄屏「更多」浮层（批次十一 L13 · 降级层级）：≤1280 时次要信息（目录前缀 /
    校验暂停 / 折叠截断 / 糖摘要）收进这一族，**可取回**而不是 `display:none` 硬藏。
    按钮只在真有内容时由 EditorPane 出现；浮层挂在按钮下方，外部按下/Esc 收起。 */
@@ -3403,16 +3357,7 @@ button.danger.armed:active:not(:disabled) {
   cursor: default;
 }
 
-/* ========================== 糖预览面板（pv-*，v0.3 S4-UI） ========================== */
-.panel-sugar-preview {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  font-size: var(--fs-1);
-  min-height: 0;
-  overflow: auto;
-}
+/* ========================== 预览面板（pv-*，v0.3 S4-UI） ========================== */
 .pv-toolbar {
   display: flex;
   align-items: center;
@@ -3586,19 +3531,7 @@ button.danger.armed:active:not(:disabled) {
   border-color: var(--danger, #d05a5a);
 }
 
-/* ========================== 糖判定面板（sv-*，v0.3 S6） ========================== */
-.panel-sugar-verdict {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  font-size: var(--fs-1);
-  min-height: 0;
-  overflow: auto;
-}
-.panel-sugar-verdict .dim {
-  opacity: 0.7;
-}
+/* ========================== 判定面板（sv-*，v0.3 S6） ========================== */
 .sv-toolbar {
   display: flex;
   align-items: center;
@@ -3720,17 +3653,6 @@ button.danger.armed:active:not(:disabled) {
   flex: 1;
   min-width: 0;
   word-break: break-word;
-}
-
-/* ================= 升糖预览面板骨架（行级样式已随死类清理退出；见 git 历史） ================= */
-.panel-sugar-lift {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  font-size: var(--fs-1);
-  min-height: 0;
-  overflow: auto;
 }
 
 /* --------------------- status bar（P0 简化形态） --------------------- */
@@ -6715,9 +6637,9 @@ button.primary .hint {
 
 /* ============================ 条件矩阵 v2（2026-10-18 填格批：高频创作面重做） ============================
  * 设计口径：
- * - 面板 = 「工具条（两行）→ 状态条 → 提示/填空条 → 网格 → 详情」的纵向节奏；
+ * - 面板 = 「工具条（两行）→ 状态条 → 提示 → 网格 → 详情」的纵向节奏；
  * - 网格是凹面（surface-sunken + well-raise），单元格 22px 方钮、1px 间距，
- *   已填格用 accent 实底，空缺格几乎隐形（只在填格模式下亮起 + / ✓）；
+ *   已填格用 accent 实底，空缺格几乎隐形；
  * - 缺口是作者要处理的第一信息：列头、组头、行头三处都给计数徽章；
  * - 表格仍是 `border-collapse: collapse`（10k 格性能红线），视觉分隔靠极淡的
  *   右/下 hairline 与圆角格钮，而不是给每格加边距盒。
@@ -6745,13 +6667,6 @@ button.primary .hint {
   color: var(--fg);
 }
 
-/* 工具条下的术语解释：空缺是什么 / 填格子的产出是什么 */
-.cm-entry-hint {
-  flex: none;
-  padding: 0 var(--space-0);
-  font-size: var(--fs-0);
-  line-height: 1.5;
-}
 .cm-entry-hint-mark {
   display: inline-block;
   width: 12px;
@@ -6964,12 +6879,6 @@ button.primary .hint {
   border-color: var(--accent);
   color: var(--accent-text);
 }
-/* 填格子开关：开启后与网格里的红色打勾同色，模式状态一眼可辨 */
-.cm-toggle.on.cm-fill-toggle {
-  background: color-mix(in srgb, var(--red) 18%, transparent);
-  border-color: var(--red);
-  color: var(--red);
-}
 .cm-toggle-mark {
   font-size: var(--fs-0);
 }
@@ -7118,51 +7027,6 @@ button.primary .hint {
   color: var(--fg);
 }
 
-/* ---- 填空条 ---- */
-.cm-fillbar {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-6) var(--space-2);
-  border: 1px solid var(--red);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--red) 7%, var(--surface-raised));
-  box-shadow: var(--edge-raise);
-}
-/* 填格子首屏说明：新人第一眼要知道「这是什么、产出什么、下一步点哪」 */
-.cm-fill-guide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0);
-  padding: var(--space-1) var(--space-2) var(--space-6);
-  border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--red) 8%, transparent);
-  font-size: var(--fs-0);
-  line-height: 1.55;
-}
-.cm-fill-guide-what {
-  color: var(--fg);
-}
-.cm-fill-guide-what strong {
-  margin-right: var(--space-1);
-  color: var(--accent-text);
-}
-.cm-fill-guide-steps {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--fg-dim);
-}
-.cm-fill-guide-steps b {
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.cm-fill-guide-arrow {
-  margin: 0 1px;
-}
 /* 只看空缺：可见行数 + 空态原因 + 一键退回全部 */
 .cm-filter-note {
   flex: none;
@@ -7209,85 +7073,6 @@ button.primary .hint {
 .cm-scroll.gap-focus .cm-cell.off {
   color: color-mix(in srgb, var(--fg-dim) 72%, transparent);
 }
-.cm-fillbar-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  flex-wrap: wrap;
-}
-.cm-fillbar-title {
-  font-size: var(--fs-1);
-  font-weight: 600;
-  color: var(--red);
-}
-.cm-fillbar-count {
-  font-size: var(--fs-0);
-  color: var(--fg-dim);
-  font-variant-numeric: tabular-nums;
-}
-.cm-fillbar-count.has {
-  color: var(--fg);
-}
-.cm-fillbar-write {
-  font-size: var(--fs-0);
-}
-.cm-fill-target-label {
-  flex: 1 1 150px;
-  min-width: 0;
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg);
-  font-size: var(--fs-0);
-  font-variant-numeric: tabular-nums;
-}
-.cm-fill-target-label.dim {
-  color: var(--fg-dim);
-}
-.cm-fillbar-btn {
-  height: 26px;
-  padding: 0 var(--space-2);
-  font-size: var(--fs-0);
-  background: transparent;
-  border-color: var(--border);
-  box-shadow: none;
-}
-.cm-fillbar-go {
-  margin-left: auto;
-}
-.cm-fillbar-exit {
-  height: 26px;
-  padding: 0 var(--space-2);
-  font-size: var(--fs-0);
-}
-.cm-fillbar-lines {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex-wrap: wrap;
-  padding-top: var(--space-1);
-  border-top: 1px dashed var(--border-subtle);
-}
-.cm-fillbar-label {
-  font-size: var(--fs-0);
-}
-.cm-line-chip {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: var(--fs-0);
-  box-shadow: none;
-}
-.cm-line-chip:hover {
-  border-color: var(--accent);
-  color: var(--accent-text);
-  background: var(--hover-soft);
-}
-
 /* ---- 网格凹面 ---- */
 .cm-scroll {
   flex: 1;
@@ -7530,67 +7315,6 @@ button.primary .hint {
   background: var(--accent);
   border-color: var(--accent-text);
 }
-/* 填格子模式：空缺格给出可点外观。由网格容器 class 驱动（`:where` 保持低特异性），
-   进入/退出模式不重渲任何行。标记用**红色打勾 + 红圈**（用户反馈红圈不够醒目）：
-   未选 = 红色空心圈内一个红色 ✓；已选 = 实心红圆 + 白色 ✓ + 整格红框。 */
-.cm-scroll.cm-fill :where(.cm-cell.off) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-color: color-mix(in srgb, var(--red) 48%, transparent);
-  background: color-mix(in srgb, var(--red) 8%, transparent);
-  color: var(--red);
-}
-.cm-scroll.cm-fill :where(.cm-cell.off):hover {
-  border-color: var(--red);
-  background: color-mix(in srgb, var(--red) 20%, transparent);
-  color: var(--red);
-}
-.cm-scroll.cm-fill :where(.cm-cell.off:not(.fill-sel)) {
-  font-size: 0;
-}
-.cm-scroll.cm-fill :where(.cm-cell.off:not(.fill-sel))::before {
-  content: '✓';
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--red);
-  border-radius: 50%;
-  box-sizing: border-box;
-  color: var(--red);
-  font-size: 10px; /* 亚 11px 档：--fs-* 无此刻度，硬塞=改实测几何（理由见「条件矩阵 v2」节头） */
-  font-weight: 900;
-  line-height: 1;
-}
-.cm-scroll.cm-fill :where(.cm-cell.off.fill-sel) {
-  background: color-mix(in srgb, var(--red) 26%, transparent);
-  border-color: var(--red);
-  box-shadow:
-    inset 0 0 0 1px var(--red),
-    0 0 0 2px color-mix(in srgb, var(--red) 22%, transparent);
-  font-size: 0;
-}
-.cm-scroll.cm-fill :where(.cm-cell.off.fill-sel)::before {
-  content: '✓';
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--red);
-  border-radius: 50%;
-  box-sizing: border-box;
-  background: var(--red);
-  /* 这枚白勾**刻意不**折进 `--on-danger`：`condition-matrix-fill-marker.test.ts:34` 把它钉成
-     字面量断言（`toContain('color: #fff')`），而那份测试不归本车道——收编=替别人改判据，
-     已登记给组长（体感批 B-5 余项）。 */
-  color: #fff;
-  font-size: 10px; /* 亚 11px 档：--fs-* 无此刻度，硬塞=改实测几何（理由见「条件矩阵 v2」节头） */
-  font-weight: 900;
-  line-height: 1;
-}
 .cm-cell.sel {
   box-shadow: inset 0 0 0 1px var(--fg);
 }
@@ -7607,9 +7331,6 @@ button.primary .hint {
   outline: 1px solid var(--focus-ring);
   outline-offset: 1px;
   opacity: 1;
-}
-.cm-cell.off.fill-sel:focus-visible {
-  outline-color: var(--focus-ring);
 }
 .cm-table tbody tr:hover > td {
   background: var(--hover-soft);
@@ -7679,12 +7400,6 @@ button.primary .hint {
 .cm-detail-gap {
   color: var(--amber);
   font-weight: 600;
-}
-.cm-detail-filled {
-  color: var(--accent-text);
-}
-.cm-detail-fillhint {
-  font-size: var(--fs-0);
 }
 .cm-detail-comps-row,
 .cm-detail-hint-row {
@@ -7842,221 +7557,6 @@ button.primary .hint {
   padding: 10px var(--space-0);
   line-height: 1.55;
 }
-/* ---- 填格浮层（ui.overlay）---- */
-.cmfill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-height: 0;
-}
-.cmfill-head h3 {
-  margin: 0 0 var(--space-0);
-  font-size: var(--fs-3);
-  color: var(--fg);
-}
-.cmfill-meta {
-  font-size: var(--fs-0);
-}
-.cmfill-intro {
-  margin: -4px 0 0;
-  padding: var(--space-2) 10px;
-  border-left: 2px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  color: var(--fg-dim);
-  font-size: var(--fs-0);
-  line-height: 1.55;
-}
-.cmfill-intro strong {
-  color: var(--accent-text);
-}
-.cmfill-grid {
-  display: grid;
-  grid-template-columns: minmax(270px, 0.92fr) minmax(0, 1.08fr);
-  gap: var(--space-3);
-  min-height: 380px;
-  max-height: min(62vh, 620px);
-}
-.cmfill-settings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  overflow-y: auto;
-  padding-right: var(--space-0);
-}
-.cmfill-preview {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-height: 0;
-  padding: var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-  box-shadow: var(--well-raise);
-}
-.cmfill-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.cmfill-copy {
-  height: 24px;
-  padding: 0 var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--fs-0);
-  background: transparent;
-  border-color: var(--border-subtle);
-  box-shadow: none;
-}
-.cmfill-code {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  margin: 0;
-  padding: 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--fg);
-  font-family: var(--font-code);
-  /* 11px 恰是 --fs-0 的档位值（逐字等价，零视觉变化）；同族 .cmfill-copy 本来就吃 --fs-0 */
-  font-size: var(--fs-0);
-  line-height: 1.55;
-  white-space: pre;
-  tab-size: 4;
-}
-.cmfill-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.cmfill-label {
-  font-size: var(--fs-0);
-  font-weight: 600;
-  color: var(--fg-dim);
-}
-.cmfill-seg {
-  display: inline-flex;
-  width: fit-content;
-  max-width: 100%;
-  padding: var(--space-0);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-}
-.cmfill-seg-btn {
-  height: 24px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--fg-dim);
-  font-size: var(--fs-0);
-  box-shadow: none;
-}
-.cmfill-seg-btn:hover {
-  background: var(--hover-soft);
-  color: var(--fg);
-}
-.cmfill-seg-btn.on {
-  background: var(--active);
-  color: var(--fg);
-}
-.cmfill-select,
-.cmfill-input {
-  height: 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-  color: var(--fg);
-  padding: 0 var(--space-2);
-  font-size: var(--fs-1);
-  box-shadow: var(--well-raise);
-}
-.cmfill-select:focus-visible,
-.cmfill-input:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-dim);
-}
-.cmfill-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-.cmfill-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--hover-soft);
-  color: var(--fg);
-  font-size: var(--fs-0);
-}
-.cmfill-chip.warn {
-  color: var(--amber);
-  border-color: color-mix(in srgb, var(--amber) 35%, var(--border-subtle));
-  background: color-mix(in srgb, var(--amber) 8%, transparent);
-}
-.cmfill-hint,
-.cmfill-note {
-  font-size: var(--fs-0);
-  line-height: 1.5;
-}
-.cmfill-warn {
-  font-size: var(--fs-0);
-  line-height: 1.5;
-  color: var(--amber);
-  background: color-mix(in srgb, var(--amber) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border-subtle));
-  border-radius: var(--radius-sm);
-  padding: var(--space-6) var(--space-2);
-}
-.cmfill-error {
-  font-size: var(--fs-0);
-  line-height: 1.5;
-  color: var(--red);
-  background: color-mix(in srgb, var(--red) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--border-subtle));
-  border-radius: var(--radius-sm);
-  padding: var(--space-6) var(--space-2);
-  white-space: pre-wrap;
-}
-.cmfill-notice {
-  font-size: var(--fs-0);
-  color: var(--accent-text);
-}
-.cmfill-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding-top: var(--space-0);
-}
-.cmfill-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  min-height: 180px;
-  padding: var(--space-4);
-  text-align: center;
-}
-@media (max-width: 760px) {
-  .cmfill-grid {
-    grid-template-columns: 1fr;
-    max-height: none;
-  }
-  .cmfill-preview {
-    min-height: 320px;
-  }
-}
-
 /* --------------------- 浮动面板（2026-10-14 UI 浮动批：非模态可移动浮窗） --------------------- */
 
 .floating-panel {
@@ -8289,8 +7789,7 @@ button.primary .hint {
 .panel-close:focus-visible,
 .floating-panel-action:focus-visible,
 .floating-panel-resize:focus-visible,
-.toolbar-btn:focus-visible,
-.sugar-toggle:focus-visible {
+.toolbar-btn:focus-visible {
   outline: 1px solid var(--focus-ring);
   outline-offset: 1px;
 }
@@ -10352,10 +9851,6 @@ button.resume-session {
   margin-left: var(--space-2);
   color: var(--fg-dim);
 }
-.editor-toolbar > .sugar-toggle,
-.editor-toolbar > .sugar-stats {
-  order: 1;
-}
 .editor-toolbar > .editor-status {
   order: 2;
 }
@@ -10443,7 +9938,7 @@ button.resume-session {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 /* 正文高亮：空组没有 TabBar，正文是它唯一能接住拖拽的地方（见 ProjectView 注释）。
-   `inset` 不影响布局，也不与 `.editor-body.sugar-swapping` 的动画冲突。 */
+   `inset` 不影响布局，也不与正文高亮的既有动画冲突。 */
 .editor-body.tab-drop-target {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -11756,4 +11251,96 @@ button.resume-session {
   gap: 8px;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+/* ============================================================================
+ * AESTHETICS-1 批次 1 —— 空编辑器水印（对标 VSCode 的无文件态）
+ * ----------------------------------------------------------------------------
+ * 旧形态是「没有打开的文件」一坨左对齐小字 + 三枚按钮，像一个没做完的空态；
+ * 新形态照 VSCode：居中大标记（低对比，不抢焦点）+ 一条副标题 + 竖排快捷动作，
+ * 键位右对齐成第二列——扫一眼就知道"这里能按什么"。
+ * 只消费 tokens，无字面色值；悬停/焦点都有一档可读反馈；`prefers-reduced-motion`
+ * 由全局压平闸接管（本面只有颜色过渡，不引新动画）。
+ * ========================================================================= */
+
+.editor-watermark {
+  /* `.editor-body` 是 flex 行：子项默认只吃内容宽，会被挤到最左（用户实测反馈）。
+     拉满 + 允许伸缩，居中才落在正文格里。 */
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  user-select: none;
+}
+
+.editor-watermark-mark {
+  font-size: clamp(48px, 7vw, 88px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--fg);
+  opacity: 0.055;
+  pointer-events: none;
+}
+
+.editor-watermark-sub {
+  margin: 0;
+  font-size: var(--fs-1);
+  color: var(--fg-dim);
+}
+
+.editor-watermark-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 292px;
+}
+
+.editor-watermark-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-1) 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: var(--fs-1);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+
+.editor-watermark-item:hover {
+  color: var(--fg);
+  background: var(--hover-soft);
+}
+
+.editor-watermark-item:focus-visible {
+  color: var(--fg);
+  background: var(--hover-soft);
+  /* 与全仓焦点环同源（`--focus-ring`），不自造 accent 环：键盘走到水印快捷行时
+     与标签栏、启动器是同一枚光圈。 */
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.editor-watermark-item kbd {
+  flex: none;
+  font: inherit;
+  font-size: var(--fs-0);
+  color: var(--fg-dim);
+  opacity: 0.85;
+  letter-spacing: 0.01em;
 }

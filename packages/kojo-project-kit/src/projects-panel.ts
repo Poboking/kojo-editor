@@ -232,26 +232,19 @@ const TUTORIAL_ENTRIES: readonly {
     blurb: '口上从选游戏目录到部署进游戏的全流程（含导出、许可与常见故障查法）',
   },
   {
-    id: 'sugar',
-    icon: 'wand',
-    glyph: '✦',
-    name: '.kojo1 语言教程',
-    blurb: 'kojo1（封存）语言的每一种写法，以及它编译成的 ERB（每种写法都有一条对照样例）',
-  },
-  {
     id: 'kojo2',
     icon: 'code',
     glyph: '❖',
     name: 'Kojo 2.0 语言教程',
     blurb:
-      'Kojo 2.0（`.kojo`）的每一种写法。默认档就是它；这一本只教 2.0 那一套，不与封存的 kojo1 混讲',
+      'Kojo 2.0（`.kojo`）的每一种写法。这一本只教 2.0 那一套；旧 kojo1 已从工具中删除，不再混讲',
   },
   {
     id: 'reference',
     icon: 'structure',
     glyph: '▦',
     name: 'kojo 语法全表',
-    blurb: '现行全部写法的对照表：每种写法编译成什么、哪些值不填、写错时的提示原文（两份教程的附录）',
+    blurb: '现行全部写法的对照表：每种写法编译成什么、哪些值不填、写错时的提示原文（教程附录）',
   },
 ];
 
@@ -731,7 +724,7 @@ export function createKojoProjectsPanel(
                   'button',
                   {
                     className: 'kp-action',
-                    title: `把「${a.name}」打包成 ZIP（.kojo1 自动转译为 .ERB）到选定位置，工作区原件不动`,
+                    title: `把「${a.name}」打包成 ZIP 到选定位置，工作区原件不动`,
                     onClick: () => deps.exportArtifact(dir, a.name),
                   },
                   '导出',

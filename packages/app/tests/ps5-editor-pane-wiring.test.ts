@@ -7,7 +7,7 @@
  *  ① 体量闸的两条宿主腿：`sizeOf` 必须用**不复制正文**的读数（`getValueLength()`），
  *     拿 `getValue().length` 当判据就是"把要省的开销先付一遍"；`pauseChanged` 必须落到**渲染**上。
  *  ② 面包屑：先问索引、再谈解析，脏缓冲区那一路必须走防抖（每击键全文解析一次的形状不许回来）。
- *  ③ `.kojo` 预览：装配产物要有缓存条目与命中判据（每次切标签全量重做的形状不许回来）。
+ *  ③ `.kojo` 预览糖投影装配缓存：2026-12-05 随 kojo1 退场整组删除（见文件尾移除说明）。
  *
  * 文案禁词表按 STATE §四 那条 UX 术语口径：作者看得见的一句话里不许出现内部词。
  */
@@ -144,78 +144,19 @@ describe('PS-5 ② 面包屑不再每击键解析全文', () => {
     const body = between(BREADCRUMB, 'crumbRefreshRef.current = (forceParse', '// A9 选区读数搭同一条光标监听');
     expect(body).toContain('apply([])');
     // 1020：先按行数一刀切的闸挪到了"缓存与索引都给不出"之后；
-    // R9（2026-10-28）把最后那半道也撤了（24,197 行现解析实测 4.31 ms）——
-    // 于是清链只剩"没有 ed / path / model 或走糖视图"这一种情形，红线本身没动。
+    // R9（2026-10-28）把最后那半道也撤了（24,197 行现解析实测 4.31 ms）；
+    // 2026-12-05 kojo1 退场：糖视图（sugarModelRef）整条删除，清链条件只剩"没有 ed / path / model"。
     // 判据只认**代码形态**（注释里说明"撤了哪一条"是允许的，那正是留档）
     expect(body).not.toMatch(/cursor\.lineCount >= LARGE_FILE_LINES/);
-    expect(anchor(body, 'if (!ed || !path || sugarModelRef.current || !model)')).toBeLessThan(anchor(body, 'apply([])'));
+    expect(anchor(body, 'if (!ed || !path || !model)')).toBeLessThan(anchor(body, 'apply([])'));
     // 索引快路仍在现解析之前（否则大文件白白整篇解析）
     expect(anchor(body, 'symbolsFromIndex(path')).toBeLessThan(anchor(body, 'collectDocumentSymbols('));
   });
 });
 
-describe('PS-5 ③ .kojo 预览的装配缓存', () => {
-  it('命中判据四维齐全：路径 / 内容版本号 / 项目摘要 / 行数', () => {
-    const apply = between(SOURCE, 'const applySugarView =', '// 开关变化：记住偏好');
-    expect(apply).toContain('hit.path === path');
-    expect(apply).toContain('hit.versionId === versionId');
-    expect(apply).toContain('hit.stamp === stamp');
-    expect(apply).toContain('hit.lineCount === maxLine');
-    expect(apply).toContain('sugarCacheRef.current = {');
-  });
-
-  it('未命中才付那三条 O(行数) 的腿（getValue / 逐行 getLineContent / 段扫描都在 else 分支里）', () => {
-    const apply = between(SOURCE, 'const applySugarView =', '// 开关变化：记住偏好');
-    const elseStart = apply.indexOf('} else {');
-    expect(elseStart).toBeGreaterThan(0);
-    const buildEnd = apply.indexOf('const sugarModel = monaco.editor.createModel', elseStart);
-    expect(buildEnd, '结束锚点缺失：「const sugarModel …」').toBeGreaterThan(elseStart);
-    const build = apply.slice(elseStart, buildEnd);
-    expect(build).toContain('model.getValue()');
-    expect(build).toContain('model.getLineContent(i)');
-    expect(build).toContain("query('ui.editor.liftPreview')");
-    expect(build).toContain('composeSugarDoc(');
-  });
-
-  it('项目摘要缺 inputDigest ⇒ 判据不全 ⇒ 不缓存（同抽取快照纪律，不许猜）', () => {
-    const stamp = between(HELPERS, 'function sugarStampOf', 'interface SugarCacheEntry');
-    expect(stamp).toContain('if (!project.inputDigest)');
-    expect(stamp).toContain('no-digest');
-  });
-
-  it('关标签时缓存与面包屑树一起作废（model 版本号会从 1 重新数 ⇒ 旧条目不许命中新内容，#F6 同款）', () => {
-    expect(SOURCE).toContain("if (sugarCacheRef.current?.path === path) sugarCacheRef.current = null;");
-    expect(SOURCE).toContain(
-      'if (breadcrumb.crumbTreeCacheRef.current?.path === path) breadcrumb.crumbTreeCacheRef.current = null;',
-    );
-  });
-
-  /**
-   * NATIVE-UX（2026-10-20）：那颗「.kojo 预览」开关的悬停**只许问单源**。
-   *
-   * 实测：`langDoc: native` 起手包的 8 份 `.ERB` 每份都投出零段，`applySugarView` 那一拍
-   * 直接 return（糖 model 不挂、屏上就是原文）；而那颗开关当时仍按偏好状态讲
-   * 「已开启：当前显示的是 .kojo 写法」。这一组把两件事钉死：①零段必须被**记下来**
-   * （不许悄悄 return）；②那两句改前文案不许再以字面量住在 JSX 里（回到内联三元 = 红）。
-   */
-  it('零段那一拍要出声：读数落进 state，悬停只经 sugarToggleTitle 单源', () => {
-    const apply = between(SOURCE, 'const applySugarView =', '// 开关变化：记住偏好');
-    expect(apply).toContain('setSugarSegments({ path, segments: 0 });'); // 零段：记下"这份没投出东西"
-    expect(apply).toContain('setSugarSegments({ path, segments: segCount });'); // 命中缓存那一拍同样有读数
-    expect(apply).toContain('segmentCount: segCount'); // 缓存条目带段数（否则切回来就没数）
-
-    const toggle = between(
-      SOURCE,
-      'className={`ghost small sugar-toggle',
-      '<Icon name="preview" size="sm" />',
-    );
-    expect(toggle).toContain('sugarToggleTitle({');
-    expect(toggle).not.toContain('已开启：当前显示的是');
-    // 全文件都不许再留那两句字面量（文案单源在 sugar-view.ts）
-    expect(SOURCE).not.toContain("'已开启：当前显示的是 .kojo 写法。点击切回原生代码（这是显示偏好，文件内容一字未动）。'");
-    expect(SOURCE).not.toContain("'把这份文件显示成 .kojo 写法——台词读起来像剧本、条件变成「如果 …：」。只改显示，不改动文件。'");
-  });
-});
+// 2026-12-05 kojo1 退场：PS-5 ③「.kojo 预览」糖投影装配缓存（applySugarView / sugarStampOf /
+// sugarCacheRef / sugarToggleTitle / 糖预览开关）随糖插件族整包删除，本组 5 条糖专用形状守卫
+// 一并移除；面包屑清链红线保留在上方 PS-5 ②（现存条件 `if (!ed || !path || !model)`）。
 
 /**
  * REF-FRONT-PERF 的**时序守卫**（2026-10-20）：拆 hook 只能搬家，不能挪拍。

@@ -95,7 +95,8 @@ export interface KojoStructureFold {
 
 /**
  * 缩进规则：**正则源码字符串**数组（宿主侧 `new RegExp()` 前逐条 try/catch）。
- * 三条腿各自对应 Monaco 语言配置的一个属性，全部**叠加**在既有 `sugarEnterRulePatterns()`
+ * 三条腿各自对应 Monaco 语言配置的一个属性，全部**叠加**在既有外部包旧名 `sugarEnterRulePatterns()`
+ * （`@kojo/kojo-vocab/enter` 仍导出该名；kojo1 封存语法糖语言删除后暂沿用，待依赖侧改名）
  * 之上，一条都不替换（`providers.ts` 的合并点）。空数组 = 结构层这次没有要补的 ⇒ 宿主
  * 连 `setLanguageConfiguration` 都不发（关掉与没接是同一份行为）。
  */
@@ -192,9 +193,14 @@ export type KojoStructureReply =
  * `highlights.scm` 的捕获名 → 词法档位名（`KOJO_TOKEN_TIERS` 的 `tokens`）。
  *
  * 为什么这张表住宿主而不是语法包：档位=**屏幕上要分出几层**，那是宿主的表现层决定
- * （`kojo-language.ts` 的头注已经写明取色口径）；语法包只负责说"这段是什么结构"。
+ * （旧 `kojo-language.ts` 的取色口径已随 kojo1 封存语法糖语言删除；现档位由本宿主与外部语法包约定）；语法包只负责说"这段是什么结构"。
  * 语法包给的捕获名不在表里 ⇒ worker 回一条 `error`（stage `query` / capability `semantic`），
  * 这一段不着色并且**说出去**，绝不静默丢色。
+ *
+ * 注：下文出现的 `sugar.keyword` / `sugar.speech` / `sugar.cont` / `sugar.slot` /
+ * `sugar.system-function` / `sugar.interp` / `sugar.colon` 等是**外部 tree-sitter 语法包仍在
+ * 发射的捕获名 / 语义档命名空间**（不是已删除的 `.kojo1` 语言实现）；kojo1 退场后该命名空间
+ * 待依赖侧统一改名，宿主侧不改写外部捕获串，仅在此保留映射与实测文档。
  *
  * 三支映射都对着既有档位，不是新配色：
  * - `@comment` → `comment`：词法层本来就是 Monaco 基线 token（主题基色在，无需另配）；

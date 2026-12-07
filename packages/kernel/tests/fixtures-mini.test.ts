@@ -73,13 +73,15 @@ describe.skipIf(!existsSync(MINI_DIR))('迷你模式集成冒烟（合成 fixtur
     const linter = kernel.services.get<ConventionLinterService>(WellKnownServices.ConventionLinter);
     const report = await linter.run();
     expect(report.failedRules).toEqual([]);
-    // 规则总数 = 内置 2（`duplicateFunctionRule` / `sugarStaticConventionsRule`，见
+    // 规则总数 = 内置 1（`duplicateFunctionRule`，见
     // `convention-linter/src/engine.ts` 的 `builtinRules`）+ adapter 8（eraTW `createEratwConventions`
     // 的八条：kxPlaceholder / kojoCompleteness / formTripleSymbol / messageCheckStructure /
     // createCallSlotCoverage / eraTwAuditFinding / variableBounds / engineLineChecks）。
-    // 原钉 7（adapter 5）在 P2-7/P1-4/(h) 三批把审计快照、变量下标与引擎词法三条规则接进来后
-    // 漂了 3 格：这是**规则集真变**，不是扫描漂移 ⇒ 如实重钉，任何一条规则静默掉线都会红。
-    expect(report.ruleCount).toBe(10);
+    // 2026-12-05 kojo1 封存语法糖整条退场：原内置第二条 `sugarStaticConventionsRule`
+    // （糖静态约定，依赖已删的 `convention-linter/src/rules/sugar-conventions.ts`）随糖插件整包删除，
+    // 内置由 2 降为 1；adapter 八条不变 ⇒ 1+8=9。这是**规则集随语言退场的真变**，
+    // 如实重钉，任何一条规则静默掉线都会红。
+    expect(report.ruleCount).toBe(9);
 
     // 条件抽取 + adapter 变量字典标注（CFLAG:2 → 好感度）
     const extractor = kernel.services.get<ConditionExtractorService>(WellKnownServices.ConditionExtractor);

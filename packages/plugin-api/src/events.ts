@@ -39,9 +39,6 @@ const PLUGIN_EMITTABLE_EVENT_NAMES = [
   'debug.snapshotInjected',
   'kojo.snapshotSelected',
   'editor.activeFileChanged',
-  'editor.liftPreview.show',
-  'editor.liftPreview.hide',
-  'editor.sugarView.set',
   // KW-14（2026-11-29）：插件内存装饰真源换代 ⇒ 请宿主失效缓存并重跑（不是文件真相）
   'editor.decorationsInvalidated',
   'ui.overlay.open',

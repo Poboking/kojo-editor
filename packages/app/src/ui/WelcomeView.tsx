@@ -31,7 +31,7 @@ import './welcome.css';
 declareContextSurface({ id: 'welcome', ariaLabel: '欢迎页', area: 'chrome' });
 
 /** 教程卡片指向的语义 id（与内核事件 `ui.tutorial.open` 的载荷同一词表） */
-export type WelcomeTutorialId = 'kojo' | 'sugar' | 'kojo2' | 'reference';
+export type WelcomeTutorialId = 'kojo' | 'kojo2' | 'reference';
 
 /** 无接线时的稳定空表（模块级常量：不给探测 effect 每次渲染造新引用） */
 const NO_RECENT_FILES: readonly RecentFileRecord[] = [];
@@ -47,16 +47,16 @@ export interface WelcomeTutorialEntry {
 }
 
 /**
- * 右侧「教程」四张卡片（顺序 = **阅读顺序**：先工作流、再 `.kojo` 老写法、再 2.0 新写法、最后查表）。
+ * 右侧「教程」三张卡片（顺序 = **阅读顺序**：先工作流、再 2.0 新写法、最后查表）。
  * 纯数据、无副作用：卡片点击只把 `id` 交给 App → 内核事件，宿主不理解教程内容。
  *
  * 卡名逐字取各本教程自己的 title（`Kojo 2.0 语言教程` 就是正文那一本的标题，不许另抄）；
- * 本层只认语义 id，一句教程内容都不写。四张卡共用同一条开合判据（`tutorialsOpenable`）：
+ * 本层只认语义 id，一句教程内容都不写。三张卡共用同一条开合判据（`tutorialsOpenable`）：
  * 内核没装配好 / 项目正在打开时按钮**disabled 且带 title 说明**，不靠"点了没反应"。
  *
- * 批次十一（视觉 L04）：四张卡不再常驻首屏——整组收进右栏那**一条**次级入口
- * 「教程 · 4 篇内置」的折叠里。折叠是 CSS/DOM 层面的收起，**卡片本身照常渲染**
- * （真壳与 `welcome-layout.test.ts` 都按 4 枚 `welcome-tutorial` 计数），
+ * 批次十一（视觉 L04）：三张卡不再常驻首屏——整组收进右栏那**一条**次级入口
+ * 「教程 · {TUTORIAL_COUNT} 篇内置」的折叠里。折叠是 CSS/DOM 层面的收起，**卡片本身照常渲染**
+ * （卡片枚数由 `WELCOME_TUTORIALS.length` 派生），
  * 于是「教程入口重复三处」里欢迎页这一处只剩一行文字，另外两处不归本 lane。
  */
 export const WELCOME_TUTORIALS: readonly WelcomeTutorialEntry[] = [
@@ -65,12 +65,6 @@ export const WELCOME_TUTORIALS: readonly WelcomeTutorialEntry[] = [
     title: '口上教程',
     blurb: '从新建、编辑到部署：作者工作流的全流程。',
     icon: 'book',
-  },
-  {
-    id: 'sugar',
-    title: '语法教程',
-    blurb: '引号、条件、随机、插值……台词写法逐条对照。',
-    icon: 'wand',
   },
   {
     id: 'kojo2',
@@ -86,7 +80,7 @@ export const WELCOME_TUTORIALS: readonly WelcomeTutorialEntry[] = [
   },
 ];
 
-/** 「教程 · 4 篇内置」那一条次级入口的字数来源（不许再手抄一个 4） */
+/** 「教程 · N 篇内置」那一条次级入口的字数来源（不许再手抄一个数字；sugar 卡退场后为 3） */
 const TUTORIAL_COUNT = WELCOME_TUTORIALS.length;
 
 interface Props {

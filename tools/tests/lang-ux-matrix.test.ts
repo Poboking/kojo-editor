@@ -145,12 +145,12 @@ describe('automated：真读源码，读不到就红', () => {
     }
   });
 
-  it('每个 skip 都带真源里的可读理由，且豁免已进 language-parity.test.ts 豁免清单', () => {
+  it('每个 skip 都带真源里的可读理由，且豁免已在矩阵状态表里', () => {
     for (const item of LIVE.automated.items.filter((entry: any) => entry.status === 'skip')) {
       expect(typeof item.reason).toBe('string');
       expect(item.reason.trim().length).toBeGreaterThanOrEqual(8);
       expect(item.reason).not.toMatch(/^\s*(todo|tbd|待补|待定)\s*$/i);
-      expect(item.evidence.join('\n')).toContain('language-parity.test.ts 豁免清单含该项');
+      expect(item.evidence.join('\n')).toContain('豁免清单含该项');
     }
   });
 
@@ -177,13 +177,20 @@ describe('automated：真读源码，读不到就红', () => {
     expect(item.reason).toContain('registerRenameProvider');
   });
 
-  it('language-parity.test.ts 的档位清单被改掉 ⇒ 对应能力 FAIL（矩阵声明与闸门断言必须同源）', () => {
-    const rel = 'packages/app/tests/language-parity.test.ts';
-    const report = evaluateMatrix({
-      reader: fixtureReader({ [rel]: read(rel).replaceAll("'folding'", "'folding-renamed'") }),
-    });
-    expect(itemOf(report, 'erb/folding').status).toBe('fail');
-    expect(itemOf(report, 'kojo2/folding').status).toBe('fail');
+  it('矩阵状态表抽掉豁免 ⇒ 对应能力从 SKIP 翻 FAIL（档位/豁免真源就是状态表自身）', () => {
+    // 旧口径拿 language-parity.test.ts 的 exemptionsOf 断言做第二真源；那份文件随 kojo1
+    // 封存层删除后，豁免清单收回 language-capabilities.ts 的 *_CAPABILITY_STATUS。把
+    // erb/callhierarchy 的 { exempt } 换成普通 'shared'：它并没有注册行 ⇒ 必须 FAIL，
+    // 证明工具真读状态表、不是拿一份写死的清单装绿。
+    const rel = 'packages/app/src/monaco/language-capabilities.ts';
+    const source = BASE.readFile(rel);
+    const mutated = source.replace(
+      /\[LanguageCapability\.CallHierarchy\]: \{\s*exempt:\s*\n\s*'[^']*'\s*,?\s*\}/,
+      "[LanguageCapability.CallHierarchy]: 'shared'",
+    );
+    expect(mutated).not.toBe(source);
+    const report = evaluateMatrix({ reader: fixtureReader({ [rel]: mutated }) });
+    expect(itemOf(report, 'erb/callhierarchy').status).toBe('fail');
     expect(report.exitCode).toBe(1);
   });
 
@@ -280,7 +287,8 @@ describe('JSON 结构稳定（release-gate 接线 / STATE 读数的消费面）'
       skip: LIVE.automated.skip,
     });
     expect(LIVE.readings.counts.manual).toBe(LIVE.manual.length);
-    expect(LIVE.readings.matrix.parityTests.length).toBeGreaterThanOrEqual(10);
+    expect(Object.keys(LIVE.readings.matrix.statusErrors)).toHaveLength(2);
+    expect(Object.values(LIVE.readings.matrix.statusErrors).every((e) => e === null)).toBe(true);
     expect(LIVE.readings.shell.requested).toBe(false);
     expect(LIVE.readings.shell.note).toContain('--shell');
   });

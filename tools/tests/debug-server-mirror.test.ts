@@ -194,6 +194,29 @@ const MIRROR_GAPS: Record<string, string> = {
     '列在跑的长任务（Rust 侧任务表；任务由 plan/backup 等命令派生）。参数：无。',
   launcher_task_cancel:
     '取消某长任务（按 task_id 收回任务句柄）。参数：{ task_id }。',
+
+  // ---- 附加根逐根授权（第三张表 launcher/approvals.json）：原生对话框 + 落盘，web 模式没有 ----
+  confirm_extra_root:
+    '升可写要弹原生目录对话框确认并原子写第三张授权表 approvals.json（对话框与登记同一 Rust 命令）；' +
+    'web 调试宿只按 policy 自动应答，没有那份授权表也不该伪造授权。参数：{ root, forbid_roots? }。',
+  revoke_extra_root:
+    '降回只读要改第三张授权表 approvals.json，这份表只由桌面壳持有；web 模式没有，伪造等于说谎。' +
+    '参数：{ root }。',
+  // ---- 冷启动 CLI 路径接收：真实进程 argv 只在桌面壳 ----
+  cli_take_open_paths:
+    '冷启动从宿主进程 argv 领"打开路径"（随后清空），web 调试宿没有 CLI 启动参数通道；' +
+    '造一份空表会冒充"没有待开路径"，但那不是同一回事。参数：无。',
+  // ---- 只读 Git 面板：Rust spawn_blocking + git 子进程 ----
+  git_status:
+    '查会话根 git 状态经 Rust spawn_blocking 起 git 子进程读真实仓库（列分支与改动）；' +
+    'web 调试宿不复制 git 进程面，也不伪造"无改动"。参数：{ root }。',
+  git_diff:
+    '单文件 diff 经 Rust git 子进程并限长（超限截断），web 调试宿不复制该进程面。' +
+    '参数：{ root, path }。',
+  // ---- clone 会写盘：对话框即授权 + Rust URL 白名单 ----
+  clone_repository:
+    '克隆 URL 写新目录：落点由系统对话框显式选定（对话框即写授权），且 Rust 侧 URL 白名单' +
+    '（https/ssh/git@）拦参数注入；web 调试宿既无原生对话框也不复制那份安全闸。参数：{ url }。',
 };
 
 /**

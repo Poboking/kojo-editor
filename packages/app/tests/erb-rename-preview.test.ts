@@ -2,19 +2,20 @@
  * KW-12 · ERB 改名腿的**改动清单上屏**判据（`monaco/erb-rename.ts` 的两个新拍点）。
  *
  * 判据转给解析器插件（`provideRenameTarget` / `provideRename`）⇒ 测的是**真判据**下的清单，
- * 不是第二套假实现。钉六件事：
+ * 不是第二套假实现。钉五件事：
  * ① 预览拍（`resolveRenameLocation` 命中之后、输入框弹出之前）真的递出逐文件清单，
  *    且**一次盘都不写**（预览是只问不写的一拍）；
- * ② 预览拍**不读糖源腿** ⇒ 恒标 `deferred`，不许自称全表（函数名少的是会一起改的糖源落点、
- *    标签名少的是"可能整次取消"的糖源同名写法；这一腿要枚举读回全项目 `.kojo1`）；
- * ③ 预览面炸了不许带走 F2（抛错 → 一条 warn，求值照旧给原词与区间）；
- * ④ 只读落点的拒绝回执从此**逐条点名**「哪个文件 · 几处」，旧前缀逐字保留；
- * ⑤ 落地拍的读数（闭文件实写 / 编辑器内待应用 / 陈旧 / 散文 / 写失败）与两通道对齐；
- * ⑥ 「已落盘就不再整批取消」这条 W8b 纪律零改动，只是失败从此屏上看得见。
+ * ② 预览面炸了不许带走 F2（抛错 → 一条 warn，求值照旧给原词与区间）；
+ * ③ 只读落点的拒绝回执从此**逐条点名**「哪个文件 · 几处」，旧前缀逐字保留；
+ * ④ 落地拍的读数（闭文件实写 / 编辑器内待应用 / 陈旧 / 散文 / 写失败）与两通道对齐；
+ * ⑤ 「已落盘就不再整批取消」这条 W8b 纪律零改动，只是失败从此屏上看得见。
+ *
+ * 2026-12-05 kojo1 退场：旧 `.kojo1` 糖源跨语言改名桥（`kojoSources` / `kojoReferences` /
+ * `deferred` 标注）已随 `erb-rename.ts` 整组删除，本文件只保留 ERB 同文件 / 跨 ERB 文件腿。
  */
 import { describe, expect, it, vi } from 'vitest';
 import type * as Monaco from 'monaco-editor';
-import type { EditorSymbolLocation, ErbIndex, ErbReference } from '@kojo/plugin-api';
+import type { ErbIndex, ErbReference } from '@kojo/plugin-api';
 import { installErbRename, type ErbRenameHandlers } from '../src/monaco/erb-rename';
 import { provideRename, provideRenameTarget } from '@kojo/plugin-erb-parser';
 import type { RenameLandedInput, RenamePreviewInput } from '../src/ui/rename-preview';
@@ -23,7 +24,6 @@ import { ERB_LANGUAGE_ID } from '../src/monaco/erb-language';
 const A = 'C:/p/ERB/a.ERB';
 const B = 'C:/p/ERB/b.ERB';
 const RO = 'D:/game/ERB/c.ERB';
-const KOJO1 = 'D:/p/ERH/a.kojo1';
 
 const isDialect = (path: string): boolean => /\.(?:erb|erh|erd)$/i.test(path);
 
@@ -75,7 +75,6 @@ function realHandlers(opts: {
   refs?: readonly ErbReference[];
   writable: ReadonlySet<string>;
   open?: ReadonlyMap<string, Monaco.editor.ITextModel>;
-  kojoLocations?: readonly EditorSymbolLocation[];
   closedWrite?: (path: string) => { applied: number; stale: number; skippedProse?: number };
 }): ErbRenameHandlers & { readonly applyToClosedFile: ReturnType<typeof vi.fn> } {
   const index = {
@@ -95,8 +94,6 @@ function realHandlers(opts: {
     openModelFor: (path: string) => opts.open?.get(path),
     applyToClosedFile,
     currentProject: () => null,
-    kojoSources: () => (opts.kojoLocations === undefined ? [] : [{ filePath: KOJO1, text: 'CALL M_KOJO_A\n' }]),
-    kojoReferences: () => opts.kojoLocations ?? [],
     describeUnwritable: (path: string) => (path === RO ? '落在游戏目录（口上区）' : '写权限未批准'),
   } as unknown as ErbRenameHandlers & { readonly applyToClosedFile: ReturnType<typeof vi.fn> };
 }
@@ -116,7 +113,6 @@ describe('KW-12 · 预览拍（按下回车之前就有清单）', () => {
     expect(previews).toHaveLength(1);
     const summary = previews[0]!;
     expect(summary.oldName).toBe('M_KOJO_A');
-    expect(summary.deferred, '函数腿的糖源面没跑，预览必须标 deferred').toBe(true);
     expect(summary.files.map((file) => [file.path, file.occurrences, file.writable, file.opened])).toEqual([
       [A, 1, true, true],
       [B, 1, true, false],
@@ -126,7 +122,7 @@ describe('KW-12 · 预览拍（按下回车之前就有清单）', () => {
     expect(handlers.applyToClosedFile, '预览拍写盘 = 把"看得见"变成"已经改了"').not.toHaveBeenCalled();
   });
 
-  it('`$` 标签腿：落点只有本文件，但预览仍不许自称全表（糖源里的同名写法能整次取消）', async () => {
+  it('`$` 标签腿：落点只有本文件，预览清单只列本文件', async () => {
     const text = '@F\n$Next\n\tGOTO next\n@G\n$Next\n\tGOTO NEXT\n';
     const handlers = realHandlers({ writable: new Set([A]) });
     const previews: RenamePreviewInput[] = [];
@@ -135,7 +131,6 @@ describe('KW-12 · 预览拍（按下回车之前就有清单）', () => {
     expect(prepared && 'text' in prepared ? prepared.text : '').toBe('Next');
     expect(previews).toHaveLength(1);
     expect(previews[0]!.files.map((file) => [file.path, file.occurrences])).toEqual([[A, 2]]);
-    expect(previews[0]!.deferred, '预览拍不读糖源 ⇒ 函数名少落点、标签名少"可能取消"的判据').toBe(true);
   });
 
   it('预览面抛错 / 无人应答都不许带走 F2', async () => {
@@ -189,43 +184,9 @@ describe('KW-12 · 只读落点逐条出声', () => {
     expect(handlers.applyToClosedFile).not.toHaveBeenCalled();
   });
 
-  it('糖源面不可写 ⇒ 并进同一个只读计数，并标明它是糖源侧', async () => {
-    const handlers = realHandlers({
-      refs: [ref(A, 2, 6, 14)],
-      writable: new Set([A]),
-      kojoLocations: [{ filePath: KOJO1, line: 1, column: 6 }],
-    });
-    const provider = installWith(handlers);
-    const result = await provider.provideRenameEdits(modelOf(A, '@M_KOJO_A(1)'), AT(1, 3), 'M_KOJO_B', TOKEN);
-    expect(result && 'rejectReason' in result ? result.rejectReason : '').toContain(`'${KOJO1}'（1 处）`);
-  });
 });
 
 describe('KW-12 · 落地拍的读数', () => {
-  it('糖源落点并进同一张表、读数对齐两通道，deferred 转假', async () => {
-    const open = new Map([[A, modelOf(A, '@M_KOJO_A(1)', 'CALL M_KOJO_A')]]);
-    const handlers = realHandlers({
-      refs: [ref(A, 2, 6, 14), ref(B, 5, 1, 9)],
-      writable: new Set([A, B, KOJO1]),
-      open,
-      kojoLocations: [{ filePath: KOJO1, line: 1, column: 6 }],
-    });
-    const landed: RenameLandedInput[] = [];
-    const provider = installWith({ ...handlers, onRenameLanded: (report) => landed.push(report) });
-    const result = await provider.provideRenameEdits(modelOf(A, '@M_KOJO_A(1)'), AT(1, 3), 'M_KOJO_B', TOKEN);
-    expect(result?.rejectReason, landed[0]?.files.map((file) => file.path).join(',')).toBeUndefined();
-    expect(landed).toHaveLength(1);
-    const report = landed[0]!;
-    expect(report.deferred).toBe(false);
-    expect(report.newName).toBe('M_KOJO_B');
-    expect(report.files.map((file) => file.path)).toEqual([A, B, KOJO1]);
-    expect(report.files.map((file) => file.language)).toEqual(['erb', 'erb', 'kojo']);
-    // A 在标签里（编辑器内 2 处：定义位 + CALL 位），B 与糖源走 io（各 1 个文件写盘）
-    expect(report.tabEdits).toBe((result?.edits ?? []).length);
-    expect(report.landedClosedFiles).toBe(2);
-    expect(handlers.applyToClosedFile).toHaveBeenCalledTimes(2);
-  });
-
   it('陈旧 / 散文 / 写失败三样从 console 抬到屏上：读数进报告，落地行为一字不动', async () => {
     const open = new Map([[A, modelOf(A, '@M_KOJO_A(1)', 'PRINTFORML M_KOJO_A。')]]);
     const handlers = realHandlers({

@@ -885,3 +885,36 @@ describe('WorkspaceService · 重命名与复制', () => {
     expect((await ws.get(a.id))!.name).toBe('甲');
   });
 });
+
+/* ==================== 会话现场根（2026-12-06，additive） ==================== */
+
+/**
+ * 为什么单独一块：会话现场根与 `roots()` / `projectDirs()` 是**三张互不相干**的表。
+ * 本组把三条边界钉死——①登记即读得到；②它不扩写写允许域、不进作品解析；
+ * ③空串 / 非字符串丢弃（宿主给空根 = 没有这个根，不该让索引侧把空串当根走一遍）。
+ */
+describe('WorkspaceService · 会话现场根（索引扫描面，不扩权）', () => {
+  it('登记后 sessionRoots() 现读得到；roots() 不受影响', async () => {
+    const before = ws.roots();
+    const dir = path.join(tmpDir, 'opened-folder');
+    await fs.mkdir(dir, { recursive: true });
+    ws.setSessionRoots([dir]);
+    expect(ws.sessionRoots()).toEqual([dir]);
+    expect(ws.roots()).toEqual(before);
+  });
+
+  it('不扩写允许域：现场根下的文件仍不可写（写权限只有对话框 / 常驻可写根两条来源）', async () => {
+    const dir = path.join(tmpDir, 'opened-folder-2');
+    await fs.mkdir(dir, { recursive: true });
+    ws.setSessionRoots([dir]);
+    expect(io.isWritable(path.join(dir, 'a.ERB'))).toBe(false);
+    expect(ws.projectDirs()).not.toContain(dir);
+  });
+
+  it('空数组 = 撤销；空串 / 非字符串一律丢弃', async () => {
+    ws.setSessionRoots([path.join(tmpDir, 'x'), '', null as unknown as string]);
+    expect(ws.sessionRoots()).toHaveLength(1);
+    ws.setSessionRoots([]);
+    expect(ws.sessionRoots()).toEqual([]);
+  });
+});

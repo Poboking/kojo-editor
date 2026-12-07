@@ -143,11 +143,9 @@ describe('PS-10 次序契约（注册早于开项目 / 标记早于预取）', (
       'createConditionExtractorPlugin',
       'createSavParserPlugin',
       'createStateReplayPlugin',
-      'createKojoSugarPlugin',
-      // Kojo 语言面插件（B2，2026-10-24）。位置紧随 sugar：两者都是"语言层"，
-      // 且本插件零 require（判据全在 `@kojo/kojo-lang`），次序不参与激活判定。
-      'createKojoLangPlugin',
-      // LAU-4 第一步：ERB 语言面插件（高亮 / 扩选两条腿的供方）紧随 kojo 语言插件之后装配。
+      // kojo1 退场（2026-12-05）：createKojoSugarPlugin / createKojoLangPlugin 随糖插件整包删除；
+      // Kojo 2.0 语言面由 erb-lang 与 kojo2 槽腿承担，项目级名单不再含这两枚。
+      // LAU-4 第一步：ERB 语言面插件（高亮 / 扩选两条腿的供方）。
       'createErbLangPlugin',
       'createUiStatusPlugin',
       'createUiConventionReportPlugin',
@@ -156,9 +154,8 @@ describe('PS-10 次序契约（注册早于开项目 / 标记早于预取）', (
       'createUiStateReplayPlugin',
       'createUiArchiveBrowserPlugin',
       'createUiSnapshotInjectorPlugin',
-      'createUiSugarLiftPlugin',
-      'createUiSugarPreviewPlugin',
-      'createUiSugarEditorPlugin',
+      // kojo1 退场（2026-12-05）：ui-sugar-lift / ui-sugar-preview / ui-sugar-editor 三枚糖插件整包删除；
+      // 新建 .kojo 向导由新增的 createNewKojoFilePlugin（ui-kojo-new-file，只产 .kojo）承接。
       'createNewKojoFilePlugin',
       'createKojoMarketPlugin',
       'createUiMarketPlugin',
@@ -195,7 +192,9 @@ describe('PS-10 次序契约（注册早于开项目 / 标记早于预取）', (
 
   it('两个服务水位接在项目级注册之后，不在开机那一趟（订不上不等于没值）', () => {
     const probe = bootstrapSrc.slice(nthIndex(bootstrapSrc, 'function installPerfProbe(kernel: Kernel)'));
-    const probeBody = probe.slice(0, probe.indexOf('\n}\n'));
+    // 工作树在 Windows 上可能是 CRLF：先归一化再按函数体收尾切，避免 '\n}\n' 失配把后续函数切进来。
+    const probeNorm = probe.replace(/\r\n/g, '\n');
+    const probeBody = probeNorm.slice(0, probeNorm.indexOf('\n}\n'));
     expect(probeBody).not.toContain('ConditionExtractor');
     expect(probeBody).not.toContain('ConventionLinter');
     const attach = nthIndex(bootstrapSrc, 'function attachProjectPluginWatermarks');

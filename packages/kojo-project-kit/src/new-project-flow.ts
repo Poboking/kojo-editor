@@ -17,7 +17,6 @@
 
 import {
   ERB_BODY_EXTENSIONS,
-  KOJO_LEGACY_SOURCE_EXTENSION,
   KOJO_SOURCE_EXTENSION,
   extname,
   join,
@@ -31,7 +30,7 @@ import { kojoLangDocExtension } from './lang-doc';
 
 /** 可书写正文的扩展名（全部从契约单源取；折叠成小写做比较） */
 const BODY_EXTENSIONS: ReadonlySet<string> = new Set(
-  [KOJO_SOURCE_EXTENSION, KOJO_LEGACY_SOURCE_EXTENSION, ...ERB_BODY_EXTENSIONS].map((e) => e.toLowerCase()),
+  [KOJO_SOURCE_EXTENSION, ...ERB_BODY_EXTENSIONS].map((e) => e.toLowerCase()),
 );
 
 /* ---------------- 集中默认值与安全目录名（P1-3） ---------------- */

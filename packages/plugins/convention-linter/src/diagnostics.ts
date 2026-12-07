@@ -36,41 +36,16 @@ import type {
   EditorTextEdit,
   LineDecoration,
 } from '@kojo/plugin-api';
-import { diagnosticDisplay, isKojoFile, pathKey } from '@kojo/plugin-api';
+import { diagnosticDisplay, pathKey } from '@kojo/plugin-api';
 import { splitEolLines } from '@kojo/plugin-api/eol';
-import { isSugarFamilyRuleId, sugarFamilyCodeOf } from './rules/sugar-conventions';
 
 /**
- * ## 波浪线**归属**（2026-10-19 自造重叠清账批）
+ * 波浪线归属：kojo1 糖族规则已随语言整体删除，本层不再需要"这条线归别家画"的分支。
  *
- * `.kojo` 源里的糖族诊断，行装饰归 `ui-sugar-editor#sugar-diagnostics`：它对着**实时转译
- * 产物**画（作者敲下的每一拍都算数），列区间也是它给的——它是那份真相的最近邻。本层过去
- * 本层过去**也为同一件事发一条**行装饰（只差 `sugar.` 前缀），于是同一行两条 marker ⇒ 问题面板每条显示
- * 两行、计数翻倍。这一笔是本轮并行批自己欠作者的账，就在这里清掉。
- *
- * 只裁决**"线归谁画"这一层**：
- * - `issues` 照旧逐条进桶 ⇒ 整项目报告、`report.counts`、面板分组、💡 供方读的还是同一份
- *   项目级结论（**没有**为了去重把结论一起删掉）；
- * - 非糖族规则（`erb.duplicate-function` 那些）波浪线照旧由本层发——它们没有别家；
- * - 归属判据住在本层（ruleId 前缀 + 契约的 `.kojo` 判定两个事实），**不在宿主合并层**：
- *   宿主按行去重就是第三把尺子。
+ * 保留这个导出只为既有调用点（面板 / 测试）不必改签名——恒为 false，即本层照旧自己画线。
  */
-export function conventionSquiggleOwnedElsewhere(issue: ConventionIssue): boolean {
-  return isKojoFile(issue.filePath) && isSugarFamilyRuleId(issue.ruleId);
-}
-
-/**
- * 一条问题**在面上的身份**（{@link conventionIssueDecoration} 的入参预处理）。
- *
- * 归属在别家时，`code` 必须回落到**画上去那一条**用的转译器码本名（去掉面板前缀）：
- * 宿主 `diagnosticKey` 按 `严重级 + 行 + 消息 + 码` 认领，本层若继续挂 `sugar.*` 那份码，
- * `Ctrl+.` 就再也认不出面上那条线——症状是"搬「续」/注释只读别名这两条一键修法凭空消失"
- * （静默的功能倒退）。前缀与逆运算同住 `rules/sugar-conventions.ts`，此处不另算。
- */
-function surfaceIdentityOf(issue: ConventionIssue): ConventionIssue {
-  return conventionSquiggleOwnedElsewhere(issue)
-    ? { ...issue, ruleId: sugarFamilyCodeOf(issue.ruleId) }
-    : issue;
+export function conventionSquiggleOwnedElsewhere(_issue: ConventionIssue): boolean {
+  return false;
 }
 
 /**
@@ -155,6 +130,11 @@ export function conventionIssueDecoration(issue: ConventionIssue): LineDecoratio
     ...(display.name !== issue.ruleId ? { source: display.name } : {}),
     code: issue.ruleId,
   };
+}
+
+/** 问题在面上的身份：kojo1 糖族退场后不再需要"按别家码改名"的分支，原样返回。 */
+function surfaceIdentityOf(issue: ConventionIssue): ConventionIssue {
+  return issue;
 }
 
 /**

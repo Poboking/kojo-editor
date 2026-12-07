@@ -146,8 +146,10 @@ describe('④接线：只换落地通道，弹窗语义与保存闸门一字不�
     expect(DECIDE).toContain("void save({ acknowledgeFullwidthSpace: true });");
     expect(DECIDE).toMatch(/if \(action === 'fix-and-save'\)|const fixed = model\.getValue\(\)\.split\(FULLWIDTH_SPACE\)\.join\(' '\);/);
     expect(DECIDE).toContain('void save();');
-    // 糖视图护栏原样：派生 model 不许被程序化改动
-    expect(DECIDE).toContain('sugarModelRef.current ? null : ed?.getModel()');
+    // kojo1 糖预览已整条删除（2026-12-05）：fix-and-save 直接取编辑器真 model，
+    // 不再有「糖派生 model 三元闸」；这里钉死新契约并反向禁止糖 ref 回潮。
+    expect(DECIDE).toContain('const model = ed?.getModel();');
+    expect(DECIDE).not.toContain('sugarModelRef');
   });
 
   it('写盘闸门没被放宽：保存仍只走同一条 save()（本批没碰闸门前置与写前备份那两段）', () => {

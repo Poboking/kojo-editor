@@ -63,6 +63,12 @@ export interface Kernel {
   readonly plugins: PluginRegistry;
   readonly project: ProjectService;
   setSessionWriteRoots(roots: readonly string[]): void;
+  /**
+   * 登记**会话现场根**（2026-12-06，additive）：没有游戏项目的会话（打开文件夹 / 打开单个文件）
+   * 里作者正看着的那棵树。与 `setSessionWriteRoots` 是**两张互不相干**的表——
+   * 这里只喂索引扫描面，一个字节的写权限都不放宽（铁律 5 / 6）。
+   */
+  setSessionScanRoots(roots: readonly string[]): void;
   /** 作者工作区（通用 project/artifact；根目录在应用数据区，恒可写） */
   readonly workspaces: WorkspaceService;
   /**
@@ -225,6 +231,7 @@ export async function createKernel(opts: CreateKernelOptions): Promise<Kernel> {
     plugins: registry,
     project,
     setSessionWriteRoots: (roots) => io.setWritableRoots([...roots]),
+    setSessionScanRoots: (roots) => workspaces.setSessionRoots(roots),
     workspaces,
     compute,
     launcherHost,

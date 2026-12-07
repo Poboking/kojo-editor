@@ -128,6 +128,16 @@ const ROWS: readonly MatrixRow[] = [
     producedBy: 'header',
   },
   {
+    // A-3（2026-12）：同函数内两处同名 `$标签`。跳转按名字解析，必有一处跳不到，
+    // 但"留哪一处、另一处改成什么名字"是作者意图——删掉任何一处都会让某条跳转失去目标。
+    code: `erb.${'duplicate-label'}`,
+    supplier: null,
+    match: 'none',
+    action: null,
+    reason: '两处同名标签里该留哪一处、另一处该换成什么名字都是作者意图；删任何一处都会让某条跳转失去目标，改成新名字则是发明语义',
+    producedBy: 'structure',
+  },
+  {
     code: UNDEFINED_CALL_CODE,
     supplier: null,
     match: 'none',
@@ -264,6 +274,8 @@ const STRUCTURE_FIXTURES: Record<string, string> = {
   'erb.unclosed-open': 'IF 1\nPRINTW A\n',
   'erb.orphan-close': 'PRINTW A\nENDIF\n',
   'erb.orphan-branch': 'PRINTW A\nELSE\n',
+  // A-3：同一函数内两处 `$DUP`（报在后出现的那一处）；`@` 行开作用域，缺了它本趟不判
+  'erb.duplicate-label': '@QF_GUARD_DUP_LABEL\n$DUP\nPRINTW A\n$DUP\n',
 };
 
 function structureIssuesOf(text: string): ErbStructureIssue[] {

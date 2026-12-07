@@ -1,9 +1,15 @@
 # kojo-editor 用户指南
 
+> **2026-12-05 变更（kojo1 退场）**：`.kojo1` 封存语法糖语言连同转译器、四个糖插件、
+> 语法糖预览、档位切换与迁移向导一并删除。今天只有两种文件可写：原生 `.ERB`（新建缺省档，
+> 不经转译）与 Kojo 2.0 的 `.kojo`（显式可选，编译结果只在预览里看、不落盘）。
+> 本指南里凡出现「kojo1 / `.kojo1` / 档位 / 双轨 / 迁移向导 / 填格子」的段落均为**历史说明**，
+> 按已删除功能阅读；现行口径以应用内三本教程（口上教程 / Kojo 2.0 语言教程 / 语法全表）为准。
+>
 > **面向 era 系游戏的 ERB 编辑器，并提供口上创作、诊断与部署能力。** 本指南只讲「怎么用」，不讲内部实现；
-> 架构与设计见 [ARCHITECTURE.md](ARCHITECTURE.md)，`.kojo1` 表层语法完整规格见
-> [SYNTAX-SUGAR-SURFACE-SPEC.md](SYNTAX-SUGAR-SURFACE-SPEC.md)，`.kojo`（Kojo 2.0）规格见
-> [KOJO-2.0-LANGUAGE-SPEC.md](KOJO-2.0-LANGUAGE-SPEC.md)；要改这个工具本身，请看
+> 架构与设计见 [ARCHITECTURE.md](ARCHITECTURE.md)，`.kojo`（Kojo 2.0）规格见
+> [KOJO-2.0-LANGUAGE-SPEC.md](KOJO-2.0-LANGUAGE-SPEC.md)，废弃说明见
+> [docs/expired/SYNTAX-SUGAR-SURFACE-SPEC.md](expired/SYNTAX-SUGAR-SURFACE-SPEC.md)；要改这个工具本身，请看
 > [DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md)。
 >
 > 当前迭代活跃，界面会随批次调整。本指南刻意只描述

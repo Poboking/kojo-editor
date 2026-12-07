@@ -1,7 +1,7 @@
 /**
  * K2-INDEX-HOST-FEED · 项目扫描 → 2.0 项目索引的**宿主喂养**闸。
  *
- * 这里跑的是「真扫描器 + 假内核 + 虚拟文件系统」：项目扫描读到的 `.kojo2` 原文经
+ * 这里跑的是「真扫描器 + 假内核 + 虚拟文件系统」：项目扫描读到的 `.kojo` 原文经
  * `kojo2-project-scan-adapter` 的喂养通道分拍进入 `kojo2ProjectIndex`，索引再经
  * `createKojo2ProjectRenameResolvers` / `createKojo2ProjectCallHierarchyResolvers`
  * 交出跨文件 resolver。钉的判据：
@@ -42,9 +42,9 @@ import {
 } from '../src/ui/problem-store';
 
 const ROOT = 'C:/game/ERB';
-const A = `${ROOT}/a.kojo2`;
-const B = `${ROOT}/b.kojo2`;
-/** v1 源文：扫描也会读它，但索引只收 `.kojo2` */
+const A = `${ROOT}/a.kojo`;
+const B = `${ROOT}/b.kojo`;
+/** v1 源文：扫描也会读它，但索引只收 `.kojo`（切流后唯一 2.0 源扩展名） */
 const V1 = `${ROOT}/M_KOJO_K1.ERB`;
 
 /** A（未打开 = 只经扫描喂）：声明 `心情`，也声明 `好感度` */
@@ -163,10 +163,11 @@ function harness(files: ReadonlyMap<string, string>): Harness {
     },
   };
 
-  // 真 ERB 索引**只收 ERB 方言**（`.kojo` / `.kojo2` 一份都不在）——旧夹具把 2.0 文件也塞进
+  // 真 ERB 索引**只收 ERB 方言**（`.kojo` 一份都不在）——旧夹具把 2.0 文件也塞进
   // 索引里，于是「索引就绪 ⇒ 跳过 walkDir」那条路假绿：实机上未打开的 2.0 文件永远进不了
   // 2.0 项目索引（2026-10-30 实机：A 调 B 的 `@函`，F12 零落点）。
-  const isKojo = (p: string): boolean => /\.kojo2?$/i.test(p);
+  // 切流后 `.kojo` 是唯一 2.0 源扩展名（与生产 `isKojo2Path` 同一条判据）。
+  const isKojo = (p: string): boolean => /\.kojo$/i.test(p);
   const indexObject = {
     files: new Map([...texts.keys()].filter((p) => !isKojo(p)).map((p) => [p, { path: p }])),
   } as unknown as ErbIndex;
@@ -279,14 +280,14 @@ const BASE_FILES = new Map<string, string>([
 ]);
 
 describe('① 扫描把未打开文件喂进索引（路径归一口径统一）', () => {
-  it('`.kojo2` 进索引，v1 源文不进；大小写 / 反斜杠写法落到同一格', async () => {
+  it('`.kojo` 进索引，v1 源文不进；大小写 / 反斜杠写法落到同一格', async () => {
     const h = await scanProject(BASE_FILES);
     expect([...h.index.files()].sort()).toEqual([A, B].sort());
     expect(h.index.getFile(A)?.text).toBe(MAIN);
     expect(h.index.getFile(B)?.text).toBe(LIB);
     expect(h.index.getFile(V1)).toBeUndefined();
     // 扫描路径与 model 路径两种写法（大小写 / 分隔符）必须同一格
-    expect(h.index.getFile('c:\\GAME\\erb\\A.KOJO2')?.text).toBe(MAIN);
+    expect(h.index.getFile('c:\\GAME\\erb\\A.KOJO')?.text).toBe(MAIN);
     expect(h.index.snapshot().fileCount).toBe(2);
   });
 });
@@ -375,7 +376,7 @@ describe('⑥ 大项目分拍喂养不丢', () => {
   it(`${KOJO2_INDEX_FEED_CHUNK}+ 份文件最终全部进索引`, async () => {
     const many = new Map<string, string>();
     for (let i = 0; i < KOJO2_INDEX_FEED_CHUNK * 3; i++) {
-      many.set(`${ROOT}/f${String(i).padStart(2, '0')}.kojo2`, `# 设 数值${i} 整数 = 0\n> {数值${i}}`);
+      many.set(`${ROOT}/f${String(i).padStart(2, '0')}.kojo`, `# 设 数值${i} 整数 = 0\n> {数值${i}}`);
     }
     const h = await scanProject(many);
     expect(h.index.files()).toHaveLength(many.size);

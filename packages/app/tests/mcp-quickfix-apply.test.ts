@@ -7,7 +7,7 @@
  *   清单 ⇒ 拿到宿主签发 id ⇒ apply ⇒ 文档确实变（模型内）⇒ 一次 Ctrl+Z 退得掉 ⇒
  *   **文档一变（编辑/撤销）旧 id 必被显式拒绝**；
  * ② 逐闸拒绝（注入假件，全红可追）：未列过 / 编造 id / 跨会话 / 位置不符 / pane 退册 /
- *   换文档 / 反查表已清 / run 式意图 / 糖投影 / edits 形状非法 / apply 回报 false；
+ *   换文档 / 反查表已清 / run 式意图 / edits 形状非法 / apply 回报 false；
  * ③ 台账有界 + 过期清理（超出上限淘汰最旧，被清 id 再 apply 显式失败，不静默）；
  * ④ 档位：read 会话在 WebView registry 即 PERMISSION_DENIED（腿零触达）；
  * ⑤ 不落盘安全钉：成功路径只动 model——kernel io 写原语 / invoke / bus.emit 零触达
@@ -57,7 +57,7 @@ interface PaneRig {
 const rigs: PaneRig[] = [];
 const models: monaco.editor.ITextModel[] = [];
 
-/** 归属实例档案的最小假件（quickFix 只读 editorRef / pendingActionsRef / sugarModelRef / actionSeqRef）。 */
+/** 归属实例档案的最小假件（quickFix 只读 editorRef / pendingActionsRef / actionSeqRef）。 */
 function openPane(text: string, uri: string): PaneRig {
   const model = monaco.editor.createModel(text, 'plaintext', monaco.Uri.parse(uri));
   models.push(model);
@@ -72,8 +72,6 @@ function openPane(text: string, uri: string): PaneRig {
     editorRef: { current: editor as unknown as PaneRefs['editorRef']['current'] },
     entriesRef: { current: new Map() },
     filePathRef: { current: 'D:\\proj\\a.kojo' },
-    sugarModelRef: { current: null },
-    sugarLineMapRef: { current: [] },
     pendingActionsRef: { current: new Map() },
     actionSeqRef: { current: 0 },
     crumbTreeCacheRef: { current: null },
@@ -268,11 +266,11 @@ const AID = 'pane-9:test-fix#1';
 interface Rig2 {
   readonly sup: ReturnType<typeof createRunSupplemental>;
   readonly handle: QuickFixPaneHandle & { applyEdits: ReturnType<typeof vi.fn> };
-  state: { version: number; uri: string; paneAlive: boolean; sugar: string | null };
+  state: { version: number; uri: string; paneAlive: boolean };
 }
 
 function fakeLeg(over: Partial<{ action: Record<string, unknown> | null; applyResult: boolean }> = {}): Rig2 {
-  const state = { version: 5, uri: URI_A, paneAlive: true, sugar: null as string | null };
+  const state = { version: 5, uri: URI_A, paneAlive: true };
   const model = {
     uri: { toString: () => state.uri },
     getVersionId: () => state.version,
@@ -285,9 +283,6 @@ function fakeLeg(over: Partial<{ action: Record<string, unknown> | null; applyRe
   const handle: Rig2['handle'] = {
     editor,
     pendingActions: pending,
-    get sugarModelUri() {
-      return state.sugar;
-    },
     applyEdits,
   };
   const sup = createRunSupplemental({
@@ -395,16 +390,6 @@ describe('② 逐闸显式拒绝（不静默、不假成功）', () => {
       message: expect.stringContaining('[E_QUICKFIX_RUN_INTENT]'),
     });
     expect(handle.applyEdits).not.toHaveBeenCalled();
-  });
-
-  it('糖投影（派生视图）⇒ NOT_WIRED [E_QUICKFIX_DERIVED_VIEW]', async () => {
-    seed();
-    const rig = fakeLeg();
-    rig.state.sugar = URI_A; // 清单位子就是投影 model
-    await expect(rig.sup('problems.quickFix', { actionId: AID, line: 2, column: 1 }, editScope)).rejects.toMatchObject({
-      code: 'NOT_WIRED',
-      message: expect.stringContaining('[E_QUICKFIX_DERIVED_VIEW]'),
-    });
   });
 
   it('edits 形状非法 ⇒ [E_QUICKFIX_EDIT_SHAPE] 整条拒绝；apply 回报 false ⇒ [E_QUICKFIX_APPLY_FAILED] 不冒充成功', async () => {

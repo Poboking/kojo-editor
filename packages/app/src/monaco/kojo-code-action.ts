@@ -6,7 +6,8 @@ import type {
   GameProject,
   LineDecoration,
 } from '@kojo/plugin-api';
-import { decorationsToMarkers } from './kojo-language';
+// kojo1 封存语法糖语言已删除：decorationsToMarkers 是中性 marker 翻译，搬到共享 helper。
+import { decorationsToMarkers } from './decorations-to-markers';
 
 /**
  * 💡 快速修复的**宿主接线**（B9，2026-10-15 编辑器特性批）。

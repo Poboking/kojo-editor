@@ -43,7 +43,6 @@ import type {
 } from '@kojo/plugin-api';
 import { CONVENTION_SEVERITY_ORDER, isLibraryOnlyPath } from '@kojo/plugin-api';
 import { duplicateFunctionRule } from './rules/duplicate-function';
-import { sugarStaticConventionsRule } from './rules/sugar-conventions';
 import type { LintCache, LintFileBucket, LintUnitEntry } from './snapshot';
 
 /**
@@ -265,7 +264,6 @@ function compareIssues(a: ConventionIssue, b: ConventionIssue): number {
 export class ConventionEngine implements ConventionLinterService {
   private readonly builtinRules: readonly ConventionRule[] = [
     duplicateFunctionRule,
-    sugarStaticConventionsRule,
   ];
   private last: ConventionReport | null = null;
   /** 在途运行（自动触发与面板手动重跑叠跑 = 白跑两遍 3.1 s，故共享同一次） */

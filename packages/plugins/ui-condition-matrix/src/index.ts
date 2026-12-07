@@ -43,7 +43,6 @@ import type {
   ProjectService,
   SlotRegistry,
   StateDependency,
-  SugarTranspileService,
   UIPanelProps,
   VariableSchema,
   WorkspaceProject,
@@ -99,24 +98,15 @@ import { createMatrixStore } from './matrix-store';
 import { createAdapterServices } from './adapter-services';
 import { CharaPicker, type CharaChoice } from './chara-picker';
 import {
-  CONDITION_MATRIX_FILL_OVERLAY_ID,
-  createConditionMatrixFillOverlay,
-  type FillDraft,
-} from './fill-overlay';
-import {
   collectAuthorPacks,
   collectWorkspaceMatrixPacks,
   coveragePercent,
   filterEntryByPack,
-  gapCellsOfRows,
   matchWorkspacePacks,
-  storyLineRows,
   type AuthorPack,
-  type CellRef,
   type WorkspaceMatrixPack,
   type WorkspacePackRef,
 } from './matrix-scope';
-import { dominantFamilyOfEntry, dominantSelectorOfEntry, type FillPack } from './matrix-fill';
 import { measureColSnap, toggleHandles } from './col-resize';
 import {
   createSizeWatcher,
@@ -136,8 +126,6 @@ const NO_CURSOR_CELLS: ReadonlyMap<string, string> = new Map<string, string>();
 
 /** 口上包下拉里「全部」的哨兵（包键 '' = 角色根目录，不能拿空串兼作「全部」） */
 const ALL_PACKS = '\u0000all';
-/** 行无填空选中时的空集合（常量身份，保住行 memo） */
-const EMPTY_FILL_COLUMNS: ReadonlySet<string> = new Set<string>();
 /** 无自动折叠时的空集合（常量身份，保住表头/行 memo） */
 const EMPTY_FOLDED: ReadonlySet<string> = new Set<string>();
 /**
@@ -145,11 +133,6 @@ const EMPTY_FOLDED: ReadonlySet<string> = new Set<string>();
  * 浏览器重排整张表（千列级肉眼可见地卡）。固定高度 + 内部滚动后，选中不再动布局。
  */
 const DETAIL_DEFAULT_H = 190;
-
-/** 填空选择键（行/列可能含任意字符；用 NUL 分隔避免拼接歧义） */
-function fillCellKey(rowKey: string, columnKey: string): string {
-  return `${rowKey}\u0000${columnKey}`;
-}
 
 export function createUiConditionMatrixPlugin(): Plugin {
   return {
@@ -170,8 +153,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
       const io = ctx.inject<FileIO>(KernelServices.IO);
       /** 工作区服务（软依赖：缺席时「我的口上项目」标注与写源入口隐藏，矩阵本体照常） */
       const workspaces = ctx.tryInject<WorkspaceService>(KernelServices.Workspaces);
-      /** 语法糖转译（工作区 `.kojo` 源 → ERB 才能进条件矩阵；缺席时只索引 ERB 方言） */
-      const sugar = ctx.tryInject<SugarTranspileService>(WellKnownServices.SugarTranspile);
 
       // ---- 适配器查询面（家族规则 / 变量字典 / 指令表 / 标签）：见 ./adapter-services.ts ----
       const services = createAdapterServices({ project, slots, conditionExtractor });
@@ -183,12 +164,8 @@ export function createUiConditionMatrixPlugin(): Plugin {
         conditionExtractor,
         services,
         io,
-        ...(sugar ? { sugar } : {}),
         ...(workspaces ? { workspaces } : {}),
       });
-
-      /** 填格浮层的请求快照（面板打开前写入；overlay 组件无 props 参数通道） */
-      let pendingFill: FillDraft | null = null;
 
       /* ------------------------------ 面板组件 ------------------------------ */
 
@@ -210,9 +187,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
         } | null>(null);
         /** 口上包筛选：null = 全部口上包；'' = 角色根散文件；其余 = 包目录名 */
         const [packKey, setPackKey] = useState<string | null>(null);
-        /** 填空模式（空白格可勾选）+ 已选格集合（键 = fillCellKey） */
-        const [fillMode, setFillMode] = useState(false);
-        const [fillSel, setFillSel] = useState<Set<string>>(new Set<string>());
         /**
          * 条件抽取等待宽限：抽取正常在数秒内完成；失败 / 极慢盘时不把面板焊死在「抽取中」。
          * 到点后照旧建表（空依赖矩阵仍有列与角色上下文，可继续操作）。
@@ -254,21 +228,11 @@ export function createUiConditionMatrixPlugin(): Plugin {
         const colDragSeed = useRef<{ pointerId: number; startX: number; startW: number } | null>(null);
         /** 过滤输入走 deferred：输入即时响应，重表延后重渲（大矩阵逐键打字不卡） */
         const deferredFilter = useDeferredValue(filter);
-        /** 填空模式的最新读数（onCell 是稳定引用，靠 ref 读模式，避免整表重渲） */
-        const fillModeRef = useRef(false);
-        fillModeRef.current = fillMode;
-        /** 填空选择 → 每行 Set 的缓存（键 = 选择签名；滚动帧不重建 Set，行 memo 稳定） */
-        const fillSetsRef = useRef<{
-          sig: string;
-          byRow: Map<string, Set<string>>;
-        } | null>(null);
-        /** 选择集签名缓存：Set 身份不变就不重排序（滚动帧每帧都会走到这里） */
-        const fillSigCacheRef = useRef<{ sel: ReadonlySet<string>; sig: string } | null>(null);
 
         /**
          * 行视口化：**有矩阵就开**（宿主偏好只是额外兜底）。按函数数猜阈值会漏判
          * ——30 个函数也可能铺出几百行状态 × 上百列，整表 DOM 一旦落下，滚动、
-         * 「只看空缺」、填格模式切换都会重渲整张表；视口化对再小的表也只是多一次
+         * 「只看空缺」切换都会重渲整张表；视口化对再小的表也只是多一次
          * 窗口计算，对任何规模都安全。
          */
         const autoEntry =
@@ -318,26 +282,10 @@ export function createUiConditionMatrixPlugin(): Plugin {
          */
         const layoutRef = useRef<MatrixLayout | null>(null);
 
-        /**
-         * 点击格子：发跳转意图 + 落选中态（稳定引用 → 行 memo 生效）。
-         * 填空模式拦截跳转：空白格切换「选入草稿」，已填格只更新详情（作者在挑格时
-         * 误触已填格不应把编辑器带走）。
-         */
+        /** 点击格子：发跳转意图 + 落选中态（稳定引用 → 行 memo 生效）。 */
         const onCell = useCallback(
-          (rowKey: string, columnKey: string, target: RevealTarget | null, present: boolean): void => {
+          (rowKey: string, columnKey: string, target: RevealTarget | null, _present: boolean): void => {
             setSelected({ rowKey, columnKey });
-            if (fillModeRef.current) {
-              if (present) return;
-              const key = fillCellKey(rowKey, columnKey);
-              setFillSel((prev) => {
-                const next = new Set(prev);
-                if (next.has(key)) next.delete(key);
-                else next.add(key);
-                return next;
-              });
-              setNotice(null);
-              return;
-            }
             if (target) {
               ctx.bus.emit('editor.revealLocation', {
                 filePath: target.filePath,
@@ -349,20 +297,8 @@ export function createUiConditionMatrixPlugin(): Plugin {
           [],
         );
 
-        /** 退出填空模式（清空选择，避免隐藏状态在下次进入时突然出现） */
-        const exitFillMode = useCallback((): void => {
-          setFillMode(false);
-          setFillSel(new Set<string>());
-          setNotice(null);
-        }, []);
-
         /** 网格方向键导航：格子带 data-r/data-c，按渲染序上下左右移动焦点（折叠组的空 td 不参与） */
         const onGridKeyDown = (e: GridKeyEvent): void => {
-          if (e.key === 'Escape' && fillModeRef.current) {
-            e.preventDefault();
-            exitFillMode();
-            return;
-          }
           const t = e.target as {
             classList?: { contains(c: string): boolean };
             getAttribute?: (n: string) => string | null;
@@ -614,10 +550,8 @@ export function createUiConditionMatrixPlugin(): Plugin {
           setScrollTop(0);
         }, [virtualize, selectedNo, packKey, deferredFilter, gapOnly]);
 
-        // 筛选/角色/包一变，已勾选的空格可能落到视野外或不再是空格：清掉草稿，别让
-        // 「已选 37 格」里混着看不见的旧状态
+        // 筛选/角色/包一变，旧的一次性提示（无命中 / 空态原因）已经过时
         useEffect(() => {
-          setFillSel(new Set<string>());
           setNotice(null);
         }, [selectedNo, packKey, deferredFilter, gapOnly]);
 
@@ -793,16 +727,12 @@ export function createUiConditionMatrixPlugin(): Plugin {
           matrix: ConditionMatrix | null;
           selected: { readonly rowKey: string; readonly columnKey: string } | null;
           detailH: number | null;
-          fillMode: boolean;
-          fillSelected: boolean;
           node: ReactNode;
         } | null>(null);
 
-        /** 切换角色时把口上包与填空选择复位（旧包键可能在新角色里不存在） */
+        /** 切换角色时把口上包复位（旧包键可能在新角色里不存在） */
         useEffect(() => {
           setPackKey(null);
-          setFillMode(false);
-          setFillSel(new Set<string>());
         }, [selectedNo]);
 
         /** 抽取未就绪的宽限计时（见 `depsGraceExpired`） */
@@ -1055,10 +985,8 @@ export function createUiConditionMatrixPlugin(): Plugin {
               setPackKey(next);
               setSelected(null);
               setNotice(null);
-              setFillSel(new Set<string>());
               const ws = next !== null ? wsPackByKey.get(next) ?? null : null;
               if (ws && selectedNo !== null) store.loadWorkspaceMatrix(ws, selectedNo);
-              if (!ws && fillModeRef.current) exitFillMode();
             },
           },
           createElement('option', { key: ALL_PACKS, value: ALL_PACKS }, `全部口上包（${packs.length}）`),
@@ -1147,26 +1075,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
             { className: 'cm-toolbar-row cm-toolbar-bottom' },
             filterInput,
             toggleChip('只看空缺', gapOnly, () => setGapOnly((v) => !v), '只显示在当前可见时机上仍有空缺的状态行；已填格会淡出，空缺一眼可见'),
-            toggleChip(
-              '填格子',
-              fillMode,
-              () => {
-                if (fillModeRef.current) {
-                  exitFillMode();
-                  return;
-                }
-                if (!selectedWsPack) {
-                  setNotice(
-                    '填格子只写入「我的口上项目」里的工作区包：请先在包下拉里选择「我的：…（工作区）」。游戏目录里的包只做浏览。',
-                  );
-                  return;
-                }
-                setFillMode(true);
-                setNotice(null);
-              },
-              '把空缺补成工作区口上函数骨架（只写「我的口上项目」）：点红色打勾格 → 生成模板，时机与条件自动写好，台词由你填（Esc 退出）',
-              'cm-fill-toggle',
-            ),
             props.floating ? null : floatBtn,
           ),
         );
@@ -1185,7 +1093,7 @@ export function createUiConditionMatrixPlugin(): Plugin {
         const wsEntry = wsReady ? wsState.entry : null;
         /**
          * 工作区包的作用域入口：**空包也要出表**——新建的空项目还没有函数，
-         * 但行列应取自游戏侧全角色，作者才能看见「哪些时机还没写」并直接填格。
+         * 但行列应取自游戏侧全角色，作者才能看见「哪些时机还没写」。
          * 合成一个 0 函数入口，`buildMatrix` 的 universe 仍用游戏侧 `entry`。
          */
         const wsScopedEntry: CharacterEntry | null = wsReady
@@ -1428,223 +1336,20 @@ export function createUiConditionMatrixPlugin(): Plugin {
         const visibleColumns = matrix ? matrix.columns.filter((c) => !foldedView.has(c.face)) : [];
         const visibleColumnKeys = visibleColumns.map((c) => c.key);
 
-        // ---- 填空条：目标包 / 剧情线 / 生成入口 ----
-        // 填空只写「我的口上项目」：游戏目录包在允许域外，写入要先批权限，且不是作者的
-        // 权威源。游戏包视图保持只读浏览；要填空先在下拉里选中工作区包。
-        const fillTarget: WorkspaceMatrixPack | null = selectedWsPack;
-        const fillTargetSelect = createElement(
-          'span',
-          {
-            className: 'cm-fill-target-label' + (fillTarget ? '' : ' dim'),
-            title: fillTarget
-              ? `${fillTarget.ref.projectName} / ${fillTarget.ref.artifactName}（工作区恒可写）`
-              : '填格子只写入「我的口上项目」里的工作区包',
-          },
-          fillTarget
-            ? `写入：我的：${fillTarget.ref.artifactName}`
-            : '无工作区包可写——先在包下拉里选择「我的口上项目」',
-        );
-
-        const applyStoryLine = (preset: { id: string; label: string; description?: string; keys: readonly string[] }): void => {
-          if (!matrix) return;
-          const rows = storyLineRows(matrix, preset);
-          if (rows.length === 0) {
-            setNotice(`「${preset.label}」：当前角色的状态里没有匹配的状态键。`);
-            return;
-          }
-          const rowKeys = new Set(rows.map((r) => r.key));
-          const refs = gapCellsOfRows(matrix, rowKeys, visibleColumnKeys);
-          if (refs.length === 0) {
-            setNotice(`「${preset.label}」：当前筛选/可见时机下没有空缺。`);
-            return;
-          }
-          setFillMode(true);
-          setFillSel((prev) => {
-            const next = new Set(prev);
-            for (const ref of refs) next.add(fillCellKey(ref.rowKey, ref.columnKey));
-            return next;
-          });
-          setNotice(`已选中「${preset.label}」的 ${refs.length} 个空缺——可继续手动增减。`);
-        };
-
-        const openFill = (): void => {
-          if (selectedNo === null || !fillTarget || !matrix) {
-            setNotice('填格子只写入「我的口上项目」里的工作区包：请先在包下拉里选择它。');
-            return;
-          }
-          if (fillSel.size === 0) {
-            setNotice('先在「填格子」模式下选中至少一个空缺（点矩阵里带红色打勾的格）。');
-            return;
-          }
-          if (!workspaces) {
-            setNotice('内核工作区服务不可用，无法写入口上项目。');
-            return;
-          }
-          const cells: CellRef[] = [];
-          for (const key of fillSel) {
-            const at = key.indexOf('\u0000');
-            if (at < 0) continue;
-            cells.push({ rowKey: key.slice(0, at), columnKey: key.slice(at + 1) });
-          }
-          const faceTable = services.faceTable();
-          /**
-           * 空包没有自己的函数可推断家族：退到游戏侧同角色（「并入 vs 新建」仍按空包算，
-           * 家族段只是给新文件头一个合理缺省，作者可改）。
-           */
-          const fillEntry = wsEntry ?? entry ?? { no: selectedNo, faces: [], functions: [] };
-          const draft: FillDraft = {
-            chara: {
-              no: selectedNo,
-              name: current.charaIndex.get(selectedNo)?.name ?? `K${selectedNo}`,
-            },
-            pack: {
-              key: fillTarget.key,
-              dirName: fillTarget.ref.dirName,
-              label: `我的：${fillTarget.ref.artifactName}`,
-              dirPath: fillTarget.ref.rootPath,
-              family: dominantFamilyOfEntry(fillEntry),
-              selector: dominantSelectorOfEntry(fillEntry),
-            },
-            matrix,
-            cells,
-            ...(faceTable ? { faceTable } : {}),
-            workspace: fillTarget.ref,
-            io,
-            workspaces,
-            reveal: (path: string, line: number) =>
-              ctx.bus.emit('editor.revealLocation', { filePath: path, line, source: '条件矩阵' }),
-            onWritten: () => {
-              setFillSel(new Set<string>());
-              setNotice('模板已写入并打开——在模板里填台词即可。');
-              // 写入落地后重载工作区索引：新函数立即出现在矩阵里（不必重开面板）
-              store.loadWorkspaceMatrix(fillTarget, selectedNo);
-            },
-            close: () =>
-              ctx.bus.emit('ui.overlay.close', {
-                id: CONDITION_MATRIX_FILL_OVERLAY_ID,
-                source: 'ui-condition-matrix',
-              }),
-          };
-          pendingFill = draft;
-          ctx.bus.emit('ui.overlay.open', {
-            id: CONDITION_MATRIX_FILL_OVERLAY_ID,
-            source: 'ui-condition-matrix',
-          });
-        };
-
-        // 常驻一行术语解释：新人不必先点开「填格子」才知道空缺和它能做什么
+        // 常驻一行说明：大矩阵自动折叠了多少组指令时机（点表头可展开）
         const entryHint =
-          matrix && !fillMode
+          matrix && autoFolded.size > 0 && !foldTouched
             ? createElement(
                 'div',
                 { className: 'cm-entry-hint dim' },
                 createElement('span', { className: 'cm-entry-hint-mark', 'aria-hidden': 'true' }, '·'),
-                '空缺 = 此时机还没有针对该状态的响应。点「填格子」可把空缺批量补成口上函数骨架，台词由你填。',
-                autoFolded.size > 0 && !foldTouched
-                  ? createElement(
-                      'span',
-                      { className: 'cm-entry-hint-auto' },
-                      `大矩阵已自动折叠 ${autoFolded.size} 组指令时机以保持流畅；点表头可展开。`,
-                    )
-                  : null,
+                createElement(
+                  'span',
+                  { className: 'cm-entry-hint-auto' },
+                  `大矩阵已自动折叠 ${autoFolded.size} 组指令时机以保持流畅；点表头可展开。`,
+                ),
               )
             : null;
-
-        const storyPresets = services.stateLinePresets();
-        const fillBar = fillMode
-          ? createElement(
-              'div',
-              { className: 'cm-fillbar' },
-              createElement(
-                'div',
-                { className: 'cm-fill-guide' },
-                createElement(
-                  'span',
-                  { className: 'cm-fill-guide-what' },
-                  createElement('strong', null, '填格子 = 把空缺补成模板'),
-                  '——把选中的空缺生成口上函数骨架：时机与条件自动写好，你只需在生成的文件里填台词。',
-                ),
-                createElement(
-                  'span',
-                  { className: 'cm-fill-guide-steps' },
-                  createElement('b', null, '①'),
-                  ' 点红色打勾格选中 ',
-                  createElement('span', { className: 'cm-fill-guide-arrow dim' }, '→'),
-                  createElement('b', null, '②'),
-                  ' 确认写入「我的口上项目」',
-                  createElement('span', { className: 'cm-fill-guide-arrow dim' }, '→'),
-                  createElement('b', null, '③'),
-                  ' 生成模板并写入',
-                ),
-              ),
-              createElement(
-                'div',
-                { className: 'cm-fillbar-row' },
-                createElement('span', { className: 'cm-fillbar-title' }, '填格子'),
-                createElement(
-                  'span',
-                  { className: 'cm-fillbar-count' + (fillSel.size > 0 ? ' has' : '') },
-                  `已选 ${fillSel.size} 格`,
-                ),
-                createElement('span', { className: 'cm-fillbar-write dim' }, '写入'),
-                fillTargetSelect,
-                createElement(
-                  'button',
-                  {
-                    className: 'cm-fillbar-btn',
-                    type: 'button',
-                    disabled: fillSel.size === 0,
-                    title: '清空已选格子',
-                    onClick: () => setFillSel(new Set<string>()),
-                  },
-                  '清空',
-                ),
-                createElement(
-                  'button',
-                  {
-                    className: 'small primary cm-fillbar-go',
-                    type: 'button',
-                    disabled: fillSel.size === 0 || fillTarget === null,
-                    title: '生成可填台词的口上函数骨架（时机与条件自动写好）',
-                    onClick: openFill,
-                  },
-                  '生成模板…',
-                ),
-                createElement(
-                  'button',
-                  {
-                    className: 'ghost small cm-fillbar-exit',
-                    type: 'button',
-                    title: '退出填格子模式（Esc）',
-                    onClick: exitFillMode,
-                  },
-                  '退出',
-                ),
-              ),
-              storyPresets.length > 0
-                ? createElement(
-                    'div',
-                    { className: 'cm-fillbar-lines' },
-                    createElement('span', { className: 'cm-fillbar-label dim' }, '剧情线一键选'),
-                    ...storyPresets.map((preset) =>
-                      createElement(
-                        'button',
-                        {
-                          key: preset.id,
-                          type: 'button',
-                          className: 'cm-line-chip',
-                          title:
-                            (preset.description ? `${preset.description}\n` : '') +
-                            `状态键：${preset.keys.join('、')}`,
-                          onClick: () => applyStoryLine(preset),
-                        },
-                        preset.label,
-                      ),
-                    ),
-                  )
-                : null,
-            )
-          : null;
 
         const noticeEl = notice
           ? createElement(
@@ -1803,44 +1508,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
                 : null,
             );
           }
-          // 填空选择 → 每行 Set（签名缓存：滚动帧 / 无关重渲不重建，行 memo 不被打断）
-          const fillSigCache = fillSigCacheRef.current;
-          let fillSig: string;
-          if (fillSigCache && fillSigCache.sel === fillSel) {
-            fillSig = fillSigCache.sig;
-          } else {
-            fillSig = [...fillSel].sort().join('\u0001');
-            fillSigCacheRef.current = { sel: fillSel, sig: fillSig };
-          }
-          let fillByRow: Map<string, Set<string>>;
-          let fillCache = fillSetsRef.current;
-          if (!fillCache || fillCache.sig !== fillSig) {
-            const colsByRow = new Map<string, string[]>();
-            for (const key of fillSel) {
-              const at = key.indexOf('\u0000');
-              if (at < 0) continue;
-              const rowKey = key.slice(0, at);
-              const colKey = key.slice(at + 1);
-              const list = colsByRow.get(rowKey);
-              if (list) list.push(colKey);
-              else colsByRow.set(rowKey, [colKey]);
-            }
-            // 逐行复用旧 Set：只改一格时，别的已选行仍保持同一引用 ⇒ 行 memo 不连坐重渲
-            const prevByRow = fillCache?.byRow;
-            const map = new Map<string, Set<string>>();
-            for (const [rowKey, cols] of colsByRow) {
-              const prev = prevByRow?.get(rowKey);
-              map.set(
-                rowKey,
-                prev && prev.size === cols.length && cols.every((c) => prev.has(c))
-                  ? prev
-                  : new Set(cols),
-              );
-            }
-            fillCache = { sig: fillSig, byRow: map };
-            fillSetsRef.current = fillCache;
-          }
-          fillByRow = fillCache.byRow;
           const groups = matrix.groups;
           // 键盘导航上界：当前（过滤后）行数——跨窗口纵向移动时判「是否越过末行」
           rowCountRef.current = rows.length;
@@ -1885,7 +1552,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
                 foldedFaces: foldedView,
                 selectedColumn: selected && selected.rowKey === row.key ? selected.columnKey : null,
                 cursorColumn: cursorCells.get(row.key) ?? null,
-                fillColumns: fillByRow.get(row.key) ?? EMPTY_FILL_COLUMNS,
                 rowIndex: win.start + i, // 绝对行索引（data-r 跨窗一致，方向键据此平移）
                 onCell,
                 onCellMenu,
@@ -1917,8 +1583,7 @@ export function createUiConditionMatrixPlugin(): Plugin {
               className:
                 'cm-scroll cm-virt' +
                 (activeSnap ? ' col-pinned' : '') +
-                (gapOnly ? ' gap-focus' : '') +
-                (fillMode ? ' cm-fill' : ''),
+                (gapOnly ? ' gap-focus' : ''),
               ref: scrollRef,
               onKeyDown: onGridKeyDown,
               // 首列拖拽 **委派**到本容器：把手遍布整列（角格 + 每个行头），行组件不持有 handler
@@ -1936,9 +1601,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
 
         // ---- 详情（选中格 → 详情区；呈现件见 ./detail-pane.ts）----
         // 缓存同一份元素树：滚动帧只改网格窗口，详情不必重跑 find/sort 与整段 diff。
-        const fillSelected = selected
-          ? fillSel.has(fillCellKey(selected.rowKey, selected.columnKey))
-          : false;
         const detailHeight = detailH ?? DETAIL_DEFAULT_H;
         const detailCache = detailCacheRef.current;
         let detail: ReactNode;
@@ -1946,9 +1608,7 @@ export function createUiConditionMatrixPlugin(): Plugin {
           detailCache &&
           detailCache.matrix === matrix &&
           detailCache.selected === selected &&
-          detailCache.detailH === detailHeight &&
-          detailCache.fillMode === fillMode &&
-          detailCache.fillSelected === fillSelected
+          detailCache.detailH === detailHeight
         ) {
           detail = detailCache.node;
         } else {
@@ -1959,15 +1619,11 @@ export function createUiConditionMatrixPlugin(): Plugin {
             detailH: detailHeight,
             detailRef,
             emitReveal: (target) => ctx.bus.emit('editor.revealLocation', target),
-            fillMode,
-            fillSelected,
           });
           detailCacheRef.current = {
             matrix,
             selected,
             detailH: detailHeight,
-            fillMode,
-            fillSelected,
             node: detail,
           };
         }
@@ -2000,7 +1656,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
           entryHint,
           status,
           noticeEl,
-          fillBar,
           filterNote,
           grid,
           splitter,
@@ -2018,14 +1673,6 @@ export function createUiConditionMatrixPlugin(): Plugin {
         component: ConditionMatrixPanel,
       });
 
-      // 填格浮层（用户反馈 2026-10-18）：宽版承载代码预览与落点设置；面板在打开前
-      // 把请求写进 pendingFill（overlay 组件无 props 参数通道，与其它向导同款分工）。
-      ctx.slots.register('ui.overlay', {
-        id: CONDITION_MATRIX_FILL_OVERLAY_ID,
-        order: 24,
-        size: 'wide',
-        component: createConditionMatrixFillOverlay(() => pendingFill),
-      });
     },
   };
 }

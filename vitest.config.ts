@@ -113,6 +113,10 @@ export const config = defineConfig({
       '@kojo/kojo-project-kit': r('./packages/kojo-project-kit/src/index.ts'),
       '@kojo/kernel': r('./packages/kernel/src/index.ts'),
       '@kojo/plugin-erb-parser': r('./packages/plugins/erb-parser/src/index.ts'),
+      // kojo1 退场批拆出的新包（`bootstrap.ts:407` 的懒边无条件 import 它）：
+      // 漏登记本表 ⇒ 任何 import `bootstrap.ts` 的测试都**整份收集失败**（2026-12-06 实测
+      // 9 个测试文件 `Failed to resolve import`），测面凭空少掉一片。
+      '@kojo/plugin-ui-kojo-new-file': r('./packages/plugins/ui-kojo-new-file/src/new-file-plugin.ts'),
       // LAU-D4 车②：eraTW 的表层↔原生映射表走**懒边**（包 `exports` 新叶，不进 `src/index.ts`
       // 桶——PS-10 开机图预算顶格）。叶子必须排在桶之前（alias 口径见上面 kojo-lang 那段注释）。
       '@kojo/plugin-eratw-adapter/kojo2-surface-map': r('./packages/plugins/eratw-adapter/src/kojo2/surface-map.ts'),

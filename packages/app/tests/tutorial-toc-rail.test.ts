@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SUGAR_TUTORIAL, TUTORIALS } from '../../plugins/eratw-adapter/src/tutorial-content';
+import { KOJO_TUTORIAL, TUTORIALS } from '../../plugins/eratw-adapter/src/tutorial-content';
 import { createTutorialOverlay } from '../../plugins/eratw-adapter/src/tutorial-overlay';
 
 /**
@@ -74,7 +74,7 @@ function collectNodes(node: unknown, className: string, out: Elt[] = []): Elt[] 
   return out;
 }
 
-const renderOverlay = (t: typeof SUGAR_TUTORIAL): Elt =>
+const renderOverlay = (t: typeof KOJO_TUTORIAL): Elt =>
   (createTutorialOverlay({ tutorial: t, close: () => {} }) as () => Elt)();
 
 /** 一条目录项的直接孩子里有没有编号格（span.tutorial-toc-num） */
@@ -91,10 +91,9 @@ describe('教程目录：层级线只画在有编号格的条目上（L19-B 审�
     // 语法全表各节标题一律「…」起首，没有圈码 ⇒ 整本目录没有编号格
     for (const item of reference) expect(hasNumCell(item), '语法全表的目录项不该有编号格').toBe(false);
 
-    const sugar = collectNodes(renderOverlay(SUGAR_TUTORIAL), 'tutorial-toc-item');
-    // 语法糖第 1 节「先说清：这份教程教的是 v1 写法」没有圈码，其后 ①–⑳ 都有
-    expect(hasNumCell(sugar[0] as Elt), '导言节不该有编号格').toBe(false);
-    for (const item of sugar.slice(1)) expect(hasNumCell(item), '带圈码的节该有编号格').toBe(true);
+    const kojo = collectNodes(renderOverlay(KOJO_TUTORIAL), 'tutorial-toc-item');
+    // 口上教程各节一律 ①–⑬ 起首 ⇒ 整本目录每项都有编号格
+    for (const item of kojo) expect(hasNumCell(item), '带圈码的节该有编号格').toBe(true);
 
     const kojo2 = collectNodes(renderOverlay(TUTORIALS.kojo2), 'tutorial-toc-item');
     for (const item of kojo2) expect(hasNumCell(item), '2.0 那本各节一律带圈码').toBe(true);

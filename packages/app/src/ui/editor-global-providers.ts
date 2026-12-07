@@ -21,7 +21,9 @@ import type { Kernel } from '@kojo/kernel';
 // 2.0 语言层的 adapter **只是类型**（`GlobalProviderOptions.kojo2Adapter` 的形状）：
 // 具体实例由宿主组合根注入，本文件既不 import 任何 adapter 包，也不认识任何游戏名词。
 import type { GameAdapter as Kojo2GameAdapter } from '@kojo/kojo-core';
-import { activeGameAdapter, errorText, KOJO_LEGACY_SOURCE_EXTENSION, KOJO_SOURCE_EXTENSION, pathKey } from '@kojo/plugin-api';
+// kojo1 封存语法糖语言已删除：`KOJO_LEGACY_SOURCE_EXTENSION`（.kojo1 扩展名）已从
+// @kojo/plugin-api 移除，`.kojo` 源统一走 Kojo 2.0（KOJO_SOURCE_EXTENSION）。
+import { activeGameAdapter, errorText, KOJO_SOURCE_EXTENSION, pathKey } from '@kojo/plugin-api';
 import { registerKojo2AdapterSource, kojo2AdapterNow } from '@kojo/kojo-lang/adapter-source';
 import {
   registerKojo2SurfaceSource,
@@ -65,7 +67,8 @@ import {
 } from '../monaco/kojo-code-lens';
 import { collectDefinitionLocations, installDefinitionProvider, type DefinitionLocation } from '../monaco/kojo-definition';
 import { surfaceMapNowOf } from '../adapter-manifest';
-import { derivedLegSurfaceOf, localLegPointOf, surfaceRequestPointOf } from '../monaco/erb-dim-navigation';
+// kojo1 糖投影位点换算（derivedLegSurfaceOf / surfaceRequestPointOf）已随 erb-dim-navigation
+// 糖族删除；原文面位点直通，不再需要该模块的投影换算导入。
 import { createPeekLeases, type PeekLeases } from './peek-leases';
 import { editorModelPool } from './editor-model-pool-instance';
 import {
@@ -94,7 +97,6 @@ import { type ClosedFileIo } from './reference-utils';
 // `ui/rename-preview.ts`，装配层只递数据 + 一枚区域读数（判定仍是内核 io 那一把尺子）。
 import { reportRenameLanded, reportRenamePreview, unwritableReasonOf } from './rename-preview';
 import { fileWritableArea } from './file-area';
-import { kojoReferencesViaSlot, listKojoSourceTexts } from './kojo-source-scan';
 import { setReferenceTally } from './reference-tally-store';
 import { collectDocumentSymbols, installDocumentSymbolProvider } from '../monaco/kojo-symbols';
 import { setJumpProbe } from './jump-to-state';
@@ -189,7 +191,7 @@ import { createUserSnippetProvider } from '../monaco/user-snippet-completion';
 import { USER_SNIPPET_LANGUAGES, loadUserSnippets } from './user-snippets';
 import { registerSnippetRefresh } from './snippets-settings-bridge';
 import { KOJO2_LANGUAGE_ID } from '../monaco/kojo2-language';
-import { isKojo2CutoverEnabled } from './kojo2-flag';
+// kojo1 切流分档（./kojo2-flag 的 isKojo2CutoverEnabled）已删除：Kojo 2.0 无条件装配。
 // 项目扫描（未打开文件）→ 项目索引的喂养通道（扫描侧投放，这里订阅后写索引）
 import {
   onKojo2ProjectFileFeed,
@@ -207,7 +209,7 @@ import {
 // 组合根登记 getter、供方请求时现取；这里同时把 getter 与旧桥的 `signatureHelpAt` 收到
 // 同一份取表实现上（一条"怎么拿表"不许有两处写法）。
 import { registerErbSignatureSource, type ErbSignatureTables } from '@kojo/erb-lang/signature';
-import { type CompletionTables, installKojoCompletion } from '../monaco/kojo-completion';
+import type { CompletionTables } from '../monaco/kojo-completion';
 // `erbFileFacts` 的注入契约形状（通道语义 / `undefined` 与 `[]` 的分家，见该文件头注）
 import type { ErbFileFactsProvider } from '../monaco/completion-core';
 import { memoizedErbFunctionNames, type ErbCompletionTables } from '../monaco/erb-completion';
@@ -221,7 +223,6 @@ import {
   createReferenceLanding,
   installReferenceProvider,
 } from '../monaco/find-references';
-import { installKojoRename } from '../monaco/kojo-rename';
 import { installImplementationProvider } from '../monaco/erb-implementation';
 import {
   focusedCtx,
@@ -231,16 +232,14 @@ import {
   pathForUriAcrossGroups,
   registerSemanticLegs,
   requireKernel,
-  sourceModelOf,
-  sugarOwningPaneOf,
-  sugarSourceOf,
   type PaneCtx,
 } from './editor-pane-registry';
+// kojo1 糖投影反查 sugarOwningPaneOf / sugarSourceOf 已随 editor-pane-registry 糖族删除。
 import {
   installWorkspaceSymbolProjectFilesSource,
   type WorkspaceSymbolProjectFiles,
 } from './workspace-symbols';
-import { sourceLineToSugar } from './sugar-view';
+// kojo1 糖投影预览行换算 sourceLineToSugar 随 ./sugar-view 整族删除（C 负责删文件）。
 import { loadWordBasedSuggestionsPref } from './suggest-pref';
 // IC 批（A 车道）：幽灵文本的宿主接线层 + 它的三格偏好真源（localStorage 单源，同 suggest-pref 形态）
 import { installInlineCompletion, type InlineCompletionFacts } from '../monaco/inline-completion-host';
@@ -345,7 +344,7 @@ export function erbParserIndex(kernel: Kernel): ErbIndex | null {
  * 缓存会把上一个项目的表带过来）。**单一数据源**：kojo 与 erb 两个 seam 共用它，不各建一份。
  *
  * 表全在适配器贡献上（游戏知识只住 adapter；宿主只读不解释）：变量字典
- * （`variableSchema` → `makeLookup`，与 kojo-sugar 转译器同一个构造器）、时机分野模板表
+ * （`variableSchema` → `makeLookup`，与 Kojo 2.0 词表同一个构造器；旧 kojo1 糖转译器已删除）、时机分野模板表
  * （`kojoFaceTemplates`，`.kojo` 补全 seam 的 KC-2 前置）、基础库函数名表、指令名表。
  * 缺一即该路不产候选 / 不反查（**不猜**）。
  *
@@ -631,7 +630,8 @@ export function applyQuickFixEdits(actionId: string): boolean {
   const entry = outcome.entry;
   const ctx = livePanes.get(entry.paneId) ?? null;
   const ed = ctx?.editorRef.current ?? null;
-  if (!ctx || !ed || ctx.sugarModelRef.current || !ed.getModel()) return false;
+  // kojo1 糖只读派生 model 已删：所有活动 model 均可写，无需再挡 sugarModelRef。
+  if (!ctx || !ed || !ed.getModel()) return false;
   return applyTextEdits(ed, entry.edits);
 }
 
@@ -645,7 +645,8 @@ export function mergeConflictSnapshot(): { paneId: string; path: string; text: s
   const ctx = focusedCtx();
   const ed = ctx?.editorRef.current ?? null;
   const model = ed?.getModel() ?? null;
-  if (!ctx || !ed || !model || ctx.sugarModelRef.current) return null;
+  // kojo1 糖只读派生 model 已删：焦点编辑器即原文可写面。
+  if (!ctx || !ed || !model) return null;
   return { paneId: ctx.paneId, path: ctx.filePathRef.current, text: model.getValue() };
 }
 
@@ -659,7 +660,8 @@ export function applyMergedText(paneId: string, text: string): boolean {
   const ctx = livePanes.get(paneId) ?? null;
   const ed = ctx?.editorRef.current ?? null;
   const model = ed?.getModel() ?? null;
-  if (!ctx || !ed || !model || ctx.sugarModelRef.current) return false;
+  // kojo1 糖只读派生 model 已删：合并回写只落在原文 model。
+  if (!ctx || !ed || !model) return false;
   if (model.getValue() === text) return true;
   ed.pushUndoStop();
   ed.executeEdits('kojo.merge-conflict', [
@@ -692,240 +694,47 @@ function owningPanePathOf(model: Monaco.editor.ITextModel): string | null {
 }
 
 /* ========================================================================================
- * 升糖预览面上的**读类**腿（definition / references / documentSymbol / 签名 / folding /
- * codeLens / inlayHints / 跳转探针）：位点先 `sugarSourceOf` 换成源位点，按源 path+line 走
- * 既有实现，再把结果里的源行号折回预览行。
+ * kojo1 糖预览读类腿已退场（kojo1 封存语法糖语言删除）。
  *
- * **落点类腿（definition / references）不折行号**：交回的是源坐标，源行 → 预览行那一跳住在
- * 落点通道（`EditorPane` 的 `applyReveal` 读同一张 `sugarLineMapRef`），这里折就是折两遍。
- *
- * 旧口径是"糖 model ⇒ 整条早退"，代价不是"慢一点"而是**这批腿在预览面上集体静默**：
- * 用户在投影里点一行按 F12 什么也不发生。预览的每一行都来自某个源行（`sugarLineMapRef`），
- * 所以"问源、答预览"是有确定映射的；只有映射缺席（空表 / 这一行压根没有源行）才不给结果。
- *
- * 三条换算纪律：
- * ① **`text` 取原文 model 那份**：契约写的是"真文件的文本"（`EditorDefinitionRequest.text`
- *    的注），供方按 `text.split('\n')[line - 1]` 取光标行——投影文本配源行号问的就是隔壁一行。
- * ② **列不折算**：预览行与源行的行内列不对应（连文本都不是同一串）。跨面换算时列一律落到
- *    行首（1），源结果里的列与区间在预览面上抹掉——把源列套到预览行上，选区就盖在别的字上，
- *    那比不跳更糟。
- * ③ **折不回 = 不给**：`sourceLineToSugar` 回 `null` 的那条结果直接丢弃，绝不给一个猜的行号
- *    （"不许把作者导到不存在的位置"）。
- *
- * `semanticTokens` 那条腿不在本段里：它按**投影自己**派生 `.kojo` 路径应答（行号天然同空间），
- * 是本段判据的另一个合法形态，保持原样。
+ * 旧「升糖预览面上的读类腿」整族（ReadTarget.sugar 投影换算、previewRowTables /
+ * buildPreviewRowTable / createPreviewFolder 源行→预览行快表、foldSymbolsToPreview /
+ * foldLocationsToPreview 折回、previewSourcePathOf 悬停注入位、definitionRequestPointOf 的
+ * 投影行列对齐）依赖已删的 sugarOwningPaneOf / sugarSourceOf / sourceLineToSugar /
+ * sugarModelRef / sugarLineMapRef 与 inmemory://sugar 派生 model。现在所有可写 model 都是
+ * 原文面：readTargetOf 只做 owningPaneOf 归属反查，位点直通 model 行列，结果不再折回预览行。
  * ==================================================================================== */
 
-/** 一次换算后的**读类目标**：屏幕上这份 model 该问哪份文本、源行号怎么折回来 */
+/** 一次读类目标：屏幕上这份 model 该问哪份文本、哪个路径（kojo1 糖投影面已删，恒为原文面）。 */
 interface ReadTarget {
-  /** 取数真正落在的 model：原文面上 = 屏幕上这份，糖面上 = 它背后那份原文 model */
+  /** 取数真正落在的 model（原文面 = 屏幕上这份） */
   readonly model: Monaco.editor.ITextModel;
-  /** 原文路径（供方按扩展名认方言；投影不是文件，拿它去问谁都是猜） */
+  /** 原文路径（供方按扩展名认方言） */
   readonly path: string;
-  /** 仅糖面给出：归属实例（位点换算要用它的映射表）+「源行 → 预览行」折回 */
-  readonly sugar: { readonly ctx: PaneCtx; readonly fold: (sourceLine: number) => number | null } | null;
 }
 
-/** 「源行 → 预览行」快表：`at[t]` = 预览行号（1 基），`0` = 折不回 */
-interface PreviewRowTable {
-  readonly at: Int32Array;
-  readonly maxSourceLine: number;
-  /** 源行比表尾还靠后时的落点（`sourceLineToSugar` 的退化口径：停在包住它的那一行） */
-  readonly tail: number;
-}
-
-/**
- * 快表按 `lineMap` 的**数组身份**记忆化（投影装配时整张换表 ⇒ 身份变即重建，
- * 与 `sugarModelRef` / `sugarLineMapRef` 同批换上的纪律对齐）。
- * 存在的理由：`sourceLineToSugar` 每次查表 O(表长)，而折叠 / 大纲 / 注解一次要折几百到几千条，
- * Monaco 又**每次滚动、每次停笔**重问一遍 ⇒ 逐条现扫是 O(表长 × 结果数)。建表一趟 O(表长)，
- * 之后每条 O(1)。
- */
-let previewRowTables = new WeakMap<readonly number[], PreviewRowTable | null>();
-
-/**
- * 建反查表（判据与 `sourceLineToSugar` 逐字对齐：精确命中取**第一次**出现，源行被折进糖段时
- * 退化成"包住它的那一行"，早于表首 = 无落点）。
- * 单调不减是这套算法的前提（`composeSugarDoc` 按源行顺序产出，`kojo-sugar` 那边另有钉子）；
- * 外部数据不许假定算准了 ⇒ 表里出现倒退 / 非整数即放弃快表，由调用方退回逐条 `sourceLineToSugar`。
- */
-function buildPreviewRowTable(lineMap: readonly number[]): PreviewRowTable | null {
-  let maxSourceLine = 0;
-  let previous = 0;
-  for (const source of lineMap) {
-    if (!Number.isInteger(source) || source < 0) return null;
-    if (source > 0) {
-      if (source < previous) return null;
-      previous = source;
-      if (source > maxSourceLine) maxSourceLine = source;
-    }
-  }
-  if (maxSourceLine === 0) return null; // 全零表 = 一个源行都没有
-  const at = new Int32Array(maxSourceLine + 1);
-  let filled = 0;
-  let row = 0;
-  for (let i = 0; i < lineMap.length; i++) {
-    const source = lineMap[i]!;
-    if (source <= 0) continue;
-    for (let t = filled + 1; t < source; t++) at[t] = row;
-    if (at[source] === 0) at[source] = i + 1;
-    row = i + 1;
-    if (source > filled) filled = source;
-  }
-  return { at, maxSourceLine, tail: row };
-}
-
-/** 「源行 → 预览行」的折回函数（`null` = 折不回，调用方丢弃这一条结果） */
-function createPreviewFolder(lineMap: readonly number[]): (sourceLine: number) => number | null {
-  let table = previewRowTables.get(lineMap);
-  if (table === undefined) {
-    table = buildPreviewRowTable(lineMap);
-    previewRowTables.set(lineMap, table);
-  }
-  if (table === null) return (sourceLine) => sourceLineToSugar(lineMap, sourceLine);
-  const { at, maxSourceLine, tail } = table;
-  return (sourceLine) => {
-    if (!Number.isInteger(sourceLine)) return sourceLineToSugar(lineMap, sourceLine);
-    if (sourceLine < 1) return null;
-    const row = sourceLine > maxSourceLine ? tail : at[sourceLine] ?? 0;
-    return row > 0 ? row : null;
-  };
-}
-
-/**
- * 屏幕上这份 model 的读类目标。`null` = 这份 model 无主 / 没有原文可依 / **映射缺席**
- * （空表时无换算可言 ⇒ 宁可不答，也不给一个猜的位点）。
- */
+/** 屏幕上这份 model 的读类目标。`null` = 这份 model 无主 / 没有原文路径（宁可不答，不猜）。 */
 function readTargetOf(model: Monaco.editor.ITextModel): ReadTarget | null {
   const own = owningPaneOf(model);
-  if (own) {
-    const path = own.filePathRef.current;
-    return path ? { model, path, sugar: null } : null;
-  }
-  const ctx = sugarOwningPaneOf(model);
-  if (!ctx) return null;
-  const path = ctx.filePathRef.current;
-  const lineMap = ctx.sugarLineMapRef.current;
-  if (!path || lineMap.length === 0) return null;
-  const source = sourceModelOf(ctx);
-  if (!source) return null;
-  return { model: source, path, sugar: { ctx, fold: createPreviewFolder(lineMap) } };
+  if (!own) return null;
+  const path = own.filePathRef.current;
+  return path ? { model, path } : null;
 }
 
-/** 位点换算（只在糖面上发生）：预览行 → 源行，**列落到行首**（纪律②） */
+/** 原文面位点直通（kojo1 糖面的列收 1 / 行尾对齐换算已随糖族删除）。 */
 function sourcePointOf(
-  target: ReadTarget,
+  _target: ReadTarget,
   position: Monaco.Position,
-): { readonly line: number; readonly column: number } | null {
-  if (!target.sugar) return { line: position.lineNumber, column: position.column };
-  const at = sugarSourceOf(target.sugar.ctx, position.lineNumber);
-  return at === null ? null : { line: at.line, column: 1 };
+): { readonly line: number; readonly column: number } {
+  return { line: position.lineNumber, column: position.column };
 }
 
-/** 大纲树折回预览面：`startLine` 折不回的符号**整枚丢弃**，`endLine` 折不回就收在起点那一行 */
-function foldSymbolsToPreview(
-  symbols: readonly EditorDocumentSymbol[],
-  fold: (sourceLine: number) => number | null,
-): EditorDocumentSymbol[] {
-  const out: EditorDocumentSymbol[] = [];
-  for (const symbol of symbols) {
-    const startLine = fold(symbol.startLine);
-    if (startLine === null) continue;
-    const foldedChildren = symbol.children === undefined ? undefined : foldSymbolsToPreview(symbol.children, fold);
-    out.push({
-      ...symbol,
-      startLine,
-      endLine: Math.max(startLine, fold(symbol.endLine) ?? startLine),
-      ...(foldedChildren !== undefined ? { children: foldedChildren } : {}),
-    });
-  }
-  return out;
-}
-
-/** 屏幕上这份投影 model 自己的 URI 键（`inmemory://sugar/…`；桩 model 可能压根没有 uri） */
-function projectionUriKeys(shown: Monaco.editor.ITextModel): Set<string> {
-  const out = new Set<string>();
-  const uri = (shown as unknown as { uri?: { fsPath?: unknown; path?: unknown } }).uri;
-  if (!uri || typeof uri !== 'object') return out;
-  for (const value of [uri.fsPath, uri.path]) {
-    if (typeof value === 'string' && value.length > 0) out.add(pathKey(value));
-  }
-  return out;
-}
-
-/**
- * 符号落点（转到定义 / 跳到实现 / 查找引用**三条腿共用**，形状同为 `EditorSymbolLocation`）。
- *
- * **行号在这里不折**（与其余几条读类腿刻意不同）：落点那一侧的 model 是**原文**——Monaco 按
- * `filePath` 找的是原文那份 model，`clampRevealPosition` 也按原文行数夹取，把预览行号交给它
- * 就是跳到源文件的另一行。源行 → 预览行的那一跳早就在落点通道里做（`EditorPane` 的 `applyReveal`
- * 读同一张 `sugarLineMapRef`），这里再折一次就是折两遍。本函数只做糖面独有的三件事：
- * ① 同文件的落点若折不回预览行 ⇒ 丢弃（预览面上没有那一行，交出去等于一次原地不动的假跳转）；
- * ② 同文件的落点把列与区间抹成行首（纪律②）；
- * ③ 剔除**指向投影自己 URI** 的落点：本地腿（`#DIM` / `$`）2026-10-20 起已经换算成**存档坐标**、
- *    不再交回那条 URI，但剔除仍然要留——槽侧贡献方与迟到结果仍可能带着屏幕 model 的 uri 出来，
- *    而 `mergeSymbolLocations` 把它们排在最前、`planDefinitionJump` 的事件通道兜底只取第一枚
- *    ⇒ 不剔就是幻影把真算出来的源落点挤掉。
- * 跨文件的真落点原样交回——那是另一份文件，与这一面的映射无关。
- */
-function foldLocationsToPreview(
-  shown: Monaco.editor.ITextModel,
-  target: ReadTarget,
-  locations: readonly EditorSymbolLocation[],
-): EditorSymbolLocation[] {
-  const sugar = target.sugar;
-  if (!sugar) return [...locations];
-  const sameFile = pathKey(target.path);
-  const phantom = projectionUriKeys(shown);
-  const out: EditorSymbolLocation[] = [];
-  for (const location of locations) {
-    const key = pathKey(location.filePath);
-    if (phantom.has(key)) continue;
-    if (key !== sameFile) {
-      out.push(location);
-      continue;
-    }
-    if (sugar.fold(location.line) === null) continue;
-    out.push({
-      filePath: location.filePath,
-      line: location.line,
-      column: 1,
-      ...(location.kind !== undefined ? { kind: location.kind } : {}),
-    });
-  }
-  return out;
-}
-
-/** 屏幕上这份 model 的**悬停路径**（`installHover` 的注入位；原文面回 `null` = 沿用 `model.uri`） */
-export function previewSourcePathOf(model: Monaco.editor.ITextModel): string | null {
-  const ctx = sugarOwningPaneOf(model);
-  // 只换算**身份**，不涉及行号 ⇒ 不要求映射已装配（投影退化时声明行悬停照样是真话）
-  return ctx ? ctx.filePathRef.current || null : null;
-}
-
-/**
- * 定义腿的发问位点：糖面上**行列都要对齐**（不是只对行、列收 1）。
- *
- * 其余读类腿（引用 / 签名）走 `sourcePointOf`（列收 1）是对的：投影行与源行不是同一串文本，
- * 把投影列套上去只会把问句落在别的字上。定义腿不同——它要问的名字（`#DIM` 声明名 /
- * `$` 标签名，供方是插件）**逐字停在行尾**，与投影行只差行首那串中文谓词的长度 ⇒
- * 按"离行尾多远"对齐就是源列。列收成 1 的话，`#DIM 好感度` 那一行上只有 `#` 会被问到，
- * 投影面上的 F12 静默失效。
- *
- * 位点算术**单源** `monaco/erb-dim-navigation.ts` 的 `surfaceRequestPointOf`
- * （与 `#DIM` 引用腿、`$` 标签腿同一份，不在这里另写一个"行尾对齐"）。
- * 原文面零换算：`sourcePointOf` 直通。
- */
+/** 定义腿发问位点：原文面直通（旧糖投影的行列对齐 / derivedLegSurfaceOf 换算已删）。 */
 function definitionRequestPointOf(
-  model: Monaco.editor.ITextModel,
+  _model: Monaco.editor.ITextModel,
   target: ReadTarget,
   position: Monaco.Position,
-): { readonly line: number; readonly column: number } | null {
-  if (!target.sugar) return sourcePointOf(target, position);
-  const surface = derivedLegSurfaceOf(model);
-  if (surface === null) return null; // 投影退化（原文取不到 / 空文件）⇒ 这一面没有可问的位点
-  const at = surfaceRequestPointOf(surface, position);
-  return at === null ? null : { line: at.line, column: at.column };
+): { readonly line: number; readonly column: number } {
+  return sourcePointOf(target, position);
 }
 
 /**
@@ -1002,7 +811,8 @@ function readNameTargets(
       });
     }
   }
-  return target.sugar ? foldLocationsToPreview(model, target, locations) : locations;
+  // kojo1 糖投影落点折回（foldLocationsToPreview）已删：原文面坐标直接交回。
+  return locations;
 }
 
 /** 2.0 的项目文件快照（`undefined` = 这门语言不用槽供方答这条腿 / 索引缺席 / 取数抛错） */
@@ -1048,7 +858,8 @@ export function readReferences(
   });
   return {
     path: target.path,
-    locations: target.sugar ? foldLocationsToPreview(model, target, locations) : locations,
+    // kojo1 糖投影落点折回已删：原文面坐标直接交回。
+    locations,
   };
 }
 
@@ -1071,9 +882,9 @@ export function referencesAskOf(
 ): ReferenceAsk {
   const target = readTargetOf(model);
   if (target === null) {
-    // 「投影换算不出来」与「压根不是宿主的面」必须分开：前者该闭嘴（交空表），
-    // 后者该让调用方照自己那份问——把后者也判成前者，无主 model 上的查引用就整条静默。
-    return sugarOwningPaneOf(model) === null ? { outcome: 'foreign' } : { outcome: 'no-source' };
+    // kojo1 糖投影面已删：readTargetOf 为 null 只可能是无主 / 无路径的游离 model，
+    // 交回 foreign 让槽侧按屏幕这一面自己问（与糖投影引入之前逐字相同）。
+    return { outcome: 'foreign' };
   }
   const at = referenceRequestPointOf(model, target, position);
   if (at === null) return { outcome: 'no-source' };
@@ -1090,33 +901,21 @@ export function referencesAskOf(
  * 引用腿的发问位点（LAU-4 引用腿，2026-10-31：ERB 判据搬进插件之后**只有宿主**做得了的
  * 那一步——投影面上的行列换算）。
  *
- * 原文面与既有一字不差（`sourcePointOf` 直通）。投影面上两条路：
- * - **点名了 `references` 槽腿的语言**（descriptor 的 `slotServices`，今天 = ERB）：与定义腿
- *   同一套**行尾对齐**（{@link definitionRequestPointOf}，单源 `erb-dim-navigation.ts` 的
- *   `surfaceRequestPointOf`）。供方那侧按"光标处那个记号"取词（函数名 / `#DIM` 声明名 /
- *   `$` 标签），列收成 1 只会问在行首谓词上 ⇒ 投影面上按 Shift+F12 会静默失灵；
- * - **其余语言**（v1 旧桥的 `.kojo1`）：保持"列收 1"（{@link sourcePointOf} 纪律②）——
- *   行为与搬家前逐字相同，不替糖线改口径。
+ * 原文面位点直通（`sourcePointOf`）。kojo1 糖投影面（升糖预览上的行列换算、行尾对齐 /
+ * 列收 1 双轨）已随封存语法糖语言与 erb-dim-navigation 糖腿整族删除；ERB 引用腿的行尾对齐
+ * 由槽侧 / erb-dim-navigation 原文面承担，本函数不再做投影换算。
  *
  * 为什么判据是 descriptor 而不是语言 id：本文件不认识具体语言名（M2 棘轮），"这条腿交给
  * 插件答"是 descriptor 已经写下来的事实（与 `nameLegProjectSnapshotOf` 同一形状）。
  */
 function referenceRequestPointOf(
-  model: Monaco.editor.ITextModel,
+  _model: Monaco.editor.ITextModel,
   target: ReadTarget,
   position: Monaco.Position,
-): { readonly line: number; readonly column: number } | null {
-  if (!target.sugar) return sourcePointOf(target, position);
-  let named = false;
-  try {
-    named = descriptorForLanguageId(model.getLanguageId())?.slotServices?.includes('references') === true;
-  } catch {
-    named = false;
-  }
-  if (!named) return sourcePointOf(target, position);
-  // 换算单源 `localLegPointOf`（与 `#DIM` 定义腿、`$` 标签腿同一枚），本层不另写一份行尾对齐
-  const at = localLegPointOf(model, position);
-  return at === null ? null : { line: at.line, column: at.column };
+): { readonly line: number; readonly column: number } {
+  // kojo1 糖投影的「点名 references 槽腿语言走行尾对齐、其余列收 1」双轨已随糖族删除；
+  // 原文面位点直通（ERB 引用腿的行尾对齐由槽侧 / erb-dim-navigation 原文面承担）。
+  return sourcePointOf(target, position);
 }
 
 /** 文档大纲腿（吸顶与"转到符号"的数据源；糖面上折回预览行，两层消费方同一棵坐标一致的树） */
@@ -1130,7 +929,8 @@ export function readDocumentSymbols(
     kind: 'documentSymbol',
     ...documentRequestFields(target.model, target.path, kernel.project.current()),
   });
-  return target.sugar ? foldSymbolsToPreview(symbols, target.sugar.fold) : symbols;
+  // kojo1 糖投影大纲折回（foldSymbolsToPreview）已删：原文面符号树直接返回。
+  return symbols;
 }
 
 /**
@@ -1146,16 +946,8 @@ export function readFoldingRanges(
   // B3h：2.0 的可折区间只有结构 worker 算得出（异步）。这一版快照在 ⇒ 随请求递下去由供方裁与答；
   // 不在 ⇒ 交空（`folds` 键不出现），供方按"这一版还没预取到"作答，**不在这里等**。
   const folds = kojo2FoldsSnapshotFor(target.model);
-  const ranges = foldingRangesFor(target.model, target.path, kernel, folds);
-  if (!target.sugar) return ranges;
-  const fold = target.sugar.fold;
-  const out: EditorFoldingRange[] = [];
-  for (const range of ranges) {
-    const startLine = fold(range.startLine);
-    if (startLine === null) continue;
-    out.push({ ...range, startLine, endLine: Math.max(startLine, fold(range.endLine) ?? startLine) });
-  }
-  return out;
+  // kojo1 糖投影折叠区间折回已删：原文面区间直接返回。
+  return foldingRangesFor(target.model, target.path, kernel, folds);
 }
 
 /**
@@ -1166,19 +958,8 @@ export function readFoldingRanges(
 export function readCodeLenses(model: Monaco.editor.ITextModel, kernel: Kernel): EditorCodeLens[] {
   const target = readTargetOf(model);
   if (!target) return [];
-  const lenses = codeLensesFor(target.model, target.path, kernel);
-  if (!target.sugar) return lenses;
-  const out: EditorCodeLens[] = [];
-  const seen = new Set<string>();
-  for (const lens of lenses) {
-    const line = target.sugar.fold(lens.line);
-    if (line === null) continue;
-    const key = `${line}\u0000${lens.label}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ ...lens, line });
-  }
-  return out;
+  // kojo1 糖投影 codeLens 行号折回 / 同预览行去重已删：原文面注解直接返回。
+  return codeLensesFor(target.model, target.path, kernel);
 }
 
 /**
@@ -1192,22 +973,9 @@ export function readInlayHints(
 ): EditorInlayHint[] {
   const target = readTargetOf(model);
   if (!target) return [];
-  // 窗口只在"问的就是屏幕上这份 model"时才可用（R1）：糖面下 `target.model` 是背后的
-  // **原文**，Monaco 给的行号是预览坐标，两个坐标系不能混（混了就是把提示贴到别的行上）。
-  const window = target.sugar === null && target.model === model ? range : undefined;
-  const hints = inlayHintsFor(target.model, target.path, kernel, window);
-  if (!target.sugar) return hints;
-  const out: EditorInlayHint[] = [];
-  const seen = new Set<string>();
-  for (const hint of hints) {
-    const line = target.sugar.fold(hint.line);
-    if (line === null) continue;
-    const key = `${line}\u0000${hint.label}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ ...hint, line, column: 1 });
-  }
-  return out;
+  // kojo1 糖投影行内提示折行 / 列收行首 / 去重已删：原文面窗口与坐标直通。
+  const window = range;
+  return inlayHintsFor(target.model, target.path, kernel, window);
 }
 
 /** 签名腿：窗口取文落在**原文 model** 上（`SIGNATURE_LOOKBACK_LINES` 的回看行数是源侧事实） */
@@ -1219,7 +987,6 @@ export function readSignatureHelp(
   const target = readTargetOf(model);
   if (!target) return null;
   const at = sourcePointOf(target, position);
-  if (at === null) return null;
   return signatureHelpAt(target.model, { lineNumber: at.line, column: at.column } as Monaco.Position, kernel);
 }
 
@@ -1250,8 +1017,8 @@ function documentSymbolsCached(ctx: PaneCtx, target: ReadTarget): EditorDocument
  *
  * 三条机制，各自对标 VSCode 消掉这一类成本的那一个机制：
  * ① **档位让路**（`editor.largeFileOptimizations` 所在的位置）：让路判在**请求之前**，档外一次
- *    都不扫；让路不许静默，由 `warnSeamDegradedOnce` 逐文件报一次（与 `ui-sugar-lift` 的
- *    `warnLargeOnce` 同纪律）。**折叠这一条的档位在 1020 止血批改过一次**：判据不再是本模块
+ *    都不扫；让路不许静默，由 `warnSeamDegradedOnce` 逐文件报一次（告警去重纪律同已删除的
+ *    糖预览提升层 ui-sugar-lift 的 warnLargeOnce；该层随 kojo1 退场由壳层 C 删除文件）。**折叠这一条的档位在 1020 止血批改过一次**：判据不再是本模块
  *    自立的 `LARGE_FILE_LINES`，而是档位表上 `folding` 那一条（`foldingEnabledForLineCount`），
  *    并按 VSCode 的 `FoldingLimitReporter` 补了"超额的那部分要说出来"这一格——见下面
  *    `foldingAffordable` 与 `capFoldingRanges` 两处注。
@@ -1343,7 +1110,7 @@ export interface FoldingCapNotice {
 }
 
 /**
- * 每 (能力, 文件) 一次的降级告警去重表（超阈值整体清，与 `ui-sugar-lift` 同一手法）；
+ * 每 (能力, 文件) 一次的降级告警去重表（超阈值整体清，手法同已删除的糖预览提升层 ui-sugar-lift）；
  * 另加一张"此刻哪几份文件的折叠被截了尾巴"的可见态 + 订阅表（宿主工具条那句人话读它）。
  * 两套都在 `teardownGlobalProviders` 里换新的，绝不留给下一个 kernel。
  */
@@ -1463,7 +1230,7 @@ function memoizedDocument<V>(
  * `folds`（B3h，可选）是 **2.0 的结构快照**：由预取器提前算好、按 model 版本缓存，
  * 随请求下传给供方（`ui.editor.languageService` 的 `foldingRange` 那一腿）。它进记忆化键
  * （数组身份）：快照晚到一次，这一腿就必须重算一次，否则"先答空、快照到了还答空"。
- * ERB / kojo1 恒不传（`undefined`），行为与加这一格之前逐字相同。
+ * kojo1 封存语法糖语言已删除：该可选结构快照现在只服务 ERB / Kojo 2.0，恒不传（`undefined`），行为与加这一格之前逐字相同。
  *
  * 记忆化不改变任何判据：同一份 (文档, 项目, 贡献方) 的同一次问，答案本来就应当逐字相同
  * （供方是纯函数）。省掉的是 Monaco 在停笔 / 换 model / 改配置后重复问的那几次整篇拷贝。
@@ -1515,7 +1282,7 @@ export function foldingRangesFor(
  * （model 的行首表，一次二分）一起下传——那是 R1 的第二刀，读数见 `references.ts` 的
  * `VisibleLineWindow.fromOffset`。
  *
- * 不能按窗口取数的腿（`.kojo1` 糖线整篇转译、`kojo2` 整篇 lex+parse）照旧吃体量档，
+ * 不能按窗口取数的腿（旧 kojo1 糖线整篇转译已随封存语法糖语言删除；Kojo 2.0 整篇 lex+parse）照旧吃体量档，
  * 而且**不传窗口**——传了只会让它们每换一屏重跑一遍整篇解析。
  */
 export function inlayHintsFor(
@@ -1592,7 +1359,7 @@ export function codeLensesFor(
  * ① adapter 调用协议（槽语义，`editorTables` 的 `callProtocol`）；
  * ② ERB 用户函数形参（解析器索引：按归一化名查定义、取 `params` 原文；多处定义取**第一条**
  *    命中的那枚——与搬家前 `signatureHelpAt` 内联闭包的口径逐字相同）。
- * 旧桥的 `signatureHelpAt`（kojo1）与插件供方的登记表 getter 共用这一份；取不到 = 该路零产出。
+ * 旧桥签名帮助 `signatureHelpAt`（原服务 kojo1，已随封存语法糖语言删除）与插件供方的登记表 getter 共用这一份；取不到 = 该路零产出。
  */
 export function erbSignatureTables(kernel: Kernel): ErbSignatureTables {
   const tables = editorTables(kernel);
@@ -1724,8 +1491,8 @@ function markersDigest(diagnostics: readonly LineDecoration[]): string {
  *   求交，空诊断集必然空结果），而判据之前那次 `getValue()` 与插件里那次整篇
  *   `split('\n')` + 结构体检（`structure-fix.ts` 的 `buildStructureFixes`）是白付的。
  *   这一档**不减能力**：没有可修的红线时，改前改后都是零条动作。
- *   `.kojo` 现在走同一道闸：唯一的 `.kojo` 供方 `sugar-quickfix` 在零诊断时本就返回空
- *   （LIFT-2 删掉「改为语法糖写法」后，`.kojo` 上不再有不依赖波浪线的动作）。
+ *   `.kojo`（Kojo 2.0）走同一道闸：旧 kojo1 的 `sugar-quickfix` 供方已随封存语法糖语言删除，
+ *   零诊断时本就返回空（「改为语法糖写法」动作已删，`.kojo` 上不再有不依赖波浪线的动作）。
  *   ⚠ 将来若给 ERB / `.kojo` 加**不依赖波浪线**的动作（重构族），这道闸要按语言/类别放行，别照抄本行。
  * - **同一篇没改过 + 同一行 + 同一组波浪线 ⇒ 结果照抄**：Monaco 的 💡 在每次光标移动
  *   与每次 marker 重发布后都会重新问（vendor `codeActionModel.js:30-31,44`，防抖 250ms），
@@ -1821,9 +1588,8 @@ export function provideCodeActionsFor(
  * 幽灵文本（内联补全）的**宿主事实**（IC 批 A 车道，2026-10-27）。
  *
  * 一次问槽要知道的六件事，全部从**既有登记簿**取，本模块不另建第二套"谁在屏上"的账：
- * - 归属实例：`owningPaneOf` / `sugarOwningPaneOf` 两条相反判据**都要问**——前者答"有没有可写
- *   的原文主人"（投影答无），后者答"它是不是投影面"。幽灵文本是**写**动作，所以在投影面上
- *   必须整条沉默；但"这份 model 有没有主人"仍然要认后者，否则投影那一面连"该沉默"都不知道。
+ * - 归属实例：只问 `owningPaneOf`（kojo1 糖只读派生投影面已删除，不再有 sugarOwningPaneOf
+ *   那条"是不是投影面"的相反判据；幽灵文本是写动作，无主 model 直接返回 null）。
  * - 只读 / 焦点 / 多光标 / 选区：都取**此刻的编辑器**（分屏 = 每实例各一份，别用全局焦点位）。
  * - 项目：`kernel.project.current()`；没开项目 = `null`，供方按"无事实"降级（契约明文：
  *   绝不回落到任何默认方言）。
@@ -1831,7 +1597,8 @@ export function provideCodeActionsFor(
  * 返回 `null` = 这份 model 在宿主这里没有主人（隐藏池里的 / 别的应用面的）⇒ 一次都不问。
  */
 function inlineCompletionFacts(model: Monaco.editor.ITextModel): InlineCompletionFacts | null {
-  const ctx = owningPaneOf(model) ?? sugarOwningPaneOf(model);
+  // kojo1 糖投影归属反查 sugarOwningPaneOf 已删：只认原文面归属实例。
+  const ctx = owningPaneOf(model);
   if (!ctx) return null;
   const editor = ctx.editorRef.current;
   if (!editor) return null;
@@ -1851,7 +1618,9 @@ function inlineCompletionFacts(model: Monaco.editor.ITextModel): InlineCompletio
   }
   return {
     path: path || null,
-    derivedView: ctx.sugarModelRef.current === model,
+    // kojo1 糖派生投影 model 已删：所有活动 model 均为原文面，derivedView 恒 false
+    // （字段保留以维持 InlineCompletionFacts / 槽侧既有形状）。
+    derivedView: false,
     readOnly,
     focused,
     multiCursor: selections.length > 1,
@@ -1948,7 +1717,7 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
    * 而这条腿的答案现在由插件（`@kojo/plugin-erb-lang` 的 `erb-signatureHelp`）作答。
    * getter 每次请求现取（`requireKernel()` 在装配期之后，内核已就位）；取表抛错被登记表
    * 吞成"这一枚取不出"⇒ 空表 ⇒ 供方如实答"没有可证明的签名"，**不猜**。
-   * 与旧桥的 `signatureHelpAt` 共用同一份 `erbSignatureTables`——kojo1 与 ERB 拿到的是**同两张表**。
+   * 与旧桥的 `signatureHelpAt`（原 kojo1 腿，已随封存语法糖语言删除）共用同一份 `erbSignatureTables`——Kojo 2.0 与 ERB 拿到的是**同两张表**。
    */
   const unregisterErbSignature = registerErbSignatureSource(() => erbSignatureTables(requireKernel()));
   globalDisposers.push({ dispose: unregisterErbSignature });
@@ -2011,14 +1780,13 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
       const ed = ctx?.editorRef.current ?? null;
       // 有 `edits` 的动作 = **改文本本身**（可撤销）：宿主直接落地，不再走 `run`
       //（两者语义不同，见 `EditorTextEdit` 契约；`.kojo` 快速修复走这条）。
-      // 糖视图下 `ed.getModel()` 是只读糖 model：编辑无处可落（applyTextEdits 会改到派生物
-      // 而非原文），直接跳过，避免"改了却不在真文件里"。
+      // kojo1 糖只读派生 model 已删除：活动 model 即原文可写面，无需再挡派生 model。
       //
       // P2-14 起**先预览、确认才落**：不再直接 `applyTextEdits`，而是算出预览文本
       // （与落地同一套夹取/降序规则，见 `quick-fix-preview.ts`）、登记待确认条目、
       // 打开预览 overlay。用户可感知的行为变化：`Ctrl+.` / 💡 里的改文本动作，Enter 现在
       // 是"开预览"，预览里 Enter = 应用、Esc = 取消（取消一个字符都不写）。
-      if (action.edits && action.edits.length > 0 && ed && !ctx?.sugarModelRef.current && ed.getModel()) {
+      if (action.edits && action.edits.length > 0 && ed && ed.getModel()) {
         const model = ed.getModel()!;
         const originalText = model.getValue();
         pushPreview({
@@ -2053,7 +1821,7 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
         provideCodeActions: (model, range, context) => {
           const ctx = owningPaneOf(model);
           // 只对当前活动标签的 model 供动作（后台 model 的 provider 调用不响应）；
-          // 糖视图下挂的是只读糖 model，不供任何 CodeAction（编辑落点无真文件可依）。
+          // kojo1 糖只读派生 model 已删，活动 model 即原文可写面。
           if (!ctx || !ctx.filePathRef.current) {
             return { actions: [], dispose: () => undefined };
           }
@@ -2068,9 +1836,9 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
     ));
     // 悬停中文名（ZH-F2）：只读显示，光标下的原生记号 → 中文名。表按当前项目 adapterId
     // **运行时**现取（`editorTables`），查不到即不显示（**不猜**）。与 CodeAction 同款隔离。
-    // 第三参 = 本文件身份的换算：投影那份 `inmemory://sugar/…` 的 URI 在索引里对不到任何文件，
-    // `#DIM` 声明那一路于是在预览面上静默；原文面回 `null` ⇒ 沿用 `model.uri`，逐字不变。
-    globalDisposers.push(installHover(monaco, () => editorTables(requireKernel()), previewSourcePathOf));
+    // kojo1 糖投影悬停路径注入位 previewSourcePathOf 已删：installHover 只收 (monaco, getTables)，
+    // 悬停路径沿用 model.uri（原文面）。
+    globalDisposers.push(installHover(monaco, () => editorTables(requireKernel())));
     // 预处理条件块「被裁支压暗」（A5 / P0-3 尾巴）：判据在插件
     // （`collectPreprocDeadRanges`，与 Emuera `ErbLoader.PPState` 逐条对齐），
     // 宿主这一层只把区间翻成装饰，**不重新解释 `[IF xxx]`**。
@@ -2159,8 +1927,8 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
     }));
     // 文档大纲（B3）：同一枚 `ui.editor.languageService` 槽的第二个判别成员。宿主照旧只做
     // 协议翻译——"这篇文档有哪些层"全在插件（ERB 给函数与声明、`.kojo` 给时机/段/分支）。
-    // 这份树同时是**粘性滚动**的贴顶来源（吸顶显示"当前在哪个函数 / 哪个时机块里"），
-    // 所以两面的行号都必须落在**屏幕上这一面**：原文面直通，糖面按 `sugarLineMapRef` 折回预览行。
+    // 这份树同时是**粘性滚动**的贴顶来源（吸顶显示"当前在哪个函数 / 哪个时机块里"）；
+    // kojo1 糖投影面已删，行号恒为屏幕上这份原文 model 的行号，直通不折回。
     globalDisposers.push(installDocumentSymbolProvider(monaco, {
       resolve: (model) => readDocumentSymbols(model, requireKernel()),
     }));
@@ -2169,14 +1937,14 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
     // `erb.parser`，按归一化名查定义取 `params` 原文）。两层都运行时现取（表随项目开闭
     // 重建，缓存会把上一个项目的表带过来）；都缺席 / 都不认 ⇒ 不应答，**不猜**。
     // 跨行：`resolveSignatureInText` 从光标行向上收未闭合括号（窗口封顶），最内层括号
-    // 语义与单行同源。糖面把光标位点换成源位点后照常应答（只读呈现，不落一个字节）。
+    // 语义与单行同源。kojo1 糖投影位点换算已删，原文面位点直通（只读呈现，不落一个字节）。
     globalDisposers.push(installSignatureHelp(monaco, {
       resolve: (model, position) => readSignatureHelp(model, position, requireKernel()),
     }));
     // 折叠范围（D3）：同一枚 `ui.editor.languageService` 槽的第三个判别成员。ERB 原文不缩进，
     // Monaco 的缩进折叠在其上几乎无效——注册供给器后 `foldingStrategy: auto` 自动改走这里。
-    // 应答判据与大纲逐字同款：折的是**屏幕上这一面**的行号（糖面折回预览行，折不回的区间不给）。
-    // PS-4：档位 + 版本记忆化都判在取文之前，落点 = 原文 model（糖面问的就是那一篇），
+    // kojo1 糖投影折回已删：应答行号即原文 model 行号。
+    // PS-4：档位 + 版本记忆化都判在取文之前，落点 = 原文 model，
     // 让"停笔 → Monaco 重问一遍"不再等于"整篇再 copy 再扫一遍"（判据见 `foldingRangesFor`）。
     globalDisposers.push(installFoldingRangeProvider(monaco, {
       resolve: (model) => readFoldingRanges(model, requireKernel()),
@@ -2184,36 +1952,19 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
 
     // 结构化着色（B6，作者面叫「名字按用途着色」）：同一枚 `ui.editor.languageService` 槽的
     // 第六个判别成员。宿主照旧只做协议翻译——"这个名字在这里是定义、形参槽还是引用"
-    // 全在插件（ERB 由解析器答、`.kojo` 由表层 DSL 线答），本层一个 ERB / 糖名词都不认识。
-    // 应答判据与大纲/折叠逐字同款：糖 model 的行号属派生物，着色它就是把颜色画到
-    // 一份不存在的文本上。开关**不在这里判**：Monaco 的 `editor.semanticHighlighting.enabled`
-    // 关着时根本不会问 provider（见 `semantic-color-pref.ts`），这里只留大文件那一道降级闸。
+    // 全在插件（ERB 由解析器答、`.kojo` 由 Kojo 2.0 表层答），本层不认识具体语言名词。
+    // kojo1 糖派生投影 model 已删，着色只画在真实原文 model 上。开关**不在这里判**：
+    // Monaco 的 `editor.semanticHighlighting.enabled` 关着时根本不会问 provider
+    // （见 `semantic-color-pref.ts`），这里只留大文件那一道降级闸。
     globalDisposers.push(installSemanticTokensProvider(monaco, {
       resolve: (model, window) => {
-        // 着色是**纯显示**职责：跟着"此刻屏幕上那份 model"走，派生糖视图同样要上色。
-        // 故这里**不能**用 `owningPaneOf`——它把糖 model 判 null 是为拦 definition/rename/hover
-        // 等"导航"作用在派生行号上，误伤到着色 ⇒ .kojo 预览关键词高亮全灭。
-        // 糖 model 显示的是 kojo1 投影：以封存源路径派发，让 kojo 语义腿命中这份文本
-        // （`resolveSugarTarget` 只认 `.kojo1`），同时 ERB 语义腿因扩展名不符自然跳过，无冲突。
-        let ctx: PaneCtx | null = null;
-        let isSugarModel = false;
-        for (const c of livePanes.values()) {
-          const ed = c.editorRef.current;
-          if (!ed || ed.getModel() !== model) continue;
-          ctx = c;
-          isSugarModel = c.sugarModelRef.current === model;
-          break;
-        }
+        // kojo1 糖派生投影 model 已删除：着色只跟屏幕上这份原文 model，归属实例走 owningPaneOf
+        // （旧实现因糖 model 被 owningPaneOf 判 null 而另起 livePanes 循环 + .kojo1 路径改写，
+        //  那条投影腿已整体退场）。
+        const ctx = owningPaneOf(model);
         if (!ctx) return [];
-        const realPath = ctx.filePathRef.current;
-        if (!realPath) return [];
-        // LAU-3b-FLIP：`.kojo` 归 2.0 之后，糖投影的源形态是 `.kojo1`
-        // （`.kojo1` 源文件本身原样派发；"把 ERB 显示成糖"那种派生才把路径改写成 `.kojo1`）。
-        const path = isSugarModel
-          ? realPath.toLowerCase().endsWith(KOJO_LEGACY_SOURCE_EXTENSION)
-            ? realPath
-            : realPath.replace(/\.[A-Za-z0-9]+$/, KOJO_LEGACY_SOURCE_EXTENSION)
-          : realPath;
+        const path = ctx.filePathRef.current;
+        if (!path) return [];
         const lineCount = model.getLineCount();
         if (!shouldComputeSemanticTokens(lineCount)) return [];
         const kernel = requireKernel();
@@ -2340,18 +2091,12 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
     };
     // 只读语言面：无条件装配（K2-SURFACE-DEFAULT）。写面 / 迁移入口的腿由下面那个块单独装。
     globalDisposers.push(installSlotServiceProviders(monaco, slotServiceHost));
-    if (isKojo2CutoverEnabled()) {
-      // K2 batch-5 → **B3j（2026-10-30）**：Kojo 2.0 一键迁移 code action（裸旁白 / 裸引号 /
-      // 心形 / 着色 / 随机 / 分支 / 表 / 初回 / 补 `否` / 补 `[插槽]` / 修缩进 / 语义三条）。
-      // **判据已整块搬进 `@kojo/kojo-lang/code-actions`、供方是插件
-      // `@kojo/plugin-kojo-lang` 的 `kojo2-codeActions` 贡献（槽 `ui.editor.codeAction`）**。
-      // **SDK-B5b 车 5（2026-10-31）**：那一枚注册/翻译也并进槽腿表（`legOf('codeAction', …)`），
-      // 这里只做**宿主策略**——迁移是写面，切流关着就一条都不装（`SLOT_SERVICE_WRITE_LEGS`
-      // 是数据：工厂据此把它从"无条件装配"里排除，本块据同一份名单把它装回来）。
-      globalDisposers.push(
-        installSlotServiceLegs(monaco, SLOT_SERVICE_WRITE_LEGS, slotServiceHost),
-      );
-    }
+    // kojo1 切流分档（isKojo2CutoverEnabled）已删除：Kojo 2.0 写面腿（一键迁移 code action 等
+    // SLOT_SERVICE_WRITE_LEGS；判据在 @kojo/kojo-lang/code-actions、供方是插件
+    // @kojo/plugin-kojo-lang 的 kojo2-codeActions 贡献）无条件装配，不再受切流开关门控。
+    globalDisposers.push(
+      installSlotServiceLegs(monaco, SLOT_SERVICE_WRITE_LEGS, slotServiceHost),
+    );
     // K2 batch-6：回车缩进（on-type formatter，回车触发；判据 = core 词法的结构判据，
     // 见 `monaco/kojo2-indent.ts`）。它**改缓冲内容**，但改的是回车那一刻的缩进、整个动作
     // 可撤销——K2-SURFACE-DEFAULT 把它算**语言面**（作者不该因为没切流就缩不进去），因此
@@ -2490,11 +2235,8 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
      * 两者对"最新光标行"的代价口径完全不同。符号树复用面包屑那份缓存（同一棵
      * documentSymbol 树第二次上岗；缓存判据照旧 = path + model 版本号）。
      *
-     * 糖面（换算批 2026-10-19）：探针交出的是**源坐标**——预览行先换成源行、符号树取原文那一棵，
-     * `derivedView` 随之为 `false`。面板要的本来就是"存档里那一行"（`locate.filePath/line` 与
-     * `functionAt(path, line)` 都按原文索引查），而落点回到编辑器时还会按同一张表把源行换回预览行
-     * ⇒ 在探针这里先折成预览行就是折两遍。映射缺席 / 这一行压根没有源行 ⇒ 照旧如实标
-     * `derivedView` 且不给符号（不许把作者导到不存在的位置）。
+     * kojo1 糖投影探针（预览行→源行换算、derivedView 双轨、糖 model 分支）已随糖族删除：
+     * 活动 model 即原文面，探针直接交屏幕行号与原文符号树，derivedView 恒 false。
      */
     setJumpProbe(() => {
       const ctx = focusedCtx();
@@ -2503,21 +2245,13 @@ export function ensureGlobalProviders(options: GlobalProviderOptions = {}): void
       const model = ed2?.getModel() ?? null;
       if (!ctx || !ed2 || !path || !model) return null;
       const line = ed2.getPosition()?.lineNumber ?? 1;
-      if (ctx.sugarModelRef.current === model) {
-        const target = readTargetOf(model);
-        const at = target === null ? null : sourcePointOf(target, { lineNumber: line, column: 1 } as Monaco.Position);
-        if (!target || at === null) return { path, line, symbols: null, derivedView: true };
-        return { path: target.path, line: at.line, symbols: documentSymbolsCached(ctx, target), derivedView: false };
-      }
       return {
         path,
         line,
-        symbols: documentSymbolsCached(ctx, { model, path, sugar: null }),
+        symbols: documentSymbolsCached(ctx, { model, path }),
         derivedView: false,
       };
     });
-    // `.kojo` 补全（C-1 seam）：唯一装配点，候选由 `KOJO_COMPLETION_SOURCES` 可扩展数组提供。
-    globalDisposers.push(installKojoCompletion(monaco, () => editorTables(requireKernel())));
     // `.erb` 方言补全：**宿主不再自装配 provider**（LAU-4 补全腿第三批，2026-10-31）。
     // 判据整块住进常驻插件 `@kojo/plugin-erb-parser`，候选由槽 `ui.editor.languageService`
     // 的唯一供方回答、经共享槽腿（`installSlotServiceProviders` 的 `completion` 腿）翻译成
@@ -2593,8 +2327,6 @@ registerSnippetRefresh((list) => userSnippetProvider.setSnippets(list));
      *   **行为不变式**（W8b 取证）：闭文件已落盘时绝不返回 `rejectReason`——standalone 的
      *   rename 控制器见 `rejectReason` 会丢弃**全部** WorkspaceEdit ⇒ 标签没改、盘上改一半。
      *   这条纪律住在 `erb-rename.provideEdits` 的最后一道（`landedFiles` 计数），本处只搬运。
-     * - `kojoSources` / `kojoReferences`：取数在 `ui/kojo-source-scan`（枚举 + 读文 + 问槽，
-     *   **零糖语法判读**；失败一律抛 ⇒ `erb-rename` 整批拒绝，绝不只改 `.erb` 半边）。
      */
     const renameClosedFileIo: ClosedFileIo = {
       isWritable: (path) => requireKernel().io.isWritable(path),
@@ -2612,13 +2344,6 @@ registerSnippetRefresh((list) => userSnippetProvider.setSnippets(list));
       isWritable: (path) => requireKernel().io.isWritable(path),
       openModelFor: openModelAcrossGroups,
       applyToClosedFile: createApplyToClosedFile(renameClosedFileIo),
-      kojoSources: () => listKojoSourceTexts(requireKernel()),
-      // 槽表**一次取**：同一次改名里两次 query 可能拿到不同的注册表（项目开闭 / 插件退场），
-      // 那会让"判读"与"枚举"面对的不是同一套供方
-      kojoReferences: (probe) => {
-        const kernel = requireKernel();
-        return kojoReferencesViaSlot(kernel.slots.query('ui.editor.languageService'), kernel, probe);
-      },
       /* ---- KW-12 改动清单上屏（2026-11-03）----
        *
        * 预览拍在 `resolveRenameLocation`（按下 F2、输入框弹出**之前**）、落地拍在编辑算完之后；
@@ -2648,15 +2373,10 @@ registerSnippetRefresh((list) => userSnippetProvider.setSnippets(list));
     // 留在源坐标**（面板列的就是源位置，落点侧 `applyReveal` 按同一张表折回预览行，折两遍就跳
     // 到隔壁）。写类那三条闸（改名 / quickfix / 格式化）一字未动。
     //
-    // **LAU-DUALLEG 车 3（2026-10-31）**：这一枚安装器按 `excludeNamed` 挂载 ⇒ 点名了
-    // `references` 的语言（今天 = ERB）不再由它应答，剩下的只有 `.kojo1` 那条旧桥（它不点名这一格，
-    // 糖线的取数口径还归宿主装配）。两侧现在共用**同一枚通道的两半**：落点那一半是上面那枚
-    // `referenceLanding`（`SlotServiceHost.landReferences` ⇒ 一张反查表、一枚 opener、一份台账），
-    // 发问那一半是 `referencesAskOf`（`SlotServiceHost.askReferences` ⇒ 投影面上交原文那一份
-    // model 与换算过的存档位点）。两半齐了才谈得上让位：只交落点，ERB 在升糖预览上会拿着
-    // 中文谓词文本发问、恒 0 命中——那是"让位＝静默没有"，比双挂更糟。
-    // 读数归属路径也随通道现算（以前那枚随 `resolve` 记的 `let` 变量在共用之后会把**上一次**
-    // 请求的路径盖到这一次的读数上——槽腿那趟根本不经过 `resolve`）。
+    // kojo1 封存语法糖语言已删除：原 `.kojo1` 旧桥 references 腿与升糖预览投影换算（LAU-DUALLEG
+    // 双轨）整族退场。现在 references 只走槽腿通道：落点那一半是上面那枚 `referenceLanding`
+    // （`SlotServiceHost.landReferences` ⇒ 一张反查表、一枚 opener、一份台账），发问那一半是
+    // `referencesAskOf`（`SlotServiceHost.askReferences` ⇒ 原文 model 与存档位点）。
     globalDisposers.push(installReferenceProvider(monaco, {
       resolve: (model, position) => readReferences(model, position, requireKernel())?.locations ?? [],
       landing: referenceLanding,
@@ -2685,44 +2405,6 @@ registerSnippetRefresh((list) => userSnippetProvider.setSnippets(list));
       openModelFor: modelForPeekPath,
       pathForUri: pathForPeekUri,
       peekTarget: (path) => peekLeasesOf().peek(path),
-    }));
-    // `.kojo` 用户函数改名（R1，2026-10-16）：同一枚槽的第八个判别成员。ERB 方言不归它
-    // 管（全项目改名走上面那条 ERB 改名注册的专用通道）；`.kojo` 的判定（可证明引用面
-    // + 整卷复核）全在糖线，宿主只做 Monaco 协议翻译与落地前的现文本验证（模块头注）。
-    globalDisposers.push(installKojoRename(monaco, {
-      canAnswer: (model) => {
-        const ctx = owningPaneOf(model);
-        return !!ctx && !!ctx.filePathRef.current;
-      },
-      resolve: (model, position, newName) => {
-        const ctx = owningPaneOf(model);
-        if (!ctx || !ctx.filePathRef.current) {
-          return { edits: [], rejectReason: '当前视图不参与重命名（请在原文视图内按 F2）' };
-        }
-        const path = ctx.filePathRef.current;
-        const kernel = requireKernel();
-        for (const contribution of kernel.slots.query('ui.editor.languageService')) {
-          let result: ReturnType<typeof contribution.provide>;
-          try {
-            result = contribution.provide({
-              kind: 'rename',
-              ...documentRequestFields(model, path, kernel.project.current()),
-              line: position.lineNumber,
-              column: position.column,
-              newName,
-            });
-          } catch (e: unknown) {
-            console.warn(
-              `[kojo-rename] '${contribution.id}' provide 抛错：${errorText(e)}`,
-            );
-            continue;
-          }
-          if (result && result.kind === 'rename') {
-            return { edits: result.edits, ...(result.oldName !== undefined ? { oldName: result.oldName } : {}), ...(result.rejectReason !== undefined ? { rejectReason: result.rejectReason } : {}) };
-          }
-        }
-        return { edits: [], rejectReason: '「.kojo」改名只认本文件「函数」块声明的名字（语言服务未应答这处请求）' };
-      },
     }));
     // 文档格式化（E1，`Shift+Alt+F`）：规则全在插件（`computeFormatEdits` 纯函数），宿主只做
     // 协议翻译。应答判据与 codeAction / 转到定义逐字同款：只认**当前活动标签的真 model**——
@@ -2783,8 +2465,8 @@ registerSnippetRefresh((list) => userSnippetProvider.setSnippets(list));
     // 应答判据与 codeLens 逐字同款：取数落在原文 model 上，糖面把提示行折回预览行、列落到行首
     //（见 `readInlayHints`）。R1（2026-10-28）起这条腿**按 Monaco 的可视区取数**：窗口经
     // `resolve(model, range)` → 请求的 `range` 下传，供方只判这一段（52,601 行整篇 32.9 ms
-    // → 400 行 0.44 ms），ERB 方言因此**没有行数闸**；不能按窗口取数的腿（`.kojo1` 糖线、
-    // `kojo2` 整篇 lex+parse）照旧吃 `LARGE_FILE_LINES` 且不传窗口。提示说什么（实参落
+    // → 400 行 0.44 ms），ERB 方言因此**没有行数闸**；不能按窗口取数的腿（旧 kojo1 糖线已删、
+    // Kojo 2.0 整篇 lex+parse）照旧吃 `LARGE_FILE_LINES` 且不传窗口。提示说什么（实参落
     // 哪个形参槽）全在 erb-parser（`erb-inlay-hints`），宿主零判据——取舍见
     // `monaco/kojo-inlay-hints.ts` 与 `plugins/erb-parser/src/inlay-hints.ts` 头注。
     // PS-4：这条腿按版本记忆化（Monaco **每次滚动**都重新问，缺省防抖低到 25ms），
@@ -2853,9 +2535,7 @@ function teardownGlobalProviders(reason: string): void {
         `[editor-providers] ${reason}：注入子通道收账抛错（线程可能残留）：${e instanceof Error ? e.message : String(e)}`,
       );
     }
-    // 糖面的「源行 → 预览行」快表同理换新：键是投影装配出来的那张数组，留着也不脏
-    //（投影换一次就换一张新表 ⇒ 身份变了必然重建），但整套注册拆毁时一并清账最省事也最好读
-    previewRowTables = new WeakMap();
+    // kojo1 糖投影「源行→预览行」快表 previewRowTables 已随糖族删除，无需复位。
     degradedSeams = new Set();
     // 折叠封顶的可见态同理整套换掉：上一套注册留下的"截了尾巴"那句不许挂到下一个 kernel 的文件上
     foldingCaps = new Map();

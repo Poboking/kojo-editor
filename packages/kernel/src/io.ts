@@ -1331,6 +1331,10 @@ export class FileIOServiceImpl implements FileIO {
     this.assertWritable(from);
     this.assertWritable(to);
     await this.bridge.rename(from, to);
+    // 两端内容身份都变了：源路径已不存在，落点换成了源的字节。
+    // 只清文本缓存会让 encoding/eol 判据守着旧落点，下一次 preserve 保存按旧编码写盘。
+    this.forgetPathCaches(from);
+    this.forgetPathCaches(to);
   }
 
   /**
@@ -1344,8 +1348,9 @@ export class FileIOServiceImpl implements FileIO {
   async copyFile(from: string, to: string): Promise<void> {
     this.assertWritable(to);
     await this.bridge.copyFile(from, to);
-    // 落盘内容换了：会话文本缓存必须失效（口径与 writeBytes 逐字相同）
-    this.invalidateTextCache(to);
+    // 落盘内容整个换了：文本 + 编码/EOL 判据 + 指纹/快照全部失效（口径与 writeBytes 逐字相同）。
+    // 旧局只清文本缓存，落点仍按被覆盖前的编码/EOL 保存 ⇒ 数据损坏级破口。
+    this.forgetPathCaches(to);
   }
 
   /**
@@ -1377,7 +1382,8 @@ export class FileIOServiceImpl implements FileIO {
   async removeFile(path: string): Promise<void> {
     this.assertWritable(path);
     await this.trash.moveIntoTrash(path, 'file');
-    this.invalidateTextCache(path);
+    // 文件连同它的编码/EOL 身份一起走了：全部判据失效，同名新文件必须重新探测。
+    this.forgetPathCaches(path);
     // 失效广播（撤销 op 内新建文件的回滚通道）：文件没了，下游缓存同样不许留
     this.publishBinaryChange('unlink', path);
   }
@@ -1416,10 +1422,18 @@ export class FileIOServiceImpl implements FileIO {
     const bytes = await this.bridge.readFileBytes(restored).catch(() => null);
     if (bytes !== null) {
       const { text: raw, encoding } = decodeWithProbe(bytes);
-      this.setMeta(this.encodingCache, pathKey(restored), encoding);
-      this.setMeta(this.eolCache, pathKey(restored), detectEol(raw));
+      const key = pathKey(restored);
+      // 目录条目（readFileBytes 读到的是目录 ⇒ 抛错被 catch 成 null）没有指纹/快照可回填；
+      // 文件条目则与 restoreBackup 逐字同口径：先清再按新真相回填，恢复后首次 preserve 保存
+      // 不必走 ensureFingerprintFromDisk 补捞，少数派换行不再被多数派悄悄抹平。
+      this.invalidateTextCache(restored);
+      this.setMeta(this.encodingCache, key, encoding);
+      this.setMeta(this.eolCache, key, detectEol(raw));
+      this.putEolMap(key, raw);
+      this.putRawBytes(key, bytes);
+    } else {
+      this.invalidateTextCache(restored); // 读不到字节（如目录条目）仍要清掉旧缓存，不留陈旧真相
     }
-    this.invalidateTextCache(restored);
     this.publishBinaryChange('add', restored); // 文件回到盘上（撤销删除）：下游缓存同样要收到（additive，同口径）
     this.log?.info(`回收站条目已恢复：${id} -> ${restored}`);
     return restored;

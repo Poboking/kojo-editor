@@ -16,7 +16,9 @@ import type * as Monaco from '../monaco/entry';
 import type { Kernel } from '@kojo/kernel';
 import type { EditorCodeAction, EditorDocumentSymbol, EditorSymbolLocation } from '@kojo/plugin-api';
 import { matchOpenedPath } from './external-change';
-import { sourceLineToSugar } from './sugar-view';
+// kojo1 封存语法糖语言已删除：`sourceLineToSugar`（糖投影预览行 ↔ 源行换算）随 `./sugar-view`
+// 一并退场；本登记簿只保留 ERB 原文面的归属 / 反查腿（livePanes / owningPaneOf / sourceModelOf /
+// pathForUriAcrossGroups 等语义不变）。
 
 /** 单个打开文件的 model 记录（多标签：model 随标签存续，切换不销毁） */
 export interface ModelEntry {
@@ -47,12 +49,7 @@ export interface PaneCtx {
   editorRef: { current: Monaco.editor.IStandaloneCodeEditor | null };
   entriesRef: { current: Map<string, ModelEntry> };
   filePathRef: { current: string };
-  sugarModelRef: { current: Monaco.editor.ITextModel | null };
-  /**
-   * 屏幕上这份糖投影的「预览行 → 源行」表（`[i]` = 预览第 i+1 行的源行号，1 基；0 = 无源行）。
-   * 与 `sugarModelRef` 同批换上 / 同批清空；空数组 = 还没装配出来，只读动作据此退化而不是猜。
-   */
-  sugarLineMapRef: { current: readonly number[] };
+  // kojo1 糖投影字段 sugarModelRef / sugarLineMapRef 已随糖预览整族删除（见文件头注）。
   pendingActionsRef: { current: Map<string, EditorCodeAction> };
   actionSeqRef: { current: number };
   crumbTreeCacheRef: { current: { path: string; versionId: number; symbols: EditorDocumentSymbol[] } | null };
@@ -158,51 +155,19 @@ export function semanticLegsNow(): SemanticLegs | null {
   return semanticLegs;
 }
 
-/** 跨组反查：哪组的活动编辑器正显示这份 model（糖 model 是派生物，无主 → null） */
+/** 跨组反查：哪组的活动编辑器正显示这份 model（找不到 ⇒ null）。kojo1 糖投影退场后不再有派生物排除。 */
 export function owningPaneOf(model: Monaco.editor.ITextModel): PaneCtx | null {
   for (const ctx of livePanes.values()) {
     const ed = ctx.editorRef.current;
     if (!ed || ed.getModel() !== model) continue;
-    return ctx.sugarModelRef.current === model ? null : ctx;
+    return ctx;
   }
   return null;
 }
 
-/**
- * 这份 model 是不是某实例**正在显示**的糖投影。
- *
- * 与 `owningPaneOf` 是两条相反的判据，别合一条：那条问"这 model 有没有可写的原文主人"
- * （派生物答无），这条问"它是不是投影面"（派生物答有）。**写**类动作只认前者（糖上改一个
- * 字节都是事故）；**读**类动作（跳转、符号、折叠、诊断落点）该认这条——拿着 `sugarLineMapRef`
- * 换算回源就有意义，整条早退才是缺陷。
- */
-export function sugarOwningPaneOf(model: Monaco.editor.ITextModel): PaneCtx | null {
-  for (const ctx of livePanes.values()) {
-    const ed = ctx.editorRef.current;
-    if (!ed || ed.getModel() !== model) continue;
-    return ctx.sugarModelRef.current === model ? ctx : null;
-  }
-  return null;
-}
-
-/** 预览行（1 基）→ 源侧路径 + 行号；映射缺席 = `null`（宁可不出结果，不给一个猜的行号） */
-export function sugarSourceOf(ctx: PaneCtx, previewLine: number): { path: string; line: number } | null {
-  const line = ctx.sugarLineMapRef.current[previewLine - 1];
-  return line === undefined || line <= 0 ? null : { path: ctx.filePathRef.current, line };
-}
-
-/**
- * 源行（1 基）→ 屏幕上这份投影的预览行（1 基）；映射缺席 / 折不回 = `null`。
- *
- * 与 `sugarSourceOf` 是**同一张表**的两个方向（换算判据单源在 `sourceLineToSugar`：精确命中取
- * 第一次出现，源行被折进糖段、没有独立成行时停在"包住它的那段糖"）。
- * 存在的理由：落点类腿在**事件通道**上（`editor.revealLocation` → `EditorPane.applyReveal`）
- * 由那一跳折回，所以取数腿刻意留源坐标；而 Peek 树里点同一枚走的是 Monaco 的**同 model 就地跳**，
- * 一条事件都不发 ⇒ 不在这里折就没有任何人折（见 `monaco/find-references.ts` 的投影面段）。
- */
-export function sugarPreviewLineOf(ctx: PaneCtx, sourceLine: number): number | null {
-  return sourceLineToSugar(ctx.sugarLineMapRef.current, sourceLine);
-}
+// kojo1 封存语法糖语言已删除：糖投影三枚反查 `sugarOwningPaneOf` / `sugarSourceOf` /
+// `sugarPreviewLineOf`（依赖已删的 `sourceLineToSugar` 与 PaneCtx.sugarModelRef /
+// sugarLineMapRef）整条退场；原文面归属统一走 `owningPaneOf` / `sourceModelOf`。
 
 export function focusedCtx(): PaneCtx | null {
   const focused = focusedPaneId ? livePanes.get(focusedPaneId) : undefined;

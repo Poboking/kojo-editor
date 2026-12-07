@@ -48,8 +48,14 @@ export const FUZZ_RSS_BUDGET_MB = 520;
 export const FUZZ_MAX_CHILDREN_PER_SEQUENCE = 30;
 
 /**
- * 夹具表：`real` = 真实语料形状（块嵌套 + 制表符缩进 + 尾随空行，直接取仓库里的 `.kojo` 黄金件）；
+ * 夹具表：`real` = 真实语料形状（块嵌套 + 制表符缩进 + 尾随空行，直接取仓库里的 `.kojo` 长跑件）；
  * `broken` = 故意残缺（错误恢复下的等价才是真等价）。
+ *
+ * real 夹具曾指向 `packages/plugins/kojo-sugar/tests/goldens/corpus-k12-lumia-hasei.kojo`，
+ * 但那份 kojo1 黄金件随 kojo1 封存层一起被 `2a930253` 删除；语法 wasm
+ * `tree-sitter-kojo.wasm` 仍在出货、本闸仍打那条腿，故改指向仓内仍被转译闸使用的
+ * `fixtures/sugar/release-check.kojo`（685 行、真块嵌套，零 ERROR / 零 MISSING，
+ * 与 `error-recovery.test.ts` 的真实语料口径同源）。
  */
 export interface FuzzFixture {
   readonly id: string;
@@ -59,8 +65,8 @@ export interface FuzzFixture {
 
 export const FUZZ_FIXTURES: readonly FuzzFixture[] = [
   {
-    id: 'hasei',
-    path: 'packages/plugins/kojo-sugar/tests/goldens/corpus-k12-lumia-hasei.kojo',
+    id: 'release-check',
+    path: 'fixtures/sugar/release-check.kojo',
     shape: 'real',
   },
   {

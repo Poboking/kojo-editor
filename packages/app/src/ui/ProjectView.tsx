@@ -277,9 +277,8 @@ interface Props {
   /** 重开欢迎标签（命令面板 / 空态水印共用；VSCode 的 Help › Welcome 同位）。 */
   onOpenWelcome?: () => void;
   /**
-   * 宿主追加的壳层命令（K2-MIGRATE-MOUNT）：命令表在这里合并，**注册源仍在宿主**
-   * （`App.tsx` 按开关注入 `kojo2-migrate-entry.ts` 的 `commands()`；开关关 ⇒ 空数组
-   * ⇒ 与接线前逐字一致）。这里只做透传，不认识任何一条命令的语义。
+   * 宿主追加的壳层命令：命令表在这里合并，**注册源仍在宿主**（`App.tsx` 注入）。
+   * 这里只做透传，不认识任何一条命令的语义。
    */
   extraShellCommands?: readonly ShellCommandSpec[];
 }
@@ -663,7 +662,7 @@ export function ProjectView({
    * 快速打开的候选（P2 → W7 NAV-SCOPE → PS-14 候选清单缓存）。
    *
    * 三件事变了形态：**① 不再只有 ERB 索引**——口上域的递归列举把 `.kojo` 这些方言文件
-   * 也带进来（写了半天的糖源文件按 Ctrl+P 搜不到，是"索引即全部"这个假设的账单）；
+   * 也带进来（写了半天的 `.kojo` 源文件按 Ctrl+P 搜不到，是"索引即全部"这个假设的账单）；
    * **② 跟着"只看"走**——选定范围后候选清单就只剩那一处（与另三条通道同一个戳、同一条
    * `pathInScope`；判据不在宿主里重写）。列举失败 ⇒ 退回索引那份，不炸面板。
    * **③ 会话级缓存（PS-14）**——列举源从「effect 每次 [kernel, project] 变化就裸走
@@ -826,20 +825,6 @@ export function ProjectView({
         keybinding: effectiveKeybindingOf('workbench.fixAll'),
         run: () => {
           kernel.bus.emit('editor.fixAll.request', {});
-        },
-      },
-      // 预览开关的命令（含 Ctrl+Alt+T）恒在注册表里：预览已交付为常态功能，
-      // 不再受封存总闸管辖（总闸现在只管 `sealed.ts` 清单里的两只面板）。
-      {
-        // 预览：整份 ERB 投影成 .kojo 写法（只读显示）。命令面板与快捷键都从这里进——
-        // 与工具条按钮同一条意图事件，宿主（EditorPane）是唯一的状态所有者。
-        // 标题跟其余命令同形（裸动宾、无括号，见「切换写作模式」），措辞跟工具条同词
-        // （「.kojo 预览」——命令面板是作者找到这功能的入口，名字必须一致）。
-        id: 'workbench.toggleSugarView',
-        title: '切换 .kojo 预览',
-        keybinding: effectiveKeybindingOf('workbench.toggleSugarView'),
-        run: () => {
-          kernel.bus.emit('editor.sugarView.set', {});
         },
       },
       // G1「看这一行的状态」（2026-10-16 跳到命中状态批）：光标所在那一段 + 那一行
@@ -1320,12 +1305,12 @@ export function ProjectView({
    * 替换执行器装配（R7 搜索替换批）：内核 io 通道（读改写保编码 + 原子写 + 备份，
    * 写允许域由内核强制）+ Monaco live model 通道，随 kernel 生命周期装卸。
    * 未装配时搜索面板的替换入口会被状态机锁住并明示（不静默）。
-   * `nameLedger` = F2 改名用的**同一份**出现点台账判据（`.erb` 索引 + `.kojo` 糖源都走
-   * 这两条腿）：不接则「全部替换」只看得到已开标签里的糖源，检索范围外的同名记号
-   * 没人说出来（W8 XLANG-RENAME 的跨通道回执）。
+   * `nameLedger` = F2 改名用的**同一份**出现点台账判据（ERB 反向索引腿）：不接则
+   * 「全部替换」只看得到已开标签里的记号，检索范围外的同名记号没人说出来
+   * （W8 XLANG-RENAME 的跨通道回执）。
    * `journal` = 闭文件批量替换进操作账（2026-10-18 undo 覆盖批，additive 可选）：
-   * 与 sav-parser / ui-sugar-editor 的 `tryInject` 同款降级——kernel.ops 缺席时替换
-   * 照旧（旧行为），只是不进操作历史。
+   * 与 sav-parser 的 `tryInject` 同款降级——kernel.ops 缺席时替换照旧（旧行为），
+   * 只是不进操作历史。
    */
   useEffect(() => {
     setReplaceRunner(

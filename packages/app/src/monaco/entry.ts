@@ -148,21 +148,17 @@ import 'monaco-editor/editor/common/standaloneStrings.js';
 
 import * as monacoApi from 'monaco-editor/editor/editor.api';
 import { registerJsonLanguage } from './json-language';
-// ZH-D4 回车缩进（on-type 兜底层）：provider 自带语言闸（认不出 id 就沉默），注册面留在装配点
-// 一次性完成。格式化三枚 provider（整篇 / 区间 / ERB 区间）都走宿主 resolve 判据，一律由
+// 格式化 provider（整篇 / 区间 / ERB on-type）都走宿主 resolve 判据，一律由
 // `ui/editor-global-providers.ts` 统一注册——装配点拿不到偏好读取与降级回调，不在这儿另开旁路。
-import { installEnterIndenter } from './kojo-format';
+// 旧 kojo1 回车缩进腿 installEnterIndenter 已随 kojo1 封存语法糖语言删除；`.kojo`(kojo2) 回车
+// on-type 由 `kojo2-indent.ts` 的 installKojo2IndentOnTypeProvider 在装配层无条件承担。
 // 回落台账（纯逻辑、零依赖）：静态引它只为"装载失败也要说出去"这一条路，
 // 结构解析本体（worker + 两枚 wasm）全在下面的动态边界后面
 import { reportStructureDegradation } from './tree-sitter/fallback';
 
 // B 档：`.json` 微型 Monarch（不用 languages/features/json 的 400 KB worker feature）
 registerJsonLanguage(monacoApi);
-// 装配点这枚 on-type provider 与模块同寿（无宿主判据可依，也不随标签装卸），但**句柄必须留在原地**：
-// 返回值一旦丢弃，重复装配就会挂两枚 provider 且没有任何回收入口。
 // 区间格式化（`.kojo` 与 ERB 两枚）都带宿主 resolve 判据，注册面在 `ui/editor-global-providers.ts`。
-const assemblyDisposables = [installEnterIndenter(monacoApi)];
-void assemblyDisposables; // 与模块同寿：不回收，但句柄在此可见（不往 API 面加导出，entry 的类型面必须与 monaco 一致）
 
 // 结构解析叠层（TSIT-M1，实验特性，**默认关**）：**动态取**装配模块。这一条 `import()`
 // 是"关着时逐字不变"的落点——偏好为关时 `./tree-sitter/client`、那枚 worker 与两枚 wasm

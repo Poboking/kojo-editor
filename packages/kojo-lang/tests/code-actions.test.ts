@@ -1,15 +1,22 @@
 /**
- * `@kojo/kojo-lang/code-actions` 的闸（B3j，2026-10-30：一键迁移判据从宿主搬进包）。
+ * `@kojo/kojo-lang/code-actions` 的闸（B3j，2026-10-30：判据从宿主搬进包）。
  *
- * 覆盖：
- * 1. **每类动作正例**：裸旁白 / 裸引号 / 心形（行 + 块）/ 着色 / 随机 / 分支→`# 池` /
- *    当→`# 对照表` / 初回→`@原生` / 补 `否`（表）/ 补 `? 否`（池）/ 补 `[插槽]` / 修缩进 /
+ * 覆盖（2026-12-05 kojo1 退场后）：
+ * 1. **Kojo 2.0 原生动作正例**：补 `否`（表）/ 补 `? 否`（池）/ 补 `[插槽]` / 修缩进 /
  *    语义三条（补 `# 设` / 改声明类型 / 补占位实参）；
  * 2. **应用后 parse 零 error**（表 / 池 / 模板三条另判"目标码在全链编译里消失"）；
  * 3. **不可解析就不产**：真案例 + 注入假 parse / 假 compile；
  * 4. **光标行精确**：请求行不沾诊断行 ⇒ 零动作；沾上 ⇒ 编辑区间逐字对得上；
  * 5. **与搬家前逐字相同**：`GOLDEN` 表是判据还住宿主时（B3j 改动前）跑出来的同一批
- *    输入/输出，逐条 `JSON.stringify` 对拍（见文件尾）。
+ *    输入/输出，逐条 `JSON.stringify` 对拍（见文件尾）；
+ * 6. **kojo1 迁移类动作已退场**：裸旁白 / 裸引号 / 心形 / 着色 / 随机 / 分支 / 当 / 初回
+ *    八枚旧糖迁移码不再认领、光标行不产动作（见 ①–⑥）。
+ *
+ * 退场原因（2026-12-05）：kojo1（`.kojo1` 封存语法糖语言）被判定为错误方向并整条删除，
+ * core 迁移引擎（`packages/kojo-core/src/migrate` 的 `migrateKojoSourceSemantic` /
+ * `classifyV1`）与五枚糖插件整包删除，"旧糖写法 → Kojo 2.0"的一键迁移 quick-fix 随之退场；
+ * parser 仍保留 `core/migration/*`、`core/narrative/bare-*` 诊断作为"已退场、请手写 2.0"的
+ * 静态提示，但不再有机械改写动作。Kojo 2.0 本体的原生修复（⑦–⑮）不受影响、不许退化。
  *
  * 本文件**零 Monaco**：判据只认源码 / 光标行 / 诊断。
  */
@@ -96,205 +103,46 @@ function expectCleanApply(fact: Kojo2CodeActionFact, source: string): string {
 
 /* ============================== 1. 每类动作正例 ============================== */
 
-describe('①裸旁白：补 `>`', () => {
-  const SOURCE = '# 机 开场\n\n她点了点头。\n';
+/* ============================== 1. kojo1 迁移类动作退场（2026-12-05） ============================== */
 
-  it('产出一条 migrate 动作，编辑逐字等于 `> 她点了点头。`，应用后 parse 干净', () => {
-    const facts = factsOf(SOURCE, 3);
-    expect(facts).toHaveLength(1);
-    const fact = facts[0]!;
-    expect(fact.kind).toBe('migrate');
-    expect(KOJO2_CODE_ACTION_KIND_LABELS[fact.kind]).toBe('迁移');
-    expect(fact.code).toBe('core/narrative/bare-narration');
-    expect(fact.edits).toHaveLength(1);
-    expect(fact.edit.range).toEqual({ startLine: 3, startColumn: 1, endLine: 3, endColumn: 7 });
-    expect(fact.edit.newText).toBe('> 她点了点头。');
-    expect(expectParseCleanAfter(fact, SOURCE)).toBe('# 机 开场\n\n> 她点了点头。\n');
-  });
+describe('①–⑥ kojo1 迁移类动作已随 kojo1 整条退场（2026-12-05）', () => {
+  // 八枚旧糖迁移码：parser 仍产出"已退场"诊断作静态提示，但认领清单已移除、候选函数已删，
+  // 光标行一律零动作。退场原因详见文件头。
+  const RETIRED_CASES: readonly {
+    readonly code: string;
+    readonly source: string;
+    readonly line: number;
+  }[] = [
+    { code: 'core/narrative/bare-narration', source: '# 机 开场\n\n她点了点头。\n', line: 3 },
+    { code: 'core/narrative/bare-quote', source: '# 机 开场\n# 视角 我\n\n「……早。」\n', line: 4 },
+    { code: 'core/migration/heart', source: '# 机 开场\n\n心形 微笑\n', line: 3 },
+    { code: 'core/migration/heart', source: '# 机 开场\n\n心形：\n    我：「早。」\n', line: 3 },
+    { code: 'core/migration/color', source: '# 机 开场\n\n着色 0xFF8080：\n    我：「早。」\n', line: 3 },
+    { code: 'core/migration/random', source: '# 机 开场\n\n随机：\n    我：「早。」\n    我：「嗨。」\n', line: 3 },
+    {
+      code: 'core/migration/branch',
+      source: '# 机 开场\n# 视角 我\n\n分支：\n    [数值 < 100]\n        「早。」\n    [其他]\n        「嗨。」\n',
+      line: 4,
+    },
+    {
+      code: 'core/migration/switch',
+      source: '# 机 开场\n\n当 数值：\n    是 1：\n        早。\n    否则：\n        嗨。\n',
+      line: 3,
+    },
+    { code: 'core/migration/ask', source: '# 机 开场\n\n初回：\n    我：「早。」\n', line: 3 },
+  ];
 
-  it('缩进体里的裸旁白保持原缩进（不把旁白搬到顶层）', () => {
-    const source = '# 机 开场\n\n? 数值 == 1\n    她点了点头。\n? 否\n    > b\n';
-    const facts = factsOf(source, 4);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.edit.newText).toBe('    > 她点了点头。');
-    expect(expectParseCleanAfter(facts[0]!, source)).toContain('\n    > 她点了点头。\n');
-  });
+  for (const testCase of RETIRED_CASES) {
+    it(`${testCase.code}：已移出认领清单，诊断行不产 migrate 动作`, () => {
+      expect(KOJO2_CODE_ACTION_CODES.has(testCase.code), `${testCase.code} 应已移出认领清单`).toBe(
+        false,
+      );
+      expect(factsOf(testCase.source, testCase.line)).toEqual([]);
+    });
+  }
 
   it('光标行不沾诊断行 ⇒ 零动作（`Ctrl+.` 落在别处不该冒出一条改写）', () => {
-    expect(factsOf(SOURCE, 1)).toEqual([]);
-  });
-});
-
-describe('②裸引号：补说话人', () => {
-  it('文件有 `# 视角` ⇒ 说话人用 `我`（§7.1 的默认说话人）', () => {
-    const source = '# 机 开场\n# 视角 我\n\n「……早。」\n';
-    const facts = factsOf(source, 4);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.code).toBe('core/narrative/bare-quote');
-    expect(facts[0]!.edit.newText).toBe('我：「「……早。」」');
-    expect(expectParseCleanAfter(facts[0]!, source)).toBe('# 机 开场\n# 视角 我\n\n我：「「……早。」」\n');
-  });
-
-  it('没有 `# 视角` 也没有兜底说话人 ⇒ 不产（不编一个作者没说过的名字）', () => {
-    expect(factsOf('# 机 开场\n\n「……早。」\n', 3)).toEqual([]);
-  });
-
-  it('`speaker` 兜底给定时照用（宿主可从工程配置拿角色名）', () => {
-    const source = '# 机 开场\n\n「……早。」\n';
-    const facts = factsOf(source, 3, { speaker: '你' });
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.edit.newText).toBe('你：「「……早。」」');
-  });
-});
-
-describe('③心形：行尾 `(心形)`', () => {
-  it('单行 `心形 微笑` ⇒ `> 微笑(心形)`', () => {
-    const source = '# 机 开场\n\n心形 微笑\n';
-    const facts = factsOf(source, 3);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.code).toBe('core/migration/heart');
-    expect(facts[0]!.edit.newText).toBe('> 微笑(心形)');
-    expect(expectParseCleanAfter(facts[0]!, source)).toBe('# 机 开场\n\n> 微笑(心形)\n');
-  });
-
-  it('`心形：` 块 ⇒ 摘块头 + 逐行补提示（体上提一级）', () => {
-    const source = '# 机 开场\n\n心形：\n    我：「早。」\n    > 她笑了。\n';
-    const facts = factsOf(source, 3);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.span).toEqual({ startLine: 3, endLine: 5 });
-    expect(facts[0]!.edit.newText).toBe('我：「早。」(心形)\n> 她笑了。(心形)');
-    expect(expectParseCleanAfter(facts[0]!, source)).toBe(
-      '# 机 开场\n\n我：「早。」(心形)\n> 她笑了。(心形)\n',
-    );
-  });
-
-  it('块体里混入控制流 ⇒ 整块不产（说不清就不动）', () => {
-    const source = '# 机 开场\n\n心形：\n    ? 数值 == 1\n        > a\n';
-    expect(factsOf(source, 3)).toEqual([]);
-  });
-});
-
-describe('④着色 / 随机 / 初回：整块搬 core 产物', () => {
-  it('`着色 0xFF8080：` ⇒ `@着色 0xFF8080`（体原样）', () => {
-    const source = '# 机 开场\n\n着色 0xFF8080：\n    我：「早。」\n';
-    const facts = factsOf(source, 3);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.code).toBe('core/migration/color');
-    expect(facts[0]!.edit.newText).toBe('@着色 0xFF8080\n    我：「早。」');
-    expect(expectParseCleanAfter(facts[0]!, source)).toBe('# 机 开场\n\n@着色 0xFF8080\n    我：「早。」\n');
-  });
-
-  it('`随机：` ⇒ `@随机`（多行候选自动包 `@组`）', () => {
-    const source = '# 机 开场\n\n随机：\n    我：「早。」\n    我：「嗨。」\n';
-    const facts = factsOf(source, 3);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.code).toBe('core/migration/random');
-    expect(facts[0]!.edit.newText).toBe(
-      '@随机\n    @组\n        我：「早。」\n    @组\n        我：「嗨。」',
-    );
-    expect(expectParseCleanAfter(facts[0]!, source)).toContain('@随机\n');
-  });
-
-  it('`初回：` ⇒ `@原生` 围栏（块内逐行搬、深一级）', () => {
-    const source = '# 机 开场\n\n初回：\n    我：「早。」\n';
-    const facts = factsOf(source, 3);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.code).toBe('core/migration/ask');
-    expect(facts[0]!.edit.newText).toBe('@原生\n    初回：\n        我：「早。」');
-    expect(expectParseCleanAfter(facts[0]!, source)).toBe(
-      '# 机 开场\n\n@原生\n    初回：\n        我：「早。」\n',
-    );
-  });
-});
-
-describe('⑤分支 → `# 池`（提升声明 + 原处引用）', () => {
-  const SOURCE =
-    '# 机 开场\n# 视角 我\n\n分支：\n    [数值 < 100]\n        「早。」\n    [其他]\n        「嗨。」\n';
-
-  it('一段合成编辑：`# 池` 声明 + `? 否` 兜底 + `! 迁移池1` 引用', () => {
-    const facts = factsOf(SOURCE, 4);
-    expect(facts).toHaveLength(1);
-    const fact = facts[0]!;
-    expect(fact.code).toBe('core/migration/branch');
-    expect(fact.edits).toHaveLength(1);
-    expect(fact.edit.newText).toBe(
-      '# 池 迁移池1\n    ? 数值 < 100\n        我：「「早。」」\n    ? 否\n        我：「「嗨。」」\n\n! 迁移池1',
-    );
-    const after = expectParseCleanAfter(fact, SOURCE);
-    expect(after).toContain('! 迁移池1\n');
-    expect(after).not.toContain('分支：');
-  });
-
-  it('声明区在别处（正文在块前）⇒ 两段编辑：声明插进声明区、原块换成引用行', () => {
-    const source =
-      '# 机 开场\n# 视角 我\n\n> 前言\n\n当 数值：\n    是 1：\n        早。\n    否则：\n        嗨。\n';
-    const facts = factsOf(source, 6);
-    expect(facts).toHaveLength(1);
-    const fact = facts[0]!;
-    expect(fact.edits).toHaveLength(2);
-    expect(fact.edits[0]!.range.startLine).toBe(4);
-    expect(fact.edits[0]!.newText).toBe(
-      '# 对照表 迁移表1 依据 数值\n    1 -> 早。\n    否 -> 嗨。\n\n> 前言',
-    );
-    expect(fact.edits[1]!.range).toEqual({ startLine: 6, startColumn: 1, endLine: 10, endColumn: 11 });
-    expect(fact.edits[1]!.newText).toBe('> {迁移表1}');
-    const after = expectParseCleanAfter(fact, source);
-    expect(after).toBe(
-      '# 机 开场\n# 视角 我\n\n# 对照表 迁移表1 依据 数值\n    1 -> 早。\n    否 -> 嗨。\n\n> 前言\n\n> {迁移表1}\n',
-    );
-  });
-
-  it('声明区含 `# 方言`（单行声明）⇒ 提升的 `# 对照表` 插在它**之后**，不拆散单行声明组', () => {
-    const source =
-      '# 机 开场\n# 视角 我\n# 方言 erafl\n\n当 数值：\n    是 1：\n        早。\n    否则：\n        嗨。\n';
-    const facts = factsOf(source, 5);
-    expect(facts).toHaveLength(1);
-    const fact = facts[0]!;
-    expect(fact.edits).toHaveLength(1);
-    const after = expectParseCleanAfter(fact, source);
-    expect(after).toBe(
-      '# 机 开场\n# 视角 我\n# 方言 erafl\n\n# 对照表 迁移表1 依据 数值\n    1 -> 早。\n    否 -> 嗨。\n\n> {迁移表1}\n',
-    );
-    // `# 方言` 仍在单行声明组里（不被新声明隔到后面）
-    expect(after.indexOf('# 方言 erafl')).toBeLessThan(after.indexOf('# 对照表 迁移表1'));
-  });
-
-  it('`分支：` 缺兜底标签 ⇒ core 语义升级层 decline ⇒ 零动作', () => {
-    const source = '# 机 开场\n# 视角 我\n\n分支：\n    [数值 < 100]\n        「早。」\n';
-    expect(factsOf(source, 4)).toEqual([]);
-  });
-});
-
-describe('⑥当 → `# 对照表`', () => {
-  it('数值分档改写：值列 = 原分支正文，引用点写 `{表名}`', () => {
-    const source = '# 机 开场\n\n当 数值：\n    是 1：\n        早。\n    否则：\n        嗨。\n';
-    const facts = factsOf(source, 3);
-    expect(facts).toHaveLength(1);
-    const fact = facts[0]!;
-    expect(fact.code).toBe('core/migration/switch');
-    expect(fact.edit.newText).toBe(
-      '# 对照表 迁移表1 依据 数值\n    1 -> 早。\n    否 -> 嗨。\n\n> {迁移表1}',
-    );
-    expect(expectParseCleanAfter(fact, source)).toContain('> {迁移表1}\n');
-  });
-
-  it('臂正文是旁白（`> …`）⇒ 表值列装不下 ⇒ 零动作', () => {
-    const source = '# 机 开场\n\n当 数值：\n    是 1：\n        > 早。\n    否则：\n        > 嗨。\n';
-    expect(factsOf(source, 3)).toEqual([]);
-  });
-
-  it('块嵌在 `?` 分支里 ⇒ 声明仍提升到顶层声明区、引用行留在原缩进', () => {
-    const source =
-      '# 机 开场\n# 视角 我\n\n? 数值 == 1\n    当 数值：\n        是 1：\n            早。\n        否则：\n            嗨。\n? 否\n    > 别的\n';
-    const facts = factsOf(source, 5);
-    expect(facts).toHaveLength(1);
-    const fact = facts[0]!;
-    expect(fact.edits).toHaveLength(2);
-    expect(fact.edits[0]!.range.startLine).toBe(4); // 第一条正文行 = `? 数值 == 1`
-    expect(fact.edits[1]!.newText).toBe('    > {迁移表1}');
-    const after = expectParseCleanAfter(fact, source);
-    expect(after).toContain('\n# 对照表 迁移表1 依据 数值\n');
-    expect(after).toContain('\n    > {迁移表1}\n');
+    expect(factsOf('# 机 开场\n\n她点了点头。\n', 1)).toEqual([]);
   });
 });
 
@@ -444,13 +292,21 @@ describe('⑩不可解析就不产', () => {
 /* ============================== 3. 诊断关联与筛选 ============================== */
 
 describe('⑪诊断关联 / 码筛选 / 空 span', () => {
-  const SOURCE = '# 机 开场\n\n她点了点头。\n';
+  // 用现存的"补否（表）"动作做关联 / 去重夹具（旧裸旁白迁移码已退场，见 ①–⑥）。
+  const TABLE_SOURCE = '# 机 开场\n\n# 对照表 心情 依据 数值\n    0..99 -> 疏远\n';
 
   it('`fact.diagnostics` 是**同一批对象引用**（宿主据此画关联高亮）', () => {
-    const diagnostics = diagnosticsOf(SOURCE);
-    const facts = kojo2CodeActionFacts({ source: SOURCE, diagnostics, line: 3 });
+    const diagnostics = diagnosticsOf(TABLE_SOURCE);
+    const target = diagnostics.find((diagnostic) => diagnostic.code === 'core/table/missing-default');
+    expect(target).toBeDefined();
+    const facts = kojo2CodeActionFacts({
+      source: TABLE_SOURCE,
+      diagnostics,
+      line: target!.span!.start.line,
+    });
+    expect(facts).toHaveLength(1);
     expect(facts[0]!.diagnostics).toHaveLength(1);
-    expect(facts[0]!.diagnostics[0]).toBe(diagnostics[0]);
+    expect(facts[0]!.diagnostics[0]).toBe(target);
   });
 
   it('不在认领清单里的诊断码 ⇒ 零动作', () => {
@@ -462,23 +318,25 @@ describe('⑪诊断关联 / 码筛选 / 空 span', () => {
         span: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } },
       },
     ];
-    expect(kojo2CodeActionFacts({ source: SOURCE, diagnostics, line: 1 })).toEqual([]);
+    expect(kojo2CodeActionFacts({ source: TABLE_SOURCE, diagnostics, line: 1 })).toEqual([]);
     expect(KOJO2_CODE_ACTION_CODES.has('core/decl/missing-machine')).toBe(false);
   });
 
   it('缺 span 的诊断 ⇒ 零动作（没有落点就没法定位构造）', () => {
     const diagnostics: KojoDiagnostic[] = [
-      { code: 'core/narrative/bare-narration', severity: 'error', message: '桩', span: null },
+      { code: 'core/table/missing-default', severity: 'error', message: '桩', span: null },
     ];
-    expect(kojo2CodeActionFacts({ source: SOURCE, diagnostics, line: 3 })).toEqual([]);
+    expect(kojo2CodeActionFacts({ source: TABLE_SOURCE, diagnostics, line: 3 })).toEqual([]);
   });
 
   it('同一条诊断传两遍 ⇒ 只出一条动作（去重键 = 类别 + 编辑内容）', () => {
-    const diagnostics = diagnosticsOf(SOURCE);
+    const diagnostics = diagnosticsOf(TABLE_SOURCE);
+    const target = diagnostics.find((diagnostic) => diagnostic.code === 'core/table/missing-default');
+    expect(target).toBeDefined();
     const facts = kojo2CodeActionFacts({
-      source: SOURCE,
-      diagnostics: [diagnostics[0]!, diagnostics[0]!],
-      line: 3,
+      source: TABLE_SOURCE,
+      diagnostics: [target!, target!],
+      line: target!.span!.start.line,
     });
     expect(facts).toHaveLength(1);
   });
@@ -734,20 +592,9 @@ describe('⑮显式不产：readonly-target / index-out-of-range / bad-index', (
 /* ============================== 5. 应用后 parse 零 error（总闸） ============================== */
 
 describe('⑯逐类动作：应用后 core parse 零 error', () => {
+  // 仅保留 Kojo 2.0 原生动作；裸旁白 / 心形 / 着色 / 随机 / 分支 / 当 / 初回等迁移夹具
+  // 已随 kojo1 退场（见 ①–⑥）。
   const CASES: readonly { readonly name: string; readonly source: string; readonly line: number }[] = [
-    { name: '裸旁白', source: '# 机 开场\n\n她点了点头。\n', line: 3 },
-    { name: '裸引号', source: '# 机 开场\n# 视角 我\n\n「……早。」\n', line: 4 },
-    { name: '心形行', source: '# 机 开场\n\n心形 微笑\n', line: 3 },
-    { name: '心形块', source: '# 机 开场\n\n心形：\n    我：「早。」\n', line: 3 },
-    { name: '着色块', source: '# 机 开场\n\n着色 0xFF8080：\n    我：「早。」\n', line: 3 },
-    { name: '随机块', source: '# 机 开场\n\n随机：\n    我：「早。」\n    我：「嗨。」\n', line: 3 },
-    {
-      name: '分支池',
-      source: '# 机 开场\n# 视角 我\n\n分支：\n    [数值 < 100]\n        「早。」\n    [其他]\n        「嗨。」\n',
-      line: 4,
-    },
-    { name: '当表', source: '# 机 开场\n\n当 数值：\n    是 1：\n        早。\n    否则：\n        嗨。\n', line: 3 },
-    { name: '初回原生', source: '# 机 开场\n\n初回：\n    我：「早。」\n', line: 3 },
     { name: '补否（表）', source: '# 机 开场\n\n# 对照表 心情 依据 数值\n    0..99 -> 疏远\n', line: 3 },
     {
       name: '补否（池）',
@@ -783,13 +630,16 @@ describe('⑯逐类动作：应用后 core parse 零 error', () => {
 /* ============================== 6. 与搬家前逐字对拍 ============================== */
 
 /**
- * **A/B 金表**：这 18 条输入在 B3j 之前跑的是宿主 `kojo2-code-actions.ts`（判据还住那里），
+ * **A/B 金表**：下列输入在 B3j 之前跑的是宿主 `kojo2-code-actions.ts`（判据还住那里），
  * 输出被逐条抄下来；判据搬进本包之后，同一批输入必须给出**逐字相同**的
  * `{kind,title,code,span,edits}`（`JSON.stringify` 对拍）。
  *
  * 为什么不拿"看起来对"当验收：搬家的危险不是写错逻辑，而是**悄悄改了某条规则的边界**
  * （例如插入点的空行、标题里的片段截断、`refactor` 与 `quickfix` 的分档）。
- * 覆盖全部 15 个认领码。
+ *
+ * 2026-12-05：原 18 条中的 9 条 kojo1 迁移金表（裸旁白 / 裸引号 / 心形 / 着色 / 随机 /
+ * 分支 / 当 / 初回）随迁移类动作退场删除；现存 9 条覆盖 Kojo 2.0 原生 7 个认领码
+ * （表 / 池 / 模板 / 缩进 ×2 / unknown-symbol ×2 / type-mismatch / arg-count）。
  */
 const GOLDEN: readonly {
   readonly name: string;
@@ -797,249 +647,6 @@ const GOLDEN: readonly {
   readonly line: number;
   readonly facts: readonly unknown[];
 }[] = [
-  {
-    name: "裸旁白",
-    source: "# 机 开场\n\n她点了点头。\n",
-    line: 3,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "补旁白锚点 `>`：> 她点了点头。",
-          "code": "core/narrative/bare-narration",
-          "span": {
-            "startLine": 3,
-            "endLine": 3
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 3,
-                "startColumn": 1,
-                "endLine": 3,
-                "endColumn": 7
-              },
-              "newText": "> 她点了点头。"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "裸引号",
-    source: "# 机 开场\n# 视角 我\n\n「……早。」\n",
-    line: 4,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "补说话人 `我`：我：「「……早。」」",
-          "code": "core/narrative/bare-quote",
-          "span": {
-            "startLine": 4,
-            "endLine": 4
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 4,
-                "startColumn": 1,
-                "endLine": 4,
-                "endColumn": 7
-              },
-              "newText": "我：「「……早。」」"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "心形行",
-    source: "# 机 开场\n\n心形 微笑\n",
-    line: 3,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "心形 → 行尾 `(心形)`：> 微笑(心形)",
-          "code": "core/migration/heart",
-          "span": {
-            "startLine": 3,
-            "endLine": 3
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 3,
-                "startColumn": 1,
-                "endLine": 3,
-                "endColumn": 6
-              },
-              "newText": "> 微笑(心形)"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "心形块",
-    source: "# 机 开场\n\n心形：\n    我：「早。」\n",
-    line: 3,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "心形块 → 行尾 `(心形)`（第 3–4 行）",
-          "code": "core/migration/heart",
-          "span": {
-            "startLine": 3,
-            "endLine": 4
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 3,
-                "startColumn": 1,
-                "endLine": 4,
-                "endColumn": 11
-              },
-              "newText": "我：「早。」(心形)"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "着色块",
-    source: "# 机 开场\n\n着色 0xFF8080：\n    我：「早。」\n",
-    line: 3,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "`着色` 块 → `@着色`（第 3–4 行）",
-          "code": "core/migration/color",
-          "span": {
-            "startLine": 3,
-            "endLine": 4
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 3,
-                "startColumn": 1,
-                "endLine": 4,
-                "endColumn": 11
-              },
-              "newText": "@着色 0xFF8080\n    我：「早。」"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "随机块",
-    source: "# 机 开场\n\n随机：\n    我：「早。」\n    我：「嗨。」\n",
-    line: 3,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "`随机：` / `组：` → `@随机` / `@组`（第 3–5 行）",
-          "code": "core/migration/random",
-          "span": {
-            "startLine": 3,
-            "endLine": 5
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 3,
-                "startColumn": 1,
-                "endLine": 5,
-                "endColumn": 11
-              },
-              "newText": "@随机\n    @组\n        我：「早。」\n    @组\n        我：「嗨。」"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "分支池",
-    source: "# 机 开场\n# 视角 我\n\n分支：\n    [数值 < 100]\n        「早。」\n    [其他]\n        「嗨。」\n",
-    line: 4,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "`分支：` → `# 池 迁移池1`（第 4–8 行）",
-          "code": "core/migration/branch",
-          "span": {
-            "startLine": 4,
-            "endLine": 8
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 4,
-                "startColumn": 1,
-                "endLine": 8,
-                "endColumn": 13
-              },
-              "newText": "# 池 迁移池1\n    ? 数值 < 100\n        我：「「早。」」\n    ? 否\n        我：「「嗨。」」\n\n! 迁移池1"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "当表",
-    source: "# 机 开场\n\n当 数值：\n    是 1：\n        早。\n    否则：\n        嗨。\n",
-    line: 3,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "`当` → `# 对照表 迁移表1`（第 3–7 行）",
-          "code": "core/migration/switch",
-          "span": {
-            "startLine": 3,
-            "endLine": 7
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 3,
-                "startColumn": 1,
-                "endLine": 7,
-                "endColumn": 11
-              },
-              "newText": "# 对照表 迁移表1 依据 数值\n    1 -> 早。\n    否 -> 嗨。\n\n> {迁移表1}"
-            }
-          ]
-        }
-      ],
-  },
-  {
-    name: "初回原生",
-    source: "# 机 开场\n\n初回：\n    我：「早。」\n",
-    line: 3,
-    facts: [
-        {
-          "kind": "migrate",
-          "title": "`初回 / 询问 / 确认` → `@原生`（第 3–4 行）",
-          "code": "core/migration/ask",
-          "span": {
-            "startLine": 3,
-            "endLine": 4
-          },
-          "edits": [
-            {
-              "range": {
-                "startLine": 3,
-                "startColumn": 1,
-                "endLine": 4,
-                "endColumn": 11
-              },
-              "newText": "@原生\n    初回：\n        我：「早。」"
-            }
-          ]
-        }
-      ],
-  },
   {
     name: "补否（表）",
     source: "# 机 开场\n\n# 对照表 心情 依据 数值\n    0..99 -> 疏远\n",

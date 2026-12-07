@@ -79,8 +79,10 @@ describe('内联补全契约的入口形状', () => {
     const keys = Object.values(WellKnownServices) as string[];
     expect(keys.filter((k) => k.startsWith('completion'))).toEqual([]);
     expect(keys.filter((k) => /inline/i.test(k))).toEqual([]);
-    // 反空匹配自证：这张表确实在扫（今天 12 枚键），别把"没扫到"当成"没有第二条入口"
-    expect(keys.length).toBeGreaterThanOrEqual(10);
+    // 反空匹配自证：这张表确实在扫（2026-12-05 kojo1 退场后静态通用服务键面 = 9 枚；
+    // 糖插件的 sugar.* 键本就是插件内字符串、不在此枚举，随糖插件整包删除），
+    // 别把"没扫到"当成"没有第二条入口"。精确钉死：新增 / 删除通用键须在此显式改数并写明原因。
+    expect(keys.length).toBe(9);
   });
 
   it('`ui.editor.languageService` 的判别成员里**没有**内联补全（同一能力不许两条路径）', () => {

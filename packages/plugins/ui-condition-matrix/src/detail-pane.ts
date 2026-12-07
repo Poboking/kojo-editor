@@ -31,8 +31,6 @@ export function renderDetail(opts: {
   detailH: number | null;
   detailRef: { current: { clientHeight: number } | null };
   emitReveal: (target: RevealTarget) => void;
-  fillMode: boolean;
-  fillSelected: boolean;
 }): ReactNode {
   const {
     matrix,
@@ -41,8 +39,6 @@ export function renderDetail(opts: {
     detailH,
     detailRef,
     emitReveal,
-    fillMode,
-    fillSelected,
   } = opts;
   const detailProps = {
     className: 'cm-detail',
@@ -78,9 +74,7 @@ export function renderDetail(opts: {
           { className: 'cm-detail-count' },
           `${selCell.count} 处响应`,
         ),
-        fillMode
-          ? createElement('span', { className: 'cm-detail-fillhint dim' }, '已有响应 · 不参与填空')
-          : null,
+        null,
       ),
       comps.length > 0
         ? createElement(
@@ -152,16 +146,11 @@ export function renderDetail(opts: {
         createElement('span', { className: 'cm-detail-sep dim' }, '·'),
         createElement('span', { className: 'cm-detail-col' }, selColumnLabel),
         createElement('span', { className: 'cm-detail-gap' }, '空缺'),
-        fillSelected
-          ? createElement('span', { className: 'cm-detail-filled' }, '已选入填空')
-          : null,
       ),
       createElement(
         'div',
         { className: 'cm-detail-gap-note dim' },
-        fillMode
-          ? '这个口上包在该时机还没有针对此状态的响应。已选入的格会一起生成模板；点格子可取消。'
-          : '这个口上包在该时机还没有针对此状态的响应。开启「填格子」后点它即可选中。',
+        '这个口上包在该时机还没有针对此状态的响应。',
       ),
       comps.length > 0
         ? createElement(
@@ -191,9 +180,7 @@ export function renderDetail(opts: {
       createElement(
         'span',
         { className: 'dim' },
-        fillMode
-          ? '空白格已变为可勾选：点一下选中、再点取消；选好后在下方生成模板。'
-          : '已填色的格可看到响应函数与比较条件；开启「填格子」后可勾选空白格生成模板。',
+        '已填色的格可看到响应函数与比较条件；空白格 = 该时机还没有响应。',
       ),
       createElement(
         'div',

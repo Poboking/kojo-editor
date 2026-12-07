@@ -13,13 +13,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { KOJO_TUTORIAL, SUGAR_TUTORIAL, TUTORIALS, type Tutorial } from '../src/tutorial-content';
+import { KOJO_TUTORIAL, TUTORIALS, type Tutorial } from '../src/tutorial-content';
 import { KOJO2_TUTORIAL } from '../src/tutorial-content-kojo2';
 import { ERATW_EVENT_NAMES } from '../src/kojo2/event-catalog';
 import {
   KOJO2_TUTORIAL_OVERLAY_ID,
   KOJO_TUTORIAL_OVERLAY_ID,
-  SUGAR_TUTORIAL_OVERLAY_ID,
   createTutorialOverlay,
   splitHeadingMarker,
 } from '../src/tutorial-overlay';
@@ -38,17 +37,13 @@ function tutorialText(t: Tutorial): string {
 }
 
 describe('教程内容（E6）', () => {
-  it('四本教程 id / title 正确，且 TUTORIALS 索引与单例一致', () => {
-    expect(TUTORIALS.sugar).toBe(SUGAR_TUTORIAL);
+  it('三本教程 id / title 正确，且 TUTORIALS 索引与单例一致', () => {
     expect(TUTORIALS.kojo).toBe(KOJO_TUTORIAL);
     expect(TUTORIALS.kojo2).toBe(KOJO2_TUTORIAL);
-    expect(SUGAR_TUTORIAL.id).toBe('sugar');
     expect(KOJO_TUTORIAL.id).toBe('kojo');
     expect(KOJO2_TUTORIAL.id).toBe('kojo2');
-    expect(SUGAR_TUTORIAL.title).toBe('.kojo1 语言教程');
     expect(KOJO_TUTORIAL.title).toBe('口上教程');
     expect(KOJO2_TUTORIAL.title).toBe('Kojo 2.0 语言教程');
-    expect(SUGAR_TUTORIAL.lead.length).toBeGreaterThan(0);
     expect(KOJO_TUTORIAL.lead.length).toBeGreaterThan(0);
     expect(KOJO2_TUTORIAL.lead.length).toBeGreaterThan(0);
   });
@@ -58,31 +53,29 @@ describe('教程内容（E6）', () => {
    * 少一本就是某路入口点了拿不到正文（静默），多一本就是 `Record<TutorialId, Tutorial>` 编译不过。
    * 顺带钉住"旧两本提到的 2.0 教程名 = 真源 title 字面"，指路句与接线名不许各写一份。
    */
-  it('TUTORIALS 键表恰好四本，且指路句里的 2.0 教程名就是正源 title', () => {
-    expect(Object.keys(TUTORIALS).sort()).toEqual(['kojo', 'kojo2', 'reference', 'sugar']);
-    for (const t of [SUGAR_TUTORIAL, KOJO_TUTORIAL]) {
+  it('TUTORIALS 键表恰好三本，且指路句里的 2.0 教程名就是正源 title', () => {
+    expect(Object.keys(TUTORIALS).sort()).toEqual(['kojo', 'kojo2', 'reference']);
+    for (const t of [KOJO_TUTORIAL]) {
       expect(tutorialText(t), `${t.title} 的 2.0 指路名与正源 title 不一致`).toContain(KOJO2_TUTORIAL.title);
     }
   });
 
-  it.each([SUGAR_TUTORIAL, KOJO_TUTORIAL, KOJO2_TUTORIAL])('$title：节数 ≥ 6，标题非空且互不重复', (t) => {
+  it.each([KOJO_TUTORIAL, KOJO2_TUTORIAL])('$title：节数 ≥ 6，标题非空且互不重复', (t) => {
     expect(t.sections.length).toBeGreaterThanOrEqual(6);
     const headings = t.sections.map((s) => s.heading);
     for (const h of headings) expect(h.trim().length).toBeGreaterThan(0);
     expect(new Set(headings).size).toBe(headings.length);
   });
 
-  it.each([SUGAR_TUTORIAL, KOJO_TUTORIAL, KOJO2_TUTORIAL])('$title：每节段落非空、样例给定字段合法', (t) => {
+  it.each([KOJO_TUTORIAL, KOJO2_TUTORIAL])('$title：每节段落非空、样例给定字段合法', (t) => {
     for (const s of t.sections) {
       expect(s.paragraphs.length).toBeGreaterThan(0);
       for (const p of s.paragraphs) expect(p.trim().length).toBeGreaterThan(0);
       for (const sample of s.samples ?? []) {
         expect(sample.kojo.trim().length).toBeGreaterThan(0);
         expect(sample.kojo).not.toContain('undefined');
-        if (sample.erb !== undefined) {
-          expect(sample.erb.trim().length).toBeGreaterThan(0);
-          expect(sample.erb).not.toContain('undefined');
-        }
+        // 2.0 不落盘 ERB：任何教程都不许给产物样张（字段类型封死为 never）
+        expect(sample.erb).toBeUndefined();
       }
       // 对照表的渲染前提：行长必须等于列数（2.0 那本的⑬就靠这张表）
       for (const table of s.tables ?? []) {
@@ -91,53 +84,9 @@ describe('教程内容（E6）', () => {
     }
   });
 
-  it('.kojo 语言教程：样例 ≥ 24（每种写法都要有对照实例；E12 覆盖面重校后的底线）', () => {
-    const samples = SUGAR_TUTORIAL.sections.flatMap((s) => s.samples ?? []);
-    expect(samples.length).toBeGreaterThanOrEqual(24);
-    for (const sample of samples) expect(sample.kojo.trim().length).toBeGreaterThan(0);
-  });
-
-  /**
-   * 覆盖面底线（E12）：教程声称"每种写法都摊开"，那这几样现行实现里的写法就必须在场。
-   * 钉**出现**而不是钉表述——表述归文风纪律管，漏了某项能力才是这里要抓的。
-   */
-  it('.kojo 语言教程覆盖现行实现的全部写法面（含 HK-11 查表与 HK-12 五钩子）', () => {
-    const text = tutorialText(SUGAR_TUTORIAL);
-    for (const surface of [
-      '选项', // §3.7 选项块
-      '自定指令', // HK-12 五钩子
-      '可否使用', // HK-12 可选钩子
-      'Train.csv', // HK-11② 指令中文名查表（数据源口径）
-      '至少', // §4.3 中文运算符
-      '隐藏情景', // §3.2 时机内子句
-      '别名', // §3.1 / §3.8
-      '空行', // §3.3 v1.4
-      '分支', // §3.11 规则池（条件即注解）
-      '[其他]', // §3.11 兜底分支
-    ]) {
-      expect(text, `.kojo 语言教程漏了写法面：${surface}`).toContain(surface);
-    }
-  });
-
-  /**
-   * Kojo 2.0 现实口径（2026-10-21 现实批）——这里钉的全是**必须逐字在场**，一条没放宽。
-   *
-   * ① 口上教程里那段档位说明与其余 lane 用的是**同一段字面**：三份教程各写各的"怎么切档"
-   *    是最难查的漂移（读者会在两本里读到两种操作），所以整段按字符串钉死；
-   * ② 两份教程都得把读者指到「Kojo 2.0 语言教程」，并说清自己教的是 v1——只有一份教程
-   *    承认 2.0 存在，另一本就会把人留在旧写法里还以为学全了；
-   * ③ 指路句里的教程名一律用**现行 title 字面**（`.kojo 语言教程` 由常量给，不许另抄）。
-   */
-  it('两份教程都交代 2.0 定位，且档位口径逐字统一', () => {
-    const tierText =
-      '今天默认档位是「2.0 默认」（保底档）：`.kojo` 就是 kojo（2.0）的源，新装的编辑器打开 `.kojo` 走的就是这一套；`.kojo1` 是封存的 kojo1 旧写法，默认按纯文本打开，要看它得在设置页把档位切到「双轨」或「只认 v1」。切档后 kojo1 的配套功能要重开项目或重载窗口才装上（编辑器会提示，不会静默）。';
-    expect(tutorialText(KOJO_TUTORIAL), '口上教程缺档位口径（或被人改写了字面）').toContain(tierText);
-    for (const t of [SUGAR_TUTORIAL, KOJO_TUTORIAL]) {
-      const text = tutorialText(t);
-      expect(text, `${t.title} 没指向「Kojo 2.0 语言教程」`).toContain('Kojo 2.0 语言教程');
-      expect(text, `${t.title} 没交代自己讲的是 v1 / 两门分开`).toContain('v1');
-      expect(text, `${t.title} 的指路句没用 .kojo 教程的现行标题`).toContain(SUGAR_TUTORIAL.title);
-    }
+  it('口上教程把读者指向「Kojo 2.0 语言教程」（现行 title 字面）', () => {
+    const text = tutorialText(KOJO_TUTORIAL);
+    expect(text, '口上教程没指向「Kojo 2.0 语言教程」').toContain(KOJO2_TUTORIAL.title);
   });
 
   /**
@@ -155,12 +104,12 @@ describe('教程内容（E6）', () => {
    * 两门语言的标点口径不许混在一句里：v1 的块头以全角冒号结尾是**对的**，2.0 的声明标题
    * 不写冒号也是**对的**（设计稿 §4.13），所以钉的是"两句都在场且各自归属清楚"。
    */
-  it('口上教程⑦按语言分开写标点口径（v1 块头带冒号 / 2.0 声明不写冒号）', () => {
+  it('口上教程⑦写的是 2.0 声明口径（声明不写冒号 / 台词冒号固定全角）', () => {
     const s7 = KOJO_TUTORIAL.sections.find((s) => s.heading.startsWith('⑦'));
     const text = s7 ? [s7.heading, ...s7.paragraphs].join('\n') : '';
     expect(text, '⑦ 节不见了').not.toBe('');
-    expect(text).toContain('以全角冒号结尾');
-    expect(text).toContain('声明标题不写冒号');
+    expect(text).toContain('声明不写冒号');
+    expect(text).toContain('固定全角');
     expect(text).toContain('# 机');
   });
 
@@ -170,8 +119,7 @@ describe('教程内容（E6）', () => {
    * 2.0 接线批起，`kojo2` 那本同判（三本散文共一条底线）。
    */
   it('三本教程都不提已封存的三件（.kojo 预览 / .kojo 转译检查 / 归档浏览器）', () => {
-    const all =
-      tutorialText(SUGAR_TUTORIAL) + tutorialText(KOJO_TUTORIAL) + tutorialText(KOJO2_TUTORIAL);
+    const all = tutorialText(KOJO_TUTORIAL) + tutorialText(KOJO2_TUTORIAL);
     for (const sealed of ['.kojo 预览', '.kojo 转译检查', '归档浏览器', '糖视图', '语法糖视图', '糖预览']) {
       expect(all, `教程里出现了已封存功能：${sealed}`).not.toContain(sealed);
     }
@@ -208,16 +156,27 @@ describe('教程内容（E6）', () => {
  * 从里面截；它的同源守卫（十一份 `.kojo2` 夹具 + "零 erb 样张"）在
  * `tests/tutorial-content-kojo2.test.ts`，两处合起来才是四本全覆盖。
  */
-const sugarFixture = (name: string): string =>
-  fileURLToPath(new URL(`../../../../fixtures/sugar/${name}`, import.meta.url));
+/** 相对本测试文件起算（**不许手拆 `import.meta.url.pathname`**：中文路径 checkout 会必红） */
+const fixtureUrl = (relative: string): string => fileURLToPath(new URL(relative, import.meta.url));
 
-/** `.kojo` 侧允许的全部出处 */
-const KOJO_FIXTURE_PATHS = ['teaching-full.kojo', 'release-check.kojo', 'sample-310.kojo'].map(sugarFixture);
-/** `.ERB` 侧允许的全部出处（只含有 golden 的那两份） */
-const ERB_FIXTURE_PATHS = ['teaching-full.expected.erb', 'release-check.expected.erb'].map(sugarFixture);
+/** `.kojo` 侧允许的全部出处：口上教程的样张只许从这些 2.0 夹具里截 */
+const KOJO_FIXTURE_PATHS: readonly string[] = [
+  '../../../kojo-core/tests/fixtures/kojo2-canonical.kojo2',
+  '../../../kojo-core/tests/fixtures/e2e/canonical.kojo2',
+  '../../../kojo-core/tests/fixtures/e2e/machine.kojo2',
+  '../../../kojo-core/tests/fixtures/e2e/random.kojo2',
+  '../../../kojo-core/tests/fixtures/migrate/mechanical.kojo2',
+  '../../../kojo-core/tests/fixtures/migrate/semantic.kojo2',
+  '../../../kojo-conformance/tests/fixtures/basic.kojo2',
+  '../../../kojo-conformance/tests/fixtures/color.kojo2',
+  '../../../kojo-conformance/tests/fixtures/language-shared/narrative.kojo2',
+  '../../../app/tests/fixtures/kojo2/completion.kojo2',
+  '../../../app/tests/fixtures/kojo2/hover-definition.kojo2',
+  '../../../app/tests/fixtures/kojo2/sourcemap-preview.kojo2',
+].map(fixtureUrl);
 
 /** 读若干份样例并按行归一后并成一集：去 BOM、统一换行、去行首空白、丢空行 */
-function fixtureLineSet(paths: string[]): Set<string> {
+function fixtureLineSet(paths: readonly string[]): Set<string> {
   const lines = new Set<string>();
   for (const path of paths) {
     for (const line of readFileSync(path, 'utf8')
@@ -242,9 +201,8 @@ function driftedLines(sample: string, allowed: Set<string>): string[] {
 
 describe('教程样例溯源守卫（E10 立、E12 扩来源，宽松口径）', () => {
   const kojoLines = fixtureLineSet(KOJO_FIXTURE_PATHS);
-  const erbLines = fixtureLineSet(ERB_FIXTURE_PATHS);
 
-  it.each([SUGAR_TUTORIAL, KOJO_TUTORIAL])('$title：每条 kojo 样例行都能在允许的 .kojo 出处里逐字找到', (t) => {
+  it.each([KOJO_TUTORIAL])('$title：每条 kojo 样例行都能在允许的 2.0 出处里逐字找到', (t) => {
     const drift: string[] = [];
     for (const s of t.sections) {
       for (const sample of s.samples ?? []) {
@@ -254,45 +212,25 @@ describe('教程样例溯源守卫（E10 立、E12 扩来源，宽松口径）',
     expect(drift).toEqual([]);
   });
 
-  it.each([SUGAR_TUTORIAL, KOJO_TUTORIAL])('$title：每条 erb 样例行都能在 .ERB golden 里逐字找到', (t) => {
-    const drift: string[] = [];
-    for (const s of t.sections) {
-      for (const sample of s.samples ?? []) {
-        if (sample.erb === undefined) continue;
-        for (const line of driftedLines(sample.erb, erbLines)) drift.push(`${s.heading} → ${line}`);
-      }
-    }
-    expect(drift).toEqual([]);
-  });
-
   it('守卫自身是有效的（每个改字都能抓到，且有真实命中）', () => {
     // 正样本：样例里真实存在的行（含「去掉公共缩进」的写法）必须通过
-    expect(driftedLines('    「……嗯？是谁？」', kojoLines)).toEqual([]);
-    expect(driftedLines('「……嗯？是谁？」', kojoLines)).toEqual([]);
-    // E12 新接进来的两份出处也必须真的被读进集合（不是"路径写了但没并进来"）
-    expect(driftedLines('「要不要赛点钱？」', kojoLines)).toEqual([]); // release-check.kojo
-    expect(driftedLines('自定指令 赛钱 可否使用: 她的好感度 至少 50 计数器不发: 她的好感度 至少 90：', kojoLines)).toEqual(
-      [],
-    ); // release-check.kojo
-    expect(driftedLines('    {她的胆怯 ? "眼眶里浮起一点泪光。" : ""}', kojoLines)).toEqual([]); // sample-310.kojo
-    expect(driftedLines('INPUTS', erbLines)).toEqual([]); // release-check.expected.erb
-    expect(driftedLines('@KOJO_发版检查_COM_NAME_K145_270', erbLines)).toEqual([]); // 同上
+    expect(driftedLines('    # 机 初见', kojoLines)).toEqual([]);
+    expect(driftedLines('> 晨光透过鸟居。', kojoLines)).toEqual([]);
+    expect(driftedLines('灵梦：「你今天来得挺早嘛。」', kojoLines)).toEqual([]);
     // 负样本：改一个字就必须被抓出，防止守卫退化成"永远通过"
-    expect(driftedLines('    「……嗯？是谁！」', kojoLines)).not.toEqual([]);
-    expect(driftedLines('PRINTFORMW 「……嗯？是谁！」', erbLines)).not.toEqual([]);
-    expect(driftedLines('自定指令 赛钱 可否使用: 她的好感度 至少 51', kojoLines)).not.toEqual([]);
+    expect(driftedLines('> 晨光透过鸟居！', kojoLines)).not.toEqual([]);
+    expect(driftedLines('灵梦：「你今天来得真早嘛。」', kojoLines)).not.toEqual([]);
   });
 });
 
 describe('教程浮层接线（E6）', () => {
   it('overlay id 命名与既有向导对齐（eratw. 前缀 + 教程名）', () => {
-    expect(SUGAR_TUTORIAL_OVERLAY_ID).toBe('eratw.tutorialSugar');
     expect(KOJO_TUTORIAL_OVERLAY_ID).toBe('eratw.tutorialKojo');
     expect(KOJO2_TUTORIAL_OVERLAY_ID).toBe('eratw.tutorialKojo2');
   });
 
   it('工厂产出宿主可渲染的组件（UIPanelComponent 形态）', () => {
-    for (const tutorial of [SUGAR_TUTORIAL, KOJO_TUTORIAL, KOJO2_TUTORIAL]) {
+    for (const tutorial of [KOJO_TUTORIAL, KOJO2_TUTORIAL]) {
       expect(typeof createTutorialOverlay({ tutorial, close: () => {} })).toBe('function');
     }
   });
@@ -377,8 +315,7 @@ describe('脚部「查语法全表」去处（2.0 接线批）', () => {
       ...(withReference ? { openReference: () => {} } : {}),
     }) as () => unknown)();
 
-  it('v1 两本给去处；2.0 与全表不给（全表那枚由第二道锁兜住）', () => {
-    expect(footerLabels(build(SUGAR_TUTORIAL, true))).toEqual(['查语法全表', '关闭']);
+  it('口上教程给去处；2.0 与全表不给（全表那枚由第二道锁兜住）', () => {
     expect(footerLabels(build(KOJO_TUTORIAL, true))).toEqual(['查语法全表', '关闭']);
     // 误传去处也不许给全表画按钮（单槽位里"打开自己"是空转）
     expect(footerLabels(build(TUTORIALS.reference, true))).toEqual(['关闭']);
@@ -389,7 +326,7 @@ describe('脚部「查语法全表」去处（2.0 接线批）', () => {
 });
 
 describe('教程浮层结构（2026-10-17 文档式重排）', () => {
-  const ALL = [SUGAR_TUTORIAL, KOJO_TUTORIAL, KOJO2_TUTORIAL, TUTORIALS.reference];
+  const ALL = [KOJO_TUTORIAL, KOJO_TUTORIAL, KOJO2_TUTORIAL, TUTORIALS.reference];
 
   it('根是 .wizard.tutorial，含抬头 / 两列主体 / 目录栏 / 正文列', () => {
     for (const t of ALL) {
@@ -410,16 +347,16 @@ describe('教程浮层结构（2026-10-17 文档式重排）', () => {
   });
 
   it('初始只有首项目录点亮 aria-current（其余交给 scroll-spy）', () => {
-    const items = collectNodes(renderOverlay(SUGAR_TUTORIAL), 'tutorial-toc-item');
+    const items = collectNodes(renderOverlay(KOJO_TUTORIAL), 'tutorial-toc-item');
     const current = items.filter((n) => n.props?.['aria-current'] === 'true');
     expect(current).toHaveLength(1);
     expect(current[0]).toBe(items[0]);
   });
 
   it('每节带锚点 id（tu-<教程>-s<i>，跳转与 spy 都靠它）', () => {
-    const sections = collectNodes(renderOverlay(SUGAR_TUTORIAL), 'tutorial-section');
+    const sections = collectNodes(renderOverlay(KOJO_TUTORIAL), 'tutorial-section');
     sections.forEach((sec, i) => {
-      expect(sec.props?.id).toBe(`tu-sugar-s${i}`);
+      expect(sec.props?.id).toBe(`tu-kojo-s${i}`);
     });
   });
 
@@ -429,7 +366,7 @@ describe('教程浮层结构（2026-10-17 文档式重排）', () => {
    * （只实现用到的成员）调用渲染树里真实的 onClick，钉住"经共同父容器找正文列"这条路。
    */
   it('点目录项经 .tutorial-main 找到兄弟正文列并滚到对应节（反馈 7 回归）', () => {
-    const item = collectNodes(renderOverlay(SUGAR_TUTORIAL), 'tutorial-toc-item')[2];
+    const item = collectNodes(renderOverlay(KOJO_TUTORIAL), 'tutorial-toc-item')[2];
     expect(item, '第 3 条目录项缺失').toBeDefined();
     const scrollTops: number[] = [];
     const focuses: unknown[] = [];
@@ -440,7 +377,7 @@ describe('教程浮层结构（2026-10-17 文档式重排）', () => {
     const body = {
       scrollTop: 150,
       getBoundingClientRect: () => ({ top: 60 }),
-      querySelector: (sel: string) => (sel === '#tu-sugar-s2' ? section : null),
+      querySelector: (sel: string) => (sel === '#tu-kojo-s2' ? section : null),
       scrollTo: (init: { top: number }) => scrollTops.push(init.top),
     };
     const main = { querySelector: (sel: string) => (sel === '.tutorial-body' ? body : null) };
@@ -465,7 +402,7 @@ describe('教程浮层结构（2026-10-17 文档式重排）', () => {
         clientHeight: collapsed ? 0 : 100,
         scrollTo: (init: { top: number }) => scrolls.push(init.top),
       };
-      const items = Array.from({ length: SUGAR_TUTORIAL.sections.length }, (_, i) => ({
+      const items = Array.from({ length: KOJO_TUTORIAL.sections.length }, (_, i) => ({
         offsetTop: i * 60,
         offsetHeight: 28,
         setAttribute: () => {},
@@ -490,11 +427,11 @@ describe('教程浮层结构（2026-10-17 文档式重排）', () => {
         closest: (sel: string) => (sel === '.tutorial-main' ? main : null),
         // 前 3 节已越过 SPY_TOP_OFFSET ⇒ 当前节 = 2；第 3 条在列表视口（0..100）之外
         querySelector: (sel: string) => {
-          const m = /^#tu-sugar-s(\d+)$/u.exec(sel);
+          const m = /^#tu-kojo-s(\d+)$/u.exec(sel);
           return m ? { getBoundingClientRect: () => ({ top: Number(m[1]) < 3 ? 10 : 500 }) } : null;
         },
       };
-      const onScroll = collectNodes(renderOverlay(SUGAR_TUTORIAL), 'tutorial-body')[0]?.props?.onScroll as
+      const onScroll = collectNodes(renderOverlay(KOJO_TUTORIAL), 'tutorial-body')[0]?.props?.onScroll as
         | ((e: unknown) => void)
         | undefined;
       onScroll?.({ currentTarget: body });
@@ -509,8 +446,8 @@ describe('教程浮层结构（2026-10-17 文档式重排）', () => {
 describe('教程浮层抬头（反馈 2）', () => {
   it('抬头右侧有常驻「×」关闭按钮（aria-label / title = 关闭教程），点击即关', () => {
     let closed = 0;
-    const tree = (createTutorialOverlay({ tutorial: SUGAR_TUTORIAL, close: () => (closed += 1) }) as () => Elt)();
-    const closer = onlyNode(tree, 'tutorial-close', SUGAR_TUTORIAL.title);
+    const tree = (createTutorialOverlay({ tutorial: KOJO_TUTORIAL, close: () => (closed += 1) }) as () => Elt)();
+    const closer = onlyNode(tree, 'tutorial-close', KOJO_TUTORIAL.title);
     expect(closer.props?.['aria-label']).toBe('关闭教程');
     expect(closer.props?.title).toBe('关闭教程');
     (closer.props?.onClick as () => void)();
@@ -519,7 +456,7 @@ describe('教程浮层抬头（反馈 2）', () => {
 });
 
 describe('目录折叠（反馈 6）', () => {
-  const ALL = [SUGAR_TUTORIAL, KOJO_TUTORIAL, KOJO2_TUTORIAL, TUTORIALS.reference];
+  const ALL = [KOJO_TUTORIAL, KOJO_TUTORIAL, KOJO2_TUTORIAL, TUTORIALS.reference];
 
   it('目录是「标题行 + 条目列表」两级，标题行保留原 .tutorial-toc-label 并带折叠按钮', () => {
     for (const t of ALL) {
@@ -539,8 +476,8 @@ describe('目录折叠（反馈 6）', () => {
   });
 
   it('点折叠按钮只切 DOM 属性：nav data-collapsed + 按钮 aria-expanded / 名称（组件无 hook）', () => {
-    const tree = renderOverlay(SUGAR_TUTORIAL);
-    const toggle = onlyNode(tree, 'tutorial-toc-toggle', SUGAR_TUTORIAL.title);
+    const tree = renderOverlay(KOJO_TUTORIAL);
+    const toggle = onlyNode(tree, 'tutorial-toc-toggle', KOJO_TUTORIAL.title);
     const navAttrs: Record<string, string> = { 'data-collapsed': 'false' };
     const btnAttrs: Record<string, string> = {
       'aria-expanded': 'true',

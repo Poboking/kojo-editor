@@ -13,11 +13,11 @@
  *    `onDidChangeCursorPosition` / `getPosition` 结构兼容），事件折成一个 1 基行号；
  * 3. **整形 props**：`panelProps()` 把快照变成组件 props（未就绪 = `null`）。
  *
- * ## flag 关 = 整个入口不存在
+ * ## 切流退场后入口恒成立
  *
- * {@link createKojo2PreviewEntry} 在**装配那一刻**读开关（与语言面 / 诊断接线同一口径，
- * 本批不做运行时热切换）：关 ⇒ 返回 `null`。宿主拿到 `null` 就什么都不挂——零监听、
- * 零端口、零组件。这是"少露"方向的失败，不是缺省开着再想办法藏。
+ * 2026-12-05 双轨切流 / 封存 / 迁移整条退场后，Kojo 2.0 是唯一 kojo 源语言，预览入口
+ * 无条件装配（{@link createKojo2PreviewEntry} 恒返回入口句柄）；宿主按当前文件是否为 `.kojo`
+ * 决定 `setFile`，非 `.kojo` 时面板自然停在空态。
  *
  * ## 两种事件都只产生一次读
  *
@@ -28,7 +28,6 @@
 import type { Kojo2SourceMapModel } from '@kojo/kojo-lang';
 import type { Kojo2PreviewCompileResult } from './kojo2-preview-model';
 import type { Kojo2PreviewMetrics, Kojo2PreviewPanelProps } from './kojo2-preview-panel';
-import { isKojo2CutoverEnabled } from './kojo2-flag';
 
 /** 一次编译的两份产出：产物 + 诊断，与它**同一次**编译的 source map 模型 */
 export interface Kojo2PreviewCompilation {
@@ -49,8 +48,6 @@ export interface Kojo2PreviewEntryOptions {
   readonly filePath?: string | null;
   /** 首帧 / 无 DOM 环境的预览度量（原样转给组件） */
   readonly metrics?: Partial<Kojo2PreviewMetrics>;
-  /** 开关读取（缺省 = `isKojo2CutoverEnabled`；测试注入） */
-  readonly flag?: () => boolean;
 }
 
 /** 接线层快照（`subscribe` 的载荷；只读、每次现算） */
@@ -89,18 +86,17 @@ export interface Kojo2PreviewEntry {
   setCursorLine(line: number | null): void;
   /** 挂上光标事件源；返回**只摘自己**的卸载函数（换源不会误摘新源） */
   attachCursor(cursor: Kojo2PreviewCursorSource | null): () => void;
-  /** 面板 props（未就绪 / flag 关 = `null`，宿主据此不挂载） */
+  /** 面板 props（未就绪 = `null`，宿主据此不挂载） */
   panelProps(): Kojo2PreviewPanelProps | null;
   dispose(): void;
 }
 
-/** 开关的公开判据（宿主在创建入口前想先问一句时用同一格） */
-export function kojo2PreviewEnabled(flag: () => boolean = isKojo2CutoverEnabled): boolean {
-  try {
-    return flag();
-  } catch {
-    return false; // 开关读不出来按"关"（失败方向：少露）
-  }
+/**
+ * 预览入口的公开判据。切流退场后**恒为 true**（Kojo 2.0 预览是语言面，无条件成立）；
+ * 保留函数名与可选注入形参，是为了让宿主装配点 / 既有调用形不改，注入值不再参与判定。
+ */
+export function kojo2PreviewEnabled(_flag?: () => boolean): boolean {
+  return true;
 }
 
 function normalizeCursorLine(line: number | null | undefined): number | null {
@@ -110,16 +106,14 @@ function normalizeCursorLine(line: number | null | undefined): number | null {
 }
 
 /**
- * 造一个预览接线入口；**flag 关直接返回 `null`**（宿主不挂载任何东西）。
+ * 造一个预览接线入口（切流退场后恒返回句柄；宿主按文件类型决定是否 `setFile`）。
  *
- * 失败方向全部"少露"：编译提供方抛错 ⇒ 当作"这一份没编译好"（`compilation: null`），
+ * 失败方向全部“少露”：编译提供方抛错 ⇒ 当作“这一份没编译好”（`compilation: null`），
  * 不把异常抛进渲染链；快照订阅者里的异常也不该拖垮宿主（调用方自己兜）。
  */
 export function createKojo2PreviewEntry(
   options: Kojo2PreviewEntryOptions,
-): Kojo2PreviewEntry | null {
-  if (!kojo2PreviewEnabled(options.flag ?? isKojo2CutoverEnabled)) return null;
-
+): Kojo2PreviewEntry {
   let filePath: string | null = options.filePath ?? null;
   let compilation: Kojo2PreviewCompilation | null = null;
   let sourceCursorLine: number | null = null;

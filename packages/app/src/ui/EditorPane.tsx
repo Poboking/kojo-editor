@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type * as Monaco from '../monaco/entry';
 import type { Kernel } from '@kojo/kernel';
 import type {
@@ -11,12 +11,11 @@ import {errorText,  FULLWIDTH_SPACE, KOJO_SOURCE_EXTENSION, pathKey, WriteNotAll
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import * as monaco from '../monaco/entry';
 import { registerBuiltinLanguageSurfaces } from '../monaco/languages';
-// LAU-3：封存层关着时，属于它的文件连语义分析都不跑（判据住在注册表，见 `isLanguageGatedForPath`）
+// 语言面门控判据住在注册表（见 `isLanguageGatedForPath`）：被判定不提供语义分析的语言
+// 不在本组件跑装饰发布。
 import { isLanguageGatedForPath } from '../monaco/language-registry';
-import { KOJO_LANGUAGE_ID, decorationsToMarkers } from '../monaco/kojo-language';
 import { applyMonacoTheme } from '../monaco/theme';
 import { useThemePref } from './theme-pref';
-import { fixAllSummary, runFixAll } from '../monaco/kojo-fix-all';
 import {
   clampRevealPosition,
   revealFocusesEditor,
@@ -38,7 +37,6 @@ import {
 } from './save-coordinator';
 import { loadFormatOnSavePref } from './format-pref';
 import { loadQuickSuggestionsPref, loadSuggestDelayPref } from './suggest-pref';
-import { loadFontSizePref } from './font-size-pref';
 import { dropRecoveredContent, peekRecoveredContent } from './recovery-store';
 import { CrumbBar } from './breadcrumb-bar';
 import { useNotify } from './NotificationCenter';
@@ -53,7 +51,7 @@ import { SaveWarningDialog } from './SaveWarningDialog';
 import { applySizeTier, quickSuggestionsFor } from './editor-options';
 import { AUTOSAVE_IDLE_MS, autosaveFiresOn, decideAutosave, loadAutosavePref, type AutosaveTrigger } from './autosave-pref';
 import { workspaceAutosaveBlocked } from './workspace-trust';
-import { ErbReadonlyAskDialog, ErbUnlockDialog, SugarViewIntroDialog } from './SugarViewDialogs';
+import { ErbReadonlyAskDialog } from './editor-pane/erb-unlock-dialogs';
 import { decideExternalChange, isSelfWriteEcho, matchOpenedPath, openExternalChangeDiff } from './external-change';
 import { applyDiskText } from './disk-text-sync';
 import { createDocumentBroadcaster } from './document-broadcast';
@@ -66,7 +64,7 @@ import {
   setViewState,
   withFind,
 } from './view-state-store';
-import { clampRange, isErbLike } from './lift-preview';
+import { clampRange, isErbLike } from './file-kind';
 import { isGuardedGameSourcePath, sourceReadOnlyGate } from '../monaco/language-guard';
 import { pathLabelParts } from './path-label';
 // SAVE-BUTTON-IO-SEAM（出路②）：保存按钮的可用性从此**同时认宿主那份事实**——
@@ -75,9 +73,6 @@ import { pathLabelParts } from './path-label';
 import { saveBlockedByHostWriteDomain, writeDomainSaveBlockedMessage } from './write-domain';
 import { SaveButton } from './save-button';
 import { Icon } from './icons';
-// 糖视图阅读模式（.kojo 预览专用）的显示层样式：装饰类 + 工具条开关，组件级引入
-// （照 tab-chip.css / welcome.css 先例；只影响挂在糖 model 上的装饰，不碰普通编辑）
-import './sugar-read.css';
 // 文档内书签的边栏装饰样式（C 批）：glyph 角标 + 整行淡底，只命中书签装饰类
 import './bookmark-gutter.css';
 // 右键面（1023 覆盖面批）：外框 / 预览横幅两个面的样式只进这个新文件（不往常驻样式表里塞）
@@ -87,37 +82,14 @@ import './context-menu-editor-chrome.css';
 // 同一纪律：新规则只进本切片，不去动 `styles-project.css` 那批 `.editor-toolbar …` 残留。
 import './editor-crumb-band.css';
 import { perf } from '../perf';
-import {
-  composeSugarDoc,
-  EDITOR_PADDING_DEFAULT,
-  loadSugarMarksPref,
-  loadSugarViewPref,
-  loadSugarViewPrompted,
-  saveSugarMarksPref,
-  saveSugarViewPref,
-  saveSugarViewPrompted,
-  sourceLineToSugar,
-  sugarLineToSource,
-  sugarReadDecorations,
-  sugarReadTypography,
-  SUGAR_READ_MARK_MAX_LINES,
-  sugarSummary,
-  sugarToggleTitle,
-  sugarViewAllowed,
-  trimSegmentBlanksWithMap,
-  type SugarSegmentInput,
-} from './sugar-view';
-import { resolveModelLanguage, subscribeLanguageOverride } from './language-mode-pref';
-// LAU-3：kojo1（封存层）开没开——`.kojo 预览` 投影的目标语法就是 kojo1，语法封存预览一起封。
-// 订切流阶段（`subscribeKojo2Cutover`）⇒ 设置页改档后当拍反映，不必等换文件 / 重载窗口。
-import { isKojoLegacySyntaxEnabled, subscribeKojo2Cutover } from './kojo2-flag';
-import { isSealed, useSealed } from './sealed';
 import { useDirectMode } from './direct-mode';
 import { isInWorkspaceFile } from './file-area';
 // KW16 标签色轨批（2026-11-02）：「这份文件此刻能不能动手」那句判据从本文件的八处内联
 // 表达式收进 `editor-editability.ts`（同一把尺子，两处消费：这里 + 标签栏色轨）。
 // 搬家不改语义——解锁集合的真源仍是本组件那一只 ref，模块只是经它读、经它判。
 import { isUntitledPath } from './untitled-document';
+// C-1 编码闭环（2026-12）：保存被"文本含当前编码表示不了的字符"拒写时的识别与出口
+import { isUnencodableError, unencodableSaveNotice, writeTextWithEncoding } from './encoding-actions';
 import { canEditNow, notifyEditabilityChange, useEditabilityRevision } from './editor-editability';
 // C1 反向下行批：光标位点广播的载荷构造 + 连续相同载荷去重（纯逻辑，单测在 app/tests）
 import { createCursorBroadcaster, cursorMovedPayload } from './cursor-broadcast';
@@ -146,28 +118,15 @@ import { hasWorkerTask } from '../compute-tasks';
 // REF-FRONT-PERF：纯函数 / 三个 hook 从本文件搬出（调用点与时序不变）
 import {
   MARKER_DEBOUNCE_MS,
-  PREVIEW_WRITE_VETO,
   applyEditabilityAndSuggest,
   baseNameOf,
+  decorationsToMarkers,
   minimapCtxForPath,
   pickSaveHandler,
   resolveSaveEolOverride,
-  retargetSugarModels,
-  sugarStampOf,
   tierOverrides,
-  type SugarCacheEntry,
 } from './editor-pane/pane-helpers';
 import { useBreadcrumb } from './editor-pane/use-breadcrumb';
-// 上下文带的窄屏溢出（VIS-15）：次要项那一族的事实→菜单条目纯映射 + 文案单源。
-// 弹层本体用全站共用的 `<ContextMenu>`——同一个界面不许有两种弹出语言。
-import {
-  BAND_MARKS_ID,
-  BAND_MORE_TITLE,
-  SUGAR_STATS_DETAIL,
-  bandHasSecondary,
-  bandOverflowItems,
-} from './editor-pane/band-overflow';
-import { ContextMenu } from './context-menu';
 // K2 batch-3：`.kojo2` 的问题归 2.0 诊断链路独占（flag 关 ⇒ 恒 false，v1 行为逐字不变）。
 // 只引这个纯判据模块，不把 core 编译 / eraTW backend 拖进本文件的模块图。
 import { kojo2OwnsDiagnostics } from './kojo2-diagnostics-gate';
@@ -176,31 +135,14 @@ import {
   useEditorPreferences,
 } from './editor-pane/use-editor-preferences';
 import { useMonacoInstance } from './editor-pane/use-monaco-instance';
-// 右键面（1023 覆盖面批 · WP1.2 / 1.5）：外框三项 + 预览横幅菜单的纯逻辑与面声明
-// 都在那个模块里（`declareContextSurface` 模块顶层登记，本文件只负责喂"此刻事实"）
+// 右键面（1023 覆盖面批 · WP1.2）：编辑器外框菜单的纯逻辑与面声明在 preview-menu 模块里
+// （`declareContextSurface` 模块顶层登记，本文件只负责喂"此刻事实"）
 import {
   EDITOR_FRAME_MENU_IDS,
-  PREVIEW_MENU_IDS,
   setEditorFrameMenuRuntime,
-  setPreviewMenuRuntime,
   type EditorFrameMenuContext,
-  type PreviewMenuContext,
 } from './editor-pane/preview-menu';
 import { canRunContextMenuCommand, runContextMenuCommand } from './context-menu-model';
-import {
-  LEGACY_KOJO_V1_CONTENT_NOTICE_MESSAGE,
-  LEGACY_KOJO_V1_CONTENT_NOTICE_TITLE,
-  LEGACY_SEALED_NOTICE_MESSAGE,
-  LEGACY_SEALED_NOTICE_TITLE,
-  loadLegacyKojoV1ContentNoticePrompted,
-  loadLegacySealedNoticePrompted,
-  markLegacyKojoV1ContentNoticePrompted,
-  markLegacySealedNoticePrompted,
-  shouldExplainLegacyKojoV1Content,
-  shouldExplainLegacySealedOpen,
-} from './legacy-sealed-notice';
-import { fingerprintKojo2Source } from './kojo2-cutover';
-import { KOJO2_MIGRATE_COMMAND_ID } from './kojo2-migrate-entry';
 
 // Monaco worker 装配（vite ?worker 后缀）；ERB 无需语言服务 worker，base 编辑器 worker 即可
 self.MonacoEnvironment = {
@@ -315,7 +257,7 @@ const sharedSaveLock = createPathMutex();
 
 interface Props {
   kernel: Kernel;
-  /** 所属编辑器组 id（SPLIT-1 分屏：糖视图 model URI 隔离、宿主按组收动作句柄） */
+  /** 所属编辑器组 id（SPLIT-1 分屏：各 pane 的 model 与动作句柄按组隔离） */
   groupId: string;
   /** 当前活动标签路径 */
   filePath: string;
@@ -358,20 +300,12 @@ interface Props {
  *   打开即算、编辑停顿去抖重算（v0.3 S6）。
  */
 /**
- * 编辑器区视觉批（批次十一 L13；带子收口改于 1026 E2 · VIS-15）的三个模块级常量：
+ * 编辑器区视觉批（批次十一 L13）的两个模块级常量：
  * - `STATUS_FLASH_MS`：带子瞬时态（「已保存 12:34」一类）自动回落元信息位的时限；
  *   写完不回落 = 陈旧事实与错误同格同醒目度（改前的病灶）。
- * - `BAND_NARROW_QUERY`：窄屏判据。改前是 `(max-width: 1280px)`，而编辑器窗口的**默认尺寸
- *   就是 1280×840**（真源 `ui/window-fullscreen.ts` 的 `EDITOR_WINDOW_SIZE`）⇒ 每一次正常
- *   编辑都被当成窄屏，次要信息天天躲在「更多」后面。带子合并后左簇只剩身份 + 符号链、
- *   右簇只剩预览开关 / 解锁态 / 状态位 / 保存，实测要到 1024 以下才真挤 ⇒ 断点随之下调，
- *   判据要的是"真的窄"，不是"默认就不宽"。
- *   （窄屏那簇内容的弹出语言也换了：不再是就地自造的 `span` 浮层，而是全站共用的
- *   `<ContextMenu>`——见 `editor-pane/band-overflow.ts`。）
  * - `EDITOR_SKELETON_WIDTHS`：Monaco 装载期骨架条的宽度错落（纯装饰，不参与测量）。
  */
 const STATUS_FLASH_MS = 8000;
-const BAND_NARROW_QUERY = '(max-width: 1024px)';
 const EDITOR_SKELETON_WIDTHS = ['42%', '68%', '55%', '80%', '30%', '64%', '72%', '48%'] as const;
 
 /**
@@ -461,40 +395,6 @@ export function EditorPane({
   const onStatusInfoRef = useRef(onStatusInfo);
   const notify = useNotify();
   /**
-   * 预览面写类否决的统一出口（VETO-1，2026-10-20）——**否决必须给出路**（铁律 4）：
-   * 预览挂的是只读派生 model，F2 改名 / Shift+Alt+F 格式化 / 壳层动作请求 / 整文件修法
-   * 在它上面都改不到真文件。过去这里只弹一句"先关掉预览"，作者还得自己去找那颗开关；
-   * 现在每条否决都挂「切回原文」按钮，点击走**工具条那颗开关同一条通道**
-   * （`editor.sugarView.set`，宿主是糖视图状态所有者，壳层不持有第二份真源）。
-   * 通知中心先关 toast 再执行 action（`NotificationCenter` 既有语义）⇒ 点完即消失。
-   *
-   * 调用点全部在 `if (sugarModelRef.current)` 里：**原文面一条都不新增**——同一个动作
-   * 在原文面上要么照常执行，要么沿用该动作自己既有的提示。
-   */
-  const notifyPreviewWriteVeto = useCallback(
-    (message: string): void => {
-      // 目标文件在**弹通知那一刻**定下来：切走标签后旧通知仍在屏上，点它不该误关
-      // 另一个文件的预览（监听端会按 filePath 对不上直接忽略，安全 no-op）。
-      const target = filePathRef.current;
-      notify({
-        kind: 'info',
-        message,
-        actions: [
-          {
-            label: '切回原文',
-            run: () => {
-              kernel.bus.emit('editor.sugarView.set', {
-                on: false,
-                ...(target ? { filePath: target } : {}),
-              });
-            },
-          },
-        ],
-      });
-    },
-    [kernel, notify],
-  );
-  /**
    * 格式化让路必须可见（铁律 4；FMT-TOAST）：`Shift+Alt+F` / 选区格式化 / 打字规范化
    * 这五处"这次不格式化"由 `monaco/kojo-format-range.ts` 递出 `notice`，台账
    * （`ui/format-notice-ledger.ts`）按 `where` + 行区间去重 ⇒ **同一处让路一次会话只说一遍**，
@@ -536,27 +436,6 @@ export function EditorPane({
   /** CodeAction id 序号（**单调递增不复用**：Monaco 可能持有上一轮列表，复用 id 会解析到别的动作） */
   const actionSeqRef = useRef(0);
   /**
-   * 糖视图当前挂载的只读内存 model（null = 未启用糖视图）。
-   *
-   * 整份糖文本写进这份 model，用 `ed.setModel()` 换上；它非空即代表"编辑器此刻显示的是
-   * 糖而不是原文"，所有读 `ed.getModel()` 的路径都要据此改判（见 `currentFileModel`）。
-   */
-  const sugarModelRef = useRef<Monaco.editor.ITextModel | null>(null);
-  /** 糖视图挂载前编辑器上的原文 model（糖模式降级取模 / 还原兜底用） */
-  const sugarOriginalModelRef = useRef<Monaco.editor.ITextModel | null>(null);
-  /**
-   * 屏幕上这份糖投影的「预览行 → 源行」表（`lineMap[i]` = 预览第 i+1 行的源行号，0 = 无源行）。
-   *
-   * 只定位、不改写：糖是派生只读文本，写类动作一律仍按"不在原文上"否决；但**读**的语义
-   * （跳到某行、转到定义、诊断落点）在预览面上同样有意义，没这张表它们只能整条早退。
-   */
-  const sugarLineMapRef = useRef<readonly number[]>([]);
-  /**
-   * 投影产物缓存（PS-5，容量 1）：判据 = 路径 + 内容版本号 + 项目摘要 + 行数。
-   * 命中即跳过"整篇 getValue + 逐行取原文 + 段扫描"这三条 O(行数) 的腿。
-   */
-  const sugarCacheRef = useRef<SugarCacheEntry | null>(null);
-  /**
    * 已解锁编辑的 ERB 路径（**会话内有效**，不落盘）。
    *
    * 为什么不持久化：ERB 默认只读是**安全姿态**（游戏目录里别人的口上，误改即事故）。
@@ -568,56 +447,11 @@ export function EditorPane({
   const [unlocked, setUnlocked] = useState(false);
   /** 待用户决策的"ERB 编辑解锁"询问（非 null = 弹确认框） */
   const [unlockAsk, setUnlockAsk] = useState<string | null>(null);
-  /** 是否弹"首次引导：要不要用语法糖视图"（只在首次打开 ERB 时一次） */
-  const [introAsk, setIntroAsk] = useState(false);
-  /** 糖视图开关（偏好持久化；默认**关**——缺省即"看到的正是盘上那份"，见 `sugar-view.ts` 头注） */
-  const [sugarView, setSugarView] = useState<boolean>(() => loadSugarViewPref());
-  /**
-   * kojo1（**封存层**）此刻开没开（LAU-3）：预览投影的目标语法就是 kojo1，语法封存 ⇒
-   * 预览一起封（用户 2026-10-27 口径）。订切流阶段 ⇒ 设置页改档后这一格立即翻，
-   * 不必等换文件；判据只有一份（`ui/kojo2-flag.ts::isKojoLegacySyntaxEnabled`）。
-   */
-  const legacySyntaxOn = useSyncExternalStore(
-    subscribeKojo2Cutover,
-    isKojoLegacySyntaxEnabled,
-    () => false,
-  );
-  /**
-   * 封存总闸（`sealed.ts`；默认封存）。它如今**只作用于两个面板**，糖视图不在其内；
-   * 这里剩下的用处只有"解锁弹窗讲多少话"那一档文案口径（见 `decideUnlock` / 弹框选型）。
-   */
-  const sealed = useSealed();
   /**
    * 直连模式开关（`direct-mode.ts`；默认关）—— React 触发（re-render）：切换时
-   * 走下方 effect 重算当前文件的可编辑态，并让糖视图让位/恢复。
+   * 走下方 effect 重算当前文件的可编辑态。
    */
   const directMode = useDirectMode();
-  /** 同一份"最新开关"给只注册一次的 Monaco 回调读（避免闭包过时） */
-  const sugarViewRef = useRef<boolean>(sugarView);
-  /** 糖视图摘要（null = 未启用 / 无文件）；工具条展示 */
-  const [sugarStats, setSugarStats] = useState<string | null>(null);
-  /**
-   * **这一份文件**到底投出了几段（按路径存 ⇒ 换文件不拿旧读数说话；null = 还没算过）。
-   *
-   * 存在理由（NATIVE-UX 实测）：`langDoc: native` 起手包的 8 份 `.ERB` 每份都投出**零段**
-   * （整份透传），`applySugarView` 那一拍直接 return、糖 model 根本不挂；那颗开关若只看
-   * 偏好状态就说「当前显示的是 .kojo 写法」，作者读到的是假话。读数只服务于**既有那一格**
-   * 的悬停文案（`sugarToggleTitle`），不新开显示面。
-   */
-  const [sugarSegments, setSugarSegments] = useState<{ path: string; segments: number } | null>(
-    null,
-  );
-  /**
-   * 阅读模式「显示语法标记」开关（偏好持久化；默认**关** = 阅读态——`续`、`空行`、
-   * `等待`、`：` 这类语法标记降到低对比，台词成为屏上主体；开 = 恢复主题高对比）。
-   * 作用面**只在糖预览 model**（按 token 区间铺装饰 + `sugar-read.css`），投影文本
-   * 一字不变；开关就近放糖视图工具条，不进设置页（预览专属的阅读态，两处状态必漂）。
-   */
-  const [sugarMarks, setSugarMarks] = useState<boolean>(() => loadSugarMarksPref());
-  /** 给只注册一次的 Monaco 偏好回调读的最新值（与 sugarViewRef 同款理由） */
-  const sugarMarksRef = useRef<boolean>(sugarMarks);
-  /** 阅读态弱化装饰集（编辑器级：`setModel` 换 model 时自动清空，撤预览不必修拆） */
-  const sugarReadCollRef = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
   /** 正在以磁盘内容重载 model（抑制由此触发的脏上报：重载不是用户编辑） */
   const reloadingRef = useRef(false);
   const [dirty, setDirty] = useState(false);
@@ -631,19 +465,6 @@ export function EditorPane({
    */
   const [editorBooted, setEditorBooted] = useState(false);
   const [firstFileShown, setFirstFileShown] = useState(false);
-  /**
-   * 窄屏带子的降级层级（批次十一 L13 起，落点随 VIS-15 收口）：≤1024 时次要项
-   * （糖摘要 / 「显示语法标记」）不再与主控件抢位，整簇收进「更多」菜单——信息**可取回**，
-   * 而不是 `display:none` 硬藏。菜单本体是共享 `<ContextMenu>`（Esc / 遮罩 / 焦点归还
-   * 都由它负责，本组件只记开在哪一格）。
-   */
-  const [narrowBand, setNarrowBand] = useState<boolean>(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia(BAND_NARROW_QUERY).matches
-      : false,
-  );
-  /** 溢出菜单的锚点（视口坐标；`null` = 没开）。开在哪颗按钮下方由点击那一格自己报。 */
-  const [bandMenuAt, setBandMenuAt] = useState<{ x: number; y: number } | null>(null);
   /**
    * PS-5 校验暂停闸的可见态（键 = 正停着的那条路径；值恒 true）。
    * 由 `markerRunner` 的 `pauseChanged` 在跨界时写入 ⇒ 「文件太大，错误检查已暂停」那一句
@@ -706,19 +527,17 @@ export function EditorPane({
     kernel,
     editorRef,
     filePathRef,
-    sugarModelRef,
     computeDirty,
   });
 
   /**
    * A9 状态栏选区读数：活动文件真 model 的选区/光标 → 文案（判据全在纯函数
-   * `selection-status.ts`）。糖视图给空串——派生 model 的行号不属于真文件，
-   * 状态栏不许用它误导作者（与面包屑同口径）。
+   * `selection-status.ts`）。
    */
   const selStatusRef = useRef('');
   const selReadout = (): string => {
     const ed = editorRef.current;
-    if (!ed || !filePathRef.current || sugarModelRef.current) return '';
+    if (!ed || !filePathRef.current) return '';
     const model = ed.getModel();
     const sel = model ? ed.getSelection() : null;
     if (!model || !sel) return '';
@@ -726,13 +545,11 @@ export function EditorPane({
   };
   /**
    * 这份文件此刻能不能切换 EOL（W7-H）：只读门与写可行性与保存同一把尺子。
-   * - 预览面：屏上是只读派生 model，切换改不到真文件 ⇒ 不提供入口；
    * - `kernel.io.isWritable`：写权限未批准 / 未解锁的游戏目录 ERB ⇒ 改也存不了；
    * - `sourceReadOnlyGate`：与 Monaco `readOnly` 同一个门（判定参数与换文件 effect 一致）。
    */
   const eolSwitchAllowed = useCallback(
     (path: string): boolean => {
-      if (sugarModelRef.current !== null) return false;
       if (isUntitledPath(path)) return true;
       if (!kernel.io.isWritable(path)) return false;
       const canEdit = canEditAt(path);
@@ -755,7 +572,7 @@ export function EditorPane({
         eol: modelEolOf(entry.model),
         lines: entry.model.getLineCount(),
         sel,
-        // 只读 / 预览面不画切换入口；每次上报现算（解锁、预览开关都会紧接着补一报）
+        // EOL 切换入口是否可用每次上报现算（解锁 / 换文件都会紧接着补一报）
         eolSwitchable: eolSwitchAllowed(filePathRef.current),
       });
     },
@@ -775,26 +592,6 @@ export function EditorPane({
     }, STATUS_FLASH_MS);
     return () => window.clearTimeout(t);
   }, [status]);
-
-  /** 窄屏判据订阅（matchMedia 而非 resize 轮询：断点翻转才重渲染，跨断点立即反映） */
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia(BAND_NARROW_QUERY);
-    setNarrowBand(mq.matches); // 挂载时校正一次（初始值取的是首帧读数）
-    const onChange = (e: MediaQueryListEvent): void => setNarrowBand(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
-  /**
-   * 换文件就收起溢出菜单（VIS-15）：菜单是带子里渲染的内联浮层，跨文件不会自己退场；
-   * 而里面那一格读的是**这一份文件**的糖摘要——摘要换了、菜单标题却还是上一份的现场，
-   * 就是"陈旧事实与当前事实同屏"（铁律 4 的同一族病灶）。
-   * 同值 setState 会被 React 直接吞掉，所以没开着菜单时这一拍零成本。
-   */
-  useEffect(() => {
-    setBandMenuAt(null);
-  }, [filePath]);
 
   /**
    * 全部脏标签的内容快照（autosave 兜底句柄，退出/崩溃守护批）：逐 model 读
@@ -819,16 +616,13 @@ export function EditorPane({
 
   /**
    * 文档真相广播（C2，2026-10-16 面板真相统一批）：编辑器缓冲区 = "这个文件当前的
-   * 可编译真相"。防抖 / 去重 / 抑制 derived 的判据全在 `document-broadcast`（纯逻辑
-   * 可单测），这里只提供两条宿主事实：往内核总线发 `editor.documentChanged`；
-   * 糖视图挂载中（derived 只读 model，文本不是文件真相）为抑制态。
+   * 可编译真相"。防抖 / 去重的判据全在 `document-broadcast`（纯逻辑可单测），
+   * 这里只提供宿主事实：往内核总线发 `editor.documentChanged`。
    */
   const documentBroadcaster = useMemo(
     () =>
       createDocumentBroadcaster({
         emit: (payload) => kernel.bus.emit('editor.documentChanged', payload),
-        // 谓词在**落地时刻**求值：排程后、落地前用户可能刚切进/切出糖视图
-        suppressed: () => sugarModelRef.current !== null,
       }),
     [kernel],
   );
@@ -836,8 +630,7 @@ export function EditorPane({
   useEffect(() => () => documentBroadcaster.dispose(), [documentBroadcaster]);
 
   /**
-   * 现取指定文件的**缓冲真相**（广播载荷的读取入口）。绑定 `entriesRef` 里的真
-   * model——糖视图期间它仍指向原文 model（糖 model 从不进 entriesRef，见其 ref 注）；
+   * 现取指定文件的**缓冲真相**（广播载荷的读取入口）。绑定 `entriesRef` 里的真 model；
    * 标签已关 / model 已替换 → null = 本次广播作废（不拿残影当真相）。
    */
   const readDocumentTruth = useCallback(
@@ -850,25 +643,18 @@ export function EditorPane({
   );
 
   /**
-   * 取"当前文件"的**真 model**（装饰 / 保存 / 编辑落点 / 定位的统一入口）。
-   *
-   * 糖视图激活时 `ed.getModel()` 是那份**只读糖 model**——对它做脏判定、挂波浪线、落编辑
-   * 都毫无意义（糖是派生物，没有"已保存基线"，也改不得）。所以糖模式下统一返回该文件真正
-   * 的原文 model（`entriesRef` 里的 `entry.model`；极端兜底 `sugarOriginalModelRef`）。
-   * 非糖模式退回 `ed.getModel()`，行为与旧版一致。
+   * 取"当前文件"的 model（装饰 / 保存 / 编辑落点 / 定位的统一入口）：
+   * 直接返回编辑器当前挂载的 model。
    */
   const currentFileModel = useCallback((): Monaco.editor.ITextModel | null => {
     const ed = editorRef.current;
     if (!ed) return null;
-    if (sugarModelRef.current) {
-      return entriesRef.current.get(filePathRef.current)?.model ?? sugarOriginalModelRef.current;
-    }
     return ed.getModel();
   }, []);
 
   /**
-   * 光标位点广播（C1 反向下行批）：光标动 / 切文件完成 / 糖视图翻转三处都调它。
-   * 广播器实例挂 ref（去重状态跨三处触发存活）；载荷构造与"连续相同不发"的判据
+   * 光标位点广播（C1 反向下行批）：光标动 / 切文件完成时调用。
+   * 广播器实例挂 ref（去重状态跨触发存活）；载荷构造与"连续相同不发"的判据
    * 全在 `cursor-broadcast.ts`（纯逻辑，单测钉死）——这里只做"现取此刻事实"。
    */
   const cursorBroadcasterRef = useRef<ReturnType<typeof createCursorBroadcaster> | null>(null);
@@ -876,11 +662,10 @@ export function EditorPane({
     const ed = editorRef.current;
     if (!ed) return;
     // 异步 acquire 竞态闸：`filePathRef` 先于 model 换装更新——此刻可能"新路径 + 旧 model"，
-    // 不加闸会把 A 的行号广播成 {B, A 行}。判据：屏幕 model 必须是当前路径的真 model，
-    // 或当前糖 model（糖视图是有意展示派生物，derivedView 标注由 payload 自己处理）。
+    // 不加闸会把 A 的行号广播成 {B, A 行}。判据：屏幕 model 必须是当前路径的真 model。
     const entry = entriesRef.current.get(filePathRef.current);
     const shown = ed.getModel();
-    if (!entry || (shown !== entry.model && shown !== sugarModelRef.current)) return;
+    if (!entry || shown !== entry.model) return;
     let broadcaster = cursorBroadcasterRef.current;
     if (!broadcaster) {
       broadcaster = createCursorBroadcaster((payload) => kernel.bus.emit('editor.cursorMoved', payload));
@@ -890,8 +675,9 @@ export function EditorPane({
       cursorMovedPayload({
         filePath: filePathRef.current || null,
         position: ed.getPosition(),
-        // 糖视图下屏幕上那份是派生物：行号不属于真文件，如实标 derivedView（消费方据此清高亮）
-        derivedView: !!sugarModelRef.current,
+        // 糖派生视图已整条删除：屏上只有真文件 model，位点恒为源视图。
+        // 字段仍由 `cursor-broadcast.ts` 的事件契约要求，这里如实报 false。
+        derivedView: false,
       }),
     );
   }, [kernel]);
@@ -902,14 +688,7 @@ export function EditorPane({
     const model = ed.getModel();
     const target = revealRef.current;
     if (!model || !target) return;
-    // 糖视图在屏 ⇒ 发起方给的是**原文行号**，必须先经装配时留下的 `lineMap` 换成预览行。
-    // 源行被折进糖段、没有独立成行时落到"包住它的那段糖"（`sourceLineToSugar` 的退化口径）；
-    // 映射还没装配出来（首帧 / 投影退化）就不动——滚到第一行比原地不动更糟。
-    const line =
-      sugarModelRef.current === null
-        ? target.line
-        : sourceLineToSugar(sugarLineMapRef.current, target.line);
-    if (line === null) return;
+    const line = target.line;
     // 行列夹取的判据在 `reveal-position`（纯函数）；行长一律问 model（`getLineMaxColumn`
     // 本身就是 UTF-16 码元口径），宿主不自算字符数。
     const position = clampRevealPosition(
@@ -1027,10 +806,8 @@ export function EditorPane({
       // 照常发布空档会把 2.0 已上账的问题与波浪线整档抹掉 ⇒ 这一档让路。
       // flag 关 / 非 2.0 文件 ⇒ 恒 false，下面逐字不变。
       if (kojo2OwnsDiagnostics(path)) return;
-      // 封存层（kojo1）关着时，**属于它、且还没被认领**的文件连分析都不跑（LAU-3 /
-      // 2026-10-27 口径：封存 = 整门语言不在场，不是"换个语言 id 了事"）。这里原先只换了
-      // 语言 id，屏上于是留下"纯文本 + v1 红波浪线"的自相矛盾（真壳体感实测抓到的就是这一条）。
-      // 第三格传当前语言 = §4.4 的那条例外：已认领的 model 保持原样（含波浪线），
+      // 语言面门控：被注册表判定为不提供语义分析的语言，连分析都不跑（判据住
+      // `language-registry`）。第三格传当前语言 = 已认领的 model 保持原样（含波浪线），
       // 与设置页"已打开的标签保持原样"同一句承诺。
       // 丢弃路径 = 取消在途结果；已上屏的那一档当场撤走（波浪线 + 问题面板两处）。
       if (isLanguageGatedForPath(path, model.getLanguageId())) {
@@ -1043,103 +820,6 @@ export function EditorPane({
     },
     [markerRunner],
   );
-
-  // 封存门槛翻转（设置页改档）⇒ 已打开的每一份文件重判一次：
-  // 封上时撤走旧装饰器的波浪线，解开时把分析请回来。只碰打开着的 model（别的没有 model 可挂）。
-  useEffect(() => {
-    for (const [path, entry] of [...entriesRef.current]) {
-      if (refreshMarkersRef.current) refreshMarkersRef.current(entry.model, path);
-    }
-  }, [legacySyntaxOn]);
-
-  /**
-   * 封存层首开说明（LAU-3b）：kojo1 关着时新开 `.kojo1` 会落 `plaintext`，
-   * 作者看到的是一整块白字。第一次遇到时给一条**可执行**说明（直达设置页），之后不再打扰。
-   *
-   * 判据只认"这份 model 实际是 plaintext"——`.kojo1` 只有在 kojo1 门关着时才落纯文本；
-   * 已认领的老 model 在门关上时也保持原语言（§4.4），同样不弹。
-   *
-   * **调用点在换文件 effect 里、`setModel` 之后**（不是本组件自己的 effect）：文件那一拍
-   * 是异步装 model 的，挂在 `[filePath]` 上会在 model 还没换装时读上一份文件（判成别人的
-   * 语言）。这一格与"首次打开 ERB 问预览"同款——现读开关、换文件时判一次。
-   */
-  const maybeExplainLegacySealed = useCallback((): void => {
-    if (filePathRef.current === null) return;
-    const legacyOn = isKojoLegacySyntaxEnabled();
-    if (legacyOn) return;
-    const path = filePathRef.current;
-    const model = currentFileModel();
-    const languageId = model?.getLanguageId() ?? '';
-    const prompted = loadLegacySealedNoticePrompted();
-    if (!shouldExplainLegacySealedOpen({ path, languageId, legacyOn, prompted })) return;
-    markLegacySealedNoticePrompted();
-    notify({
-      kind: 'info',
-      title: LEGACY_SEALED_NOTICE_TITLE,
-      message: LEGACY_SEALED_NOTICE_MESSAGE,
-      detail: path,
-      actions: [
-        {
-          label: '打开设置',
-          run: () => {
-            runContextMenuCommand('layout.openSettings');
-          },
-        },
-      ],
-    });
-  }, [currentFileModel, notify]);
-
-  /**
-   * `.kojo` 仍是旧写法（LAU-3b-FLIP 补）：`.kojo` 归 2.0 之后，盘上的老文件按 2.0 读会
-   * 满屏报错。首次遇到时说清"文件没坏、是写法没迁"，并给迁移 / 改名两条出路。
-   *
-   * 判据与改名工具**同一枚**（`fingerprintKojo2Source` 判 `v1` 才算）；只看 `.kojo`，
-   * `.kojo1` 走上面那条封存说明。扫正文只在台账未记时发生一次，之后不再扫。
-   */
-  const maybeExplainLegacyKojoV1Content = useCallback((): void => {
-    const path = filePathRef.current;
-    if (path === null || !path.toLowerCase().endsWith(KOJO_SOURCE_EXTENSION)) return;
-    if (loadLegacyKojoV1ContentNoticePrompted()) return;
-    const model = currentFileModel();
-    if (!model || model.isDisposed()) return;
-    const flavor = fingerprintKojo2Source(model.getValue()).flavor;
-    if (!shouldExplainLegacyKojoV1Content({ path, flavor, prompted: false })) return;
-    markLegacyKojoV1ContentNoticePrompted();
-    notify({
-      kind: 'info',
-      title: LEGACY_KOJO_V1_CONTENT_NOTICE_TITLE,
-      message: LEGACY_KOJO_V1_CONTENT_NOTICE_MESSAGE,
-      detail: path,
-      actions: [
-        ...(canRunContextMenuCommand(KOJO2_MIGRATE_COMMAND_ID)
-          ? [
-              {
-                label: '打开迁移向导',
-                run: () => {
-                  runContextMenuCommand(KOJO2_MIGRATE_COMMAND_ID);
-                },
-              },
-            ]
-          : []),
-        ...(canRunContextMenuCommand('workbench.legacyRename')
-          ? [
-              {
-                label: '改名为 .kojo1',
-                run: () => {
-                  runContextMenuCommand('workbench.legacyRename');
-                },
-              },
-            ]
-          : []),
-        {
-          label: '打开设置',
-          run: () => {
-            runContextMenuCommand('layout.openSettings');
-          },
-        },
-      ],
-    });
-  }, [currentFileModel, notify]);
 
   // ref 化刷新函数，供只注册一次的 Monaco 回调取用最新闭包
   useEffect(() => {
@@ -1171,360 +851,39 @@ export function EditorPane({
     if (markerTimerRef.current !== null) window.clearTimeout(markerTimerRef.current);
     markerTimerRef.current = window.setTimeout(() => {
       markerTimerRef.current = null;
-      // 糖视图下 `currentFileModel()` 返回真 model：波浪线**仍发布到 `entry.model`**（它此刻
-      // 没上屏，自然不可见），而不是那份只读糖 model——糖是派生物，没有可诊断的语义。
       const model = currentFileModel();
       const path = filePathRef.current;
       if (model && path && refreshMarkersRef.current) refreshMarkersRef.current(model, path);
     }, MARKER_DEBOUNCE_MS);
   }, [currentFileModel]);
 
-  /* ------------------------ 糖视图（整文件显示为糖） ------------------------ */
-
-  /**
-   * 清空糖视图：把编辑器换回**真 model** 并 dispose 那份只读糖 model。
-   * 换文件 / 关开关 / 卸载 / 解锁都走它（"换上"必须是可逆的，且不留内存泄漏）。
-   */
-  const clearSugarView = useCallback(() => {
-    const ed = editorRef.current;
-    const sugarModel = sugarModelRef.current;
-    if (ed && sugarModel) {
-      if (ed.getModel() === sugarModel) {
-        // 还挂在编辑器上：换回真 model。优先按**当前文件路径**取回原文 model，取不到再退回
-        // "挂糖前记住的那份"——两者都没有时宁可保留挂载也不 dispose（dispose 正在显示的
-        // model 会让编辑器白屏）。
-        const restore =
-          entriesRef.current.get(filePathRef.current)?.model ?? sugarOriginalModelRef.current;
-        if (restore && !restore.isDisposed()) {
-          ed.setModel(restore);
-          // 档位跟着"此刻屏幕上那份文档"重落一遍（PS-5 交付说的「小档必须显式写回，否则档位
-          // 漂移」在**这一条腿**上没做：挂糖时按投影行数落过档，撤糖却只回了可写态）。
-          // 一份几万行投影的关值——折行 / 折叠 / 找同词 / 打字规范化——以前会一路骑到
-          // 下一份小文件上，且没有第二次机会纠正（切标签那道档位只在**换文件**时发）。
-          const restoreLines = restore.getLineCount();
-          applySizeTier(ed, restoreLines, tierOverrides(restoreLines, isErbLike(filePathRef.current), undefined, minimapCtxForPath(filePathRef.current)));
-          // 批次十 S6：撤下预览回到原文这一拍同样是"档位切换"——按原文行数报一次降级提示
-          reportLargeFileTier({
-            path: filePathRef.current,
-            lineCount: restoreLines,
-            isErb: isErbLike(filePathRef.current),
-          });
-          // 阅读四件套里 `applySizeTier` 覆盖不到的两位（折行模式/行高/偏好折行值都在它的
-          // 补丁里，写回同源）：`wordWrapColumn`（阅读栏宽盖过缺省 80）与上下留白
-          // （create 路径那份值）——`updateOptions` 只覆写发过去的键，不写回就漂移。
-          ed.updateOptions({ wordWrapColumn: 80, padding: { ...EDITOR_PADDING_DEFAULT } });
-          // 按当前文件重算 readOnly（解锁 / 直连 / 工作区口径与切换标签 effect 一致）
-          const path = filePathRef.current;
-          const canEdit = canEditAt(path);
-          applyEditabilityAndSuggest(ed, sourceReadOnlyGate(path, { inWorkspace: inWorkspace(path), canEdit }));
-          sugarModel.dispose();
-        } else {
-          return; // 无处可还原：保留挂载、不 dispose，至少不白屏
-        }
-      } else {
-        // 糖 model 已不在编辑器上（被别的 setModel 顶掉）：直接回收
-        sugarModel.dispose();
-      }
-    }
-    sugarModelRef.current = null;
-    sugarOriginalModelRef.current = null;
-    sugarLineMapRef.current = [];
-    // 派生面撤下 = 标签色轨的 `derived` 档要翻回去（同一拍里糖 model 在场才摇铃；
-    // 换文件时这条几乎每次都跑，没挂预览就不该白惊动一次订阅方）
-    if (sugarModel) notifyEditabilityChange();
-    // 装饰集是编辑器级的：`setModel` 换回原文那拍已自动清空，这里只弃引用
-    // （"被别的 setModel 顶掉"分支同理——model 一 dispose，装饰随之无主）。
-    sugarReadCollRef.current = null;
-    setSugarStats(null);
-    // C1 反向下行批：糖视图撤下 = derivedView 翻转（true→false），立刻透出给面板
-    publishCursor();
-  }, [kernel, publishCursor]);
-
-  /* ------------------------ 糖视图 · 阅读模式（标记弱化） ------------------------ */
-
-  /**
-   * 重铺阅读态的标记弱化装饰（**纯显示层**：投影文本、行号对齐、折行口径一字不变）。
-   *
-   * 判据只按 token：把当前糖 model 整篇重新分词（`monaco.editor.tokenize`，与上屏
-   * 渲染同一套 Monarch 规则）→ `sugarReadDecorations`（sugar-view.ts，口径单测钉死）
-   * 产区间 → 编辑器级装饰集铺设。「显示语法标记」开、或投影行数超过阅读上限时清空
-   * （恢复主题高对比 / 不冒同步分词卡首屏的险）。
-   */
-  const refreshSugarReadDecorations = useCallback(() => {
-    const ed = editorRef.current;
-    const model = sugarModelRef.current;
-    if (!ed || !model || model.isDisposed() || ed.getModel() !== model) return;
-    let coll = sugarReadCollRef.current;
-    if (!coll) {
-      coll = ed.createDecorationsCollection();
-      sugarReadCollRef.current = coll;
-    }
-    if (sugarMarksRef.current || model.getLineCount() > SUGAR_READ_MARK_MAX_LINES) {
-      coll.set([]);
-      return;
-    }
-    const lineCount = model.getLineCount();
-    const lineTexts: string[] = [];
-    for (let i = 1; i <= lineCount; i++) lineTexts.push(model.getLineContent(i));
-    const tokenLines = monaco.editor.tokenize(lineTexts.join('\n'), model.getLanguageId());
-    coll.set(
-      sugarReadDecorations(lineTexts, tokenLines).map((r) => ({
-        range: new monaco.Range(r.lineNumber, r.startColumn, r.lineNumber, r.endColumn),
-        options: { className: r.className },
-      })),
-    );
-  }, []);
-
-  /**
-   * 预览在屏时重发阅读排版四件套（行高 / 折行模式 / 栏宽 / 留白）。
-   *
-   * 存在的唯一理由：字号、排版、显示族三族偏好的订阅回调会把 `lineHeight` /
-   * `wordWrap` 按**正文口径**补发回来——用户在预览挂着时动设置页，稿纸行距会被
-   * 普通行距顶掉；这一位在每次偏好补发之后把阅读值盖回去（撤预览由
-   * `clearSugarView` / 切档路径按正文口径写回，不残留）。
-   */
-  const reapplySugarReadOptions = useCallback(() => {
-    const ed = editorRef.current;
-    const model = sugarModelRef.current;
-    if (!ed || !model || model.isDisposed() || ed.getModel() !== model) return;
-    ed.updateOptions(sugarReadTypography(loadFontSizePref()));
-  }, []);
-
   /**
    * 偏好安装器（字体 / 缩放 / 快建议 / 排版 / 显示订阅；REF-FRONT-PERF 搬进
    * `use-editor-preferences.ts`）。本 hook 不注册 effect——安装点仍在实例创建
    * effect 的原来那一行，接线/退订次序与拆前逐字一致。
    */
-  const installPreferences = useEditorPreferences({ sugarModelRef, reapplySugarReadOptions });
+  const installPreferences = useEditorPreferences();
 
-  /**
-   * 生成糖视图：整份文件投影成糖文本 → 建一份**只读内存 model** → `ed.setModel()` 换上。
-   *
-   * 为什么换成 model 而不是自绘 ViewZone：Monaco 用自己的行渲染（原生字号 / 行高 / 折行 /
-   * 缩进 / 行号槽），糖文本与原文**逐行对齐、无法区分**，且天然支持滚动 / 搜索 / 复制。
-   * 磁盘文件绝不被改：换上的是一份 `inmemory://` scheme 的临时 model。
-   *
-   * 整文件模式刻意**不打字机**：打字机是"逐条预览"的仪式感（一次一段），整文件有
-   * 几十上百段，逐字动画会变成等待。这里的体感目标只有一个字：快。
-   */
-  const applySugarView = useCallback(() => {
-    const ed = editorRef.current;
-    const path = filePathRef.current;
-    const entry = entriesRef.current.get(path);
-    clearSugarView(); // 先把上一次的糖 model 撤下（幂等）
-    if (!ed || !entry) return;
-    // C2：糖视图让位 / 撤下的这一拍，编辑器真理回到原文缓冲——立即补发一条。
-    // 这是"切文件/加载完成即有真相"与"切回原码后补一发"的共同落点（本函数被开关
-    // 切换 / 解锁 / 直连 / 换文件全部入口调用）；糖视图正要挂上时同样发的是**原文**
-    // 真相（派生文本永不外发，挂载后由 broadcaster 的抑制谓词兜住）。
-    documentBroadcaster.flush(path, () => readDocumentTruth(path));
-    // 可用门（ADR-0005 + LAU-3 的封存轴）：只对**游戏目录里、本次未解锁、且 kojo1 还开着**的
-    // ERB 生效。`.kojo` 与**工作区内 ERB**（作者自己的创作源文件，恒可编辑）都不放预览——
-    // 预览靠"整份文件换成只读 model"工作，可编辑的原文必须始终看得见；kojo1 封存时投影的
-    // 目标语法本身已经不在了，同样不放（判据见 `sugar-view.ts::sugarViewAllowed`）。
-    if (
-      !sugarViewRef.current ||
-      !sugarViewAllowed({
-        isErbLike: isErbLike(path),
-        inWorkspace: inWorkspace(path),
-        // 直连可编辑 ⟹ 预览让位（与 unlocks 同口径，ADR-0005 互斥）
-        unlocked: canEditAt(path),
-        legacySyntaxOn,
-      })
-    )
-      return;
-
-    const model = entry.model;
-    const versionId = model.getAlternativeVersionId();
-    const project = kernel.project.current();
-    const maxLine = model.getLineCount();
-    const stamp = sugarStampOf(project);
-    // PS-5 装配缓存：同一份内容 + 同一套项目判据 ⇒ 整篇 getValue、逐行取原文、段扫描**一次都不付**
-    // （改前每次切标签 / 解锁 / 直连开关都要重付一遍，见下面 else 分支那三条 O(行数) 的腿）。
-    // 只留一份（容量 1）：换来的是"来回切标签不重算"，代价是一份投影文本常驻——
-    // 与"每次重算却谁也不留"相比是有界且可预期的（关标签 / 换项目 / 内容改动都会作废它）。
-    const hit = sugarCacheRef.current;
-    let doc: string;
-    let lineMap: readonly number[];
-    let sugarLines: number;
-    /** 本文件的投影段数（命中缓存也要报得出——见 `sugarSegments` 的存在理由） */
-    let segCount: number;
-    if (hit && hit.path === path && hit.versionId === versionId && hit.stamp === stamp && hit.lineCount === maxLine) {
-      doc = hit.doc;
-      lineMap = hit.lineMap;
-      sugarLines = hit.sugarLines;
-      segCount = hit.segmentCount;
-    } else {
-      const text = model.getValue();
-      // 段清点：单个贡献抛错不影响其余（与装饰器 / codeAction 同款隔离）
-      const segments: SugarSegmentInput[] = [];
-      for (const contribution of kernel.slots.query('ui.editor.liftPreview')) {
-        const provide = contribution.provideLiftProject;
-        if (typeof provide !== 'function') continue;
-        try {
-          for (const item of provide.call(contribution, { path, text, project })) {
-            const { fromLine, toLine } = clampRange(item.fromLine, item.toLine, maxLine);
-            // 段首尾的空行不进糖文本（否则糖块开头是一大块空白，见 `trimSegmentBlanks`）；
-            // 剪行与剪映射必须同一次做，否则预览行号整体错位且错得静默。
-            const trimmed = trimSegmentBlanksWithMap(item.sugarText, item.sourceLines);
-            segments.push({
-              fromLine,
-              toLine,
-              sugarText: trimmed.sugarText,
-              ...(trimmed.sourceLines ? { sourceLines: trimmed.sourceLines } : {}),
-            });
-          }
-        } catch (e: unknown) {
-          // 能力出错要"退化可见"：记录后继续，糖视图少一段好过整份消失
-          console.warn(
-            `[EditorPane] liftPreview '${contribution.id}' provideLiftProject 抛错：${
-              errorText(e)
-            }`,
-          );
-        }
-      }
-      if (segments.length === 0) {
-        // 无段可铺：保持原文（clear 已在函数开头做过；不进缓存——没有可复用的产物）。
-        // NATIVE-UX：这一拍必须把"零段"记下来——那颗开关的悬停否则会说"当前显示的是 .kojo
-        // 写法"，而屏上正是原文（`langDoc: native` 的起手文件 8/8 都走这一条）。
-        setSugarSegments({ path, segments: 0 });
-        return;
-      }
-
-      // 取原文逐行内容，拼装整份糖文本（纯函数，口径单测钉死在 sugar-view.test.ts）
-      const originalLines: string[] = [];
-      for (let i = 1; i <= maxLine; i++) originalLines.push(model.getLineContent(i));
-      const composed = composeSugarDoc(originalLines, segments);
-      doc = composed.text;
-      lineMap = composed.lineMap;
-
-      sugarLines = 0;
-      for (const seg of segments) sugarLines += seg.sugarText.split('\n').length;
-      segCount = segments.length;
-      sugarCacheRef.current = { path, versionId, stamp, lineCount: maxLine, doc, lineMap, sugarLines, segmentCount: segCount };
-    }
-    setSugarSegments({ path, segments: segCount });
-
-    // 只读内存 model：`inmemory://` scheme（**非** `file:`，避免与真文件 model 冲突被复用）。
-    // URI 按组隔离（SPLIT-1）：同文件可在两组同时开糖视图——同 URI 的 createModel 会撞车。
-    // 换文件 / 关开关时由 clearSugarView dispose。
-    // 语言走单一判据（LANG-OVERRIDE-MODEL）：作者在状态栏选过 ⇒ 挂覆盖语言；没选过 ⇒
-    // 投影自己的描述符（`.kojo` 语言面）。覆盖变更后的跟随见下方订阅 effect。
-    const sugarModel = monaco.editor.createModel(
-      doc,
-      resolveModelLanguage(path, KOJO_LANGUAGE_ID),
-      monaco.Uri.parse(`inmemory://sugar/${encodeURIComponent(groupId)}/${encodeURIComponent(path)}`),
-    );
-    sugarModelRef.current = sugarModel;
-    sugarOriginalModelRef.current = model;
-    sugarLineMapRef.current = lineMap;
-    // 派生面上屏 = 标签色轨的 `derived` 档要亮起来（撤下那一拍在 `clearSugarView` 里摇同一枚铃）
-    notifyEditabilityChange();
-    // 糖 model 同样按**行数**落 Monaco 降级选项：主切换（见加载 effect）给真 model 发了
-    // 档位补丁，这里若只发 `readOnly`，一份几万行的投影会带着全文级特性
-    // （小地图 / 粘性滚动 / 括号对着色 / 整篇找同词）上屏 ⇒ 滚动即卡死。先落选项再挂 model。
-    // 档位 = **此刻屏幕上这份投影**的行数（投影比原文长，该档更保守）；撤下时由
-    // `clearSugarView` 按原文行数再落一次——两拍合起来才是"谁在屏幕上就按谁落档"。
-    // `isErb` 恒 false：糖 model 是 `.kojo` 投影，打字规范化的窗口腿对它不适用。
-    // `preview: true`：投影是派生文本，缩略图「跟随」档在这里让路（读的是原文，不是它）。
-    const sugarTierLines = sugarModel.getLineCount();
-    applySizeTier(ed, sugarTierLines, tierOverrides(sugarTierLines, false, {
-      readOnly: true, // 糖是派生物，禁止在糖视图上编辑
-      // 预览是派生只读 model：快建议整条关掉（provider 拿不到 editor 的可写状态）
-      quickSuggestions: false,
-      quickSuggestionsDelay: loadSuggestDelayPref(),
-    }, { preview: true }));
-    // 批次十 S6：投影比原文长 ⇒ 可能落到更保守的一档；预览按自己的身份报一次（不替原文吞掉）
-    reportLargeFileTier({ path, lineCount: sugarTierLines, preview: true });
-    // 阅读排版（稿纸化）：盖在档位之后——行距 / 折行栏宽 / 上下留白只对这份投影生效，
-    // 撤下时由 `clearSugarView`（还原腿）与档位重落路径按正文口径写回。
-    ed.updateOptions(sugarReadTypography(loadFontSizePref()));
-    ed.setModel(sugarModel);
-    setSugarStats(sugarSummary(sugarLines, 0));
-    refreshSugarReadDecorations();
-    // C1 反向下行批：糖视图挂上 = derivedView 翻转（false→true），立刻透出给面板
-    publishCursor();
-  }, [kernel, clearSugarView, documentBroadcaster, readDocumentTruth, publishCursor, refreshSugarReadDecorations, legacySyntaxOn]);
-
-  // 开关变化：记住偏好（下次启动仍是你的选择）+ 就地重算视图
-  useEffect(() => {
-    sugarViewRef.current = sugarView;
-    saveSugarViewPref(sugarView);
-    applySugarView();
-    // 预览面只读 ⇒ EOL 切换入口随开关收回/恢复（读数同一链路，不新开协议）
-    pushSelStatus(true);
-  }, [sugarView, applySugarView, pushSelStatus]);
-
-  /**
-   * 糖 ↔ 代码切换的 200ms 过渡（批次十一 L13）：阅读态（行距 1.8 / 栏宽 88 / 留白 24）
-   * 与代码态（留白 6/16）排版差一整屏，切换瞬间整屏跳一次。补一拍淡入把硬跳垫成过渡——
-   * **只动显示**：动画挂在 `.editor-body` 容器上，投影文本 / 装饰 / 档位语义零接触。
-   * 判据用「糖 model 是否真在屏上」而非开关值：零段文件按开关屏上仍是原文，
-   * 那种一拍不淡（淡了反而谎称切了东西）。减弱动效由全局 `data-motion='reduced'`
-   * 压平（styles-project.css UI-5 段），这里不另判。
-   */
-  const sugarOnScreenRef = useRef(false);
-  useEffect(() => {
-    const onScreen = sugarModelRef.current !== null;
-    const host = hostRef.current;
-    const changed = onScreen !== sugarOnScreenRef.current;
-    sugarOnScreenRef.current = onScreen;
-    if (!host || !changed) return;
-    host.classList.remove('sugar-swapping');
-    void host.offsetWidth; // 同一 class 连续切换要重启 CSS 动画：读一次几何强制重排
-    host.classList.add('sugar-swapping');
-    const t = window.setTimeout(() => host.classList.remove('sugar-swapping'), 240);
-    return () => window.clearTimeout(t);
-  }, [sugarView]);
-
-  // 语言模式覆盖变更：糖投影 model 跟着重挂（LANG-OVERRIDE-MODEL）。
-  // 池里的源 model 由 `editor-model-pool-instance` 的订阅跟随；投影是另一份 model
-  // （`inmemory://sugar/`，不进池、只读派生），不接这条订阅就会永远停在建 model 时的语言面。
-  // 判据与创建处同一枚 `resolveModelLanguage(path, KOJO_LANGUAGE_ID)`；同语言跳过由
-  // `retargetSugarModels` 兜住。分屏各组各有自己的订阅，只认自己当前文件。
-  useEffect(() => {
-    return subscribeLanguageOverride((changedPath) => {
-      const model = sugarModelRef.current;
-      const path = filePathRef.current;
-      if (!model || !path) return;
-      if (pathKey(changedPath) !== pathKey(path)) return;
-      retargetSugarModels(
-        [model],
-        () => resolveModelLanguage(path, KOJO_LANGUAGE_ID),
-        (target, languageId) => monaco.editor.setModelLanguage(target, languageId),
-      );
-    });
-  }, []);
-
-  // 阅读模式「显示语法标记」：偏好落盘 + 立即重铺装饰（只动显示层，投影零改动；
-  // 装饰集挂在当前糖 model 上，所以切档 / 重挂之后还要由 applySugarView 再铺一次）
-  useEffect(() => {
-    sugarMarksRef.current = sugarMarks;
-    saveSugarMarksPref(sugarMarks);
-    refreshSugarReadDecorations();
-  }, [sugarMarks, refreshSugarReadDecorations]);
-
-  // 直连模式开关切换：重算当前文件的可编辑态（readOnly），并让糖视图让位/恢复
+  // 直连模式开关切换：重算当前文件的可编辑态（readOnly）
   useEffect(() => {
     const ed = editorRef.current;
     const p = filePathRef.current;
     if (!ed || !p) return;
     const canEdit = canEditAt(p);
     applyEditabilityAndSuggest(ed, sourceReadOnlyGate(p, { inWorkspace: inWorkspace(p), canEdit }));
-    applySugarView();
     // 可编辑来源变了 ⇒ 状态栏 EOL 切换入口跟着重算（与 readOnly 同一门）
     pushSelStatus(true);
-  }, [directMode, kernel, applySugarView, pushSelStatus]);
+  }, [directMode, kernel, pushSelStatus]);
 
   /**
    * 可写性门铃（EDW-P0-AUTH）：文件夹授权成功后 `io.isWritable` 翻了、活动文件没换，
-   * 不重挂 `readOnly` 就成"存得下、打不了字"。只读真 model：糖预览是派生只读面。
+   * 不重挂 `readOnly` 就成"存得下、打不了字"。
    */
   const editabilityRevision = useEditabilityRevision();
   useEffect(() => {
     const ed = editorRef.current;
     const p = filePathRef.current;
-    if (!ed || !p || sugarModelRef.current !== null) return;
+    if (!ed || !p) return;
     const entry = entriesRef.current.get(p);
     if (!entry || ed.getModel() !== entry.model) return;
     const canEdit = canEditAt(p);
@@ -1544,26 +903,6 @@ export function EditorPane({
       }
     });
   }, [kernel, markerRunner]);
-
-  // 糖视图开关意图 → 宿主落地（插件发意图、宿主渲染；与 editor.liftPreview.show 同款）
-  useEffect(() => {
-    return kernel.bus.on('editor.sugarView.set', (p) => {
-      if (p.filePath && p.filePath !== filePathRef.current) return;
-      // 省略 `on` = 反转：状态所有者是宿主，请求方不必先问"现在是开还是关"
-      const want = p.on ?? !sugarViewRef.current;
-      // kojo1 封存 ⇒ **只许关不许开**（LAU-3）。命令面板 / 插件发的意图都走这一格，
-      // 静默拒绝等于"按了没反应"（铁律 4）：把去哪儿要回来说清楚。偏好值不动。
-      if (want && !isKojoLegacySyntaxEnabled()) {
-        notify({
-          kind: 'info',
-          message:
-            '.kojo 预览随 kojo1 语法一起封存了：在「设置 › Kojo 2.0 档位」切到「双轨」或「只认 v1」即可重新开启（你的开关偏好没有被清掉）。',
-        });
-        return;
-      }
-      setSugarView((v) => p.on ?? !v);
-    });
-  }, [kernel, notify]);
 
   // 记录最新定位请求（同一文件重复定位靠 nonce 变化触发）
   useEffect(() => {
@@ -1623,8 +962,8 @@ export function EditorPane({
           if (filePathRef.current === watchedPath) {
             setDirty(d);
             scheduleMarkers();
-            // C2：活动文件缓冲变化 → 防抖广播"当前真相"（糖视图激活时广播器自行抑制；
-            // 程序性整篇改写——fix-all / 重命名批量 / 保存前整理——同样走这条通道）
+            // C2：活动文件缓冲变化 → 防抖广播"当前真相"；
+            // 程序性整篇改写（重命名批量 / 保存前整理）同样走这条通道。
             documentBroadcaster.schedule(watchedPath, () => readDocumentTruth(watchedPath));
             if (d) scheduleAutosaveRef.current(); // A6：脏了才起闲置计时（撤销回干净由 tick 的护栏判掉）
           }
@@ -1679,14 +1018,12 @@ export function EditorPane({
       if (autosaveFailedRef.current.delete(resolvedFrom)) autosaveFailedRef.current.add(to);
       // 视图状态（光标 / 滚动）随迁：活动格现取，非活动格搬内存快照
       const ed = editorRef.current;
-      if (resolvedFrom === filePathRef.current && ed && !sugarModelRef.current) {
+      if (resolvedFrom === filePathRef.current && ed) {
         viewStatesRef.current.set(to, ed.saveViewState());
       } else if (viewStatesRef.current.has(resolvedFrom)) {
         viewStatesRef.current.set(to, viewStatesRef.current.get(resolvedFrom) ?? null);
       }
       viewStatesRef.current.delete(resolvedFrom);
-      // 派生缓存按旧路径作废（重挂到新格由切换 effect 与 applySugarView 各自重算）
-      if (sugarCacheRef.current?.path === resolvedFrom) sugarCacheRef.current = null;
       if (breadcrumb.crumbTreeCacheRef.current?.path === resolvedFrom) {
         breadcrumb.crumbTreeCacheRef.current = null;
       }
@@ -1701,6 +1038,50 @@ export function EditorPane({
       return true;
     },
     [breadcrumb, computeDirty, makeDirtyListener, markSaved],
+  );
+
+  /**
+   * **把一份文件转为 UTF-8 并落盘**（C-1 编码闭环的唯一出口，2026-12）。
+   *
+   * 触发面只有一个：保存被内核拒写且原因是"文本含当前编码表示不了的字符"——
+   * 那时作者手里没有别的安全动作（改文本要他自己找哪个字；换个编码另存会丢路径）。
+   * 转 UTF-8 是**零损失**的：内容逐字不变，只是文件从此按 UTF-8 存（引擎两档都认）。
+   *
+   * 纪律与缺省保存逐条对齐：
+   * - 走 `sharedSaveLock`（同文件不许两条写盘并存）；
+   * - 写只经 `kernel.io.writeBytes`（写允许域 + 原子写由内核把关，**不开新通道**）；
+   * - 文本在**点下那一刻**从 model 现取（不是保存失败时那份快照：作者可能已经改了字）；
+   * - 落盘后版本未变才立基线（`classifySaveRace`，与 A1 竞态守卫同一把尺），
+   *   变了就保持脏——盘上那份确实不是当前编辑器里的内容。
+   */
+  const convertToUtf8 = useCallback(
+    async (path: string): Promise<void> => {
+      const entry = entriesRef.current.get(path);
+      if (!entry) return;
+      const text = entry.model.getValue();
+      const versionAtFinalize = entry.model.getAlternativeVersionId();
+      try {
+        await withPathLock(
+          sharedSaveLock,
+          path,
+          () => writeTextWithEncoding(kernel.io, path, text, 'utf-8'),
+          () => undefined,
+        );
+        if (classifySaveRace(versionAtFinalize, entry.model.getAlternativeVersionId()) !== 'unchanged') {
+          notify({ kind: 'info', message: `「${path}」已转为 UTF-8 保存，但期间又有新输入——仍标记为未保存` });
+          return;
+        }
+        markSaved(path, entry);
+        setError(null);
+        setStatus('已转为 UTF-8 保存');
+        notify({ kind: 'info', message: `「${path}」已转为 UTF-8 保存（内容未改动，只是编码变了）` });
+      } catch (e: unknown) {
+        const msg = errorText(e);
+        setError(msg);
+        notify({ kind: 'error', message: `转为 UTF-8 保存「${path}」失败：${msg}` });
+      }
+    },
+    [kernel, markSaved, notify],
   );
 
   /**
@@ -1773,7 +1154,6 @@ export function EditorPane({
           // 只改**内存文本**并让它落进 model，随后的保存链路一条不绕：写允许域已在上面判过、
           // 编码/行尾由内核 io 保、备份与原子写在 `writeText`/`compileToFile` 里。
           // 全角空格告警因此天然少弹一次：`planSave` 看的就是这份整理后的文本。
-          // 糖视图下不重算预览（与 `reloadFromDisk` 同口径：派生视图随下一次切换刷新）。
           // 规则开关（P2-14）与总开关同一纪律：**落盘前现读**（不存闭包旧值）。
           // 缺省全开 ⇒ 与"开关出现之前"的保存整理逐字等价；作者显式关掉某条
           // （比如全角空格是拿来做对齐的），保存时整理同样不折——否则开关就食言了。
@@ -1872,6 +1252,24 @@ export function EditorPane({
               return { path, status: 'failed', message: '写入路径不在已批准范围内', needsReauth: true };
             }
             const msg = errorText(e);
+            // C-1（2026-12）：文本里有**当前文件编码表示不了的字符**（Emoji / 生僻字）。
+            // 这类失败与"没权限 / 只读 / 被占用"性质不同——错在文本本身，作者改一个字就能存，
+            // 但旧链路只给一句 error toast（"内容含…无法表示的字符"），没有下一步。
+            // 这里给出唯一确定安全的那一步：**把这份文件转为 UTF-8**（内容逐字不变）。
+            if (isUnencodableError(msg)) {
+              const notice = unencodableSaveNotice(path);
+              if (isActive) setError(notice.message);
+              if (!quiet) {
+                notify({
+                  kind: 'error',
+                  message: notice.message,
+                  action: { label: notice.actionLabel, run: () => void convertToUtf8(path) },
+                });
+              }
+              // 全保存（quiet）不弹逐条通知：回执那条 message 里带上同一个出口，
+              // 作者切到该标签单独保存即会看到上面那条带动作的通知。
+              return { path, status: 'failed', message: notice.message };
+            }
             if (isActive) setError(msg);
             else if (!quiet) notify({ kind: 'error', message: `保存「${path}」失败：${msg}` });
             return { path, status: 'failed', message: msg };
@@ -1881,7 +1279,7 @@ export function EditorPane({
         (): SaveFileOutcome => ({ path, status: 'skipped-busy' }),
       );
     },
-    [kernel, markSaved, notify],
+    [kernel, markSaved, notify, convertToUtf8],
   );
 
   /** 保存指定标签（对外保持布尔语义：非 saved 一律 false，与旧调用方零改动） */
@@ -1977,9 +1375,8 @@ export function EditorPane({
   /**
    * 以磁盘最新内容重载某个打开中的 model（2026-10-12 审阅补丁，修 B1）。
    *
-   * 触发源：内核事件 `file.changed`（谁改盘谁发）——当前主要来自 💡 升糖
-   * （`sugar.liftApply`）。若宿主不重载，用户随后 `Ctrl+S` 会用**旧文本覆盖**
-   * 磁盘上的新内容（真实数据丢失）。
+   * 触发源：内核事件 `file.changed`（谁改盘谁发，例如外部编辑器或生成器落盘）。
+   * 若宿主不重载，用户随后 `Ctrl+S` 会用**旧文本覆盖**磁盘上的新内容（真实数据丢失）。
    *
    * 决策纯函数 `decideExternalChange`（noop / reload / conflict）：
    * - `noop`（磁盘 == model，多为自身保存回声）→ 不动（不重置撤销栈/光标）；
@@ -2047,8 +1444,7 @@ export function EditorPane({
         onDirtyChangeRef.current?.(path, false);
         if (isActive && ed && vs) ed.restoreViewState(vs);
         if (refreshMarkersRef.current) refreshMarkersRef.current(live.model, path);
-        // C2：外部改动重载 / 冲突解决后立即补发新真相（活动文件才发；面板不该吃到
-        // 旧盘文本的残影。后台标签切回来时会经 applySugarView 补发）
+        // C2：外部改动重载 / 冲突解决后立即补发新真相（活动文件才发；面板不该吃到旧盘文本的残影）
         if (isActive) documentBroadcaster.flush(path, () => readDocumentTruth(path));
         if (isActive) {
           setDirty(false);
@@ -2129,7 +1525,7 @@ export function EditorPane({
   );
   reloadFromDiskRef.current = reloadFromDisk;
 
-  // 外部写盘 → 重载对应 model（B1 修复）：宿主只**消费** `file.changed`，不认识"升糖"
+  // 外部写盘 → 重载对应 model（B1 修复）：宿主只**消费** `file.changed`，不关心具体落盘工具
   //
   // BUG-5 补全（§5.46 记录的已知缺口"add/unlink 不处理"）：
   // - `add` 同样触发重载——外部工具用「删除 + 重建」的方式保存时，去抖窗末态就是 add，
@@ -2176,8 +1572,7 @@ export function EditorPane({
         return;
       }
       const ed = editorRef.current;
-      // 糖视图下不修：`ed.getModel()` 是只读糖 model，改它改的不是真文件（保存走 entry.model）。
-      const model = sugarModelRef.current ? null : ed?.getModel();
+      const model = ed?.getModel();
       if (ed && model) {
         const fixed = model.getValue().split(FULLWIDTH_SPACE).join(' ');
         // FIX-ALL-UNDO-STACK（2026-10-21）：改走 `applyDiskText` 的停点口径（与 RELOAD-UNDO-KEEP
@@ -2232,7 +1627,6 @@ export function EditorPane({
         saving: false,
         saveWarningPending: pendingChoiceRef.current !== null,
         externalChangePending: externalConflictRef.current.has(path),
-        sugarView: sugarModelRef.current !== null,
         // SAVE-BUTTON-IO-SEAM（出路②）：宿主拒过的目录里自动保存同样必然失败——按与保存
         // 按钮同一个判定跳过（不是放宽写域，是不再对着必然被拒的路径白敲 IPC）。
         writable: !isUntitledPath(path) && kernel.io.isWritable(path) && !saveBlockedByHostWriteDomain(path),
@@ -2306,9 +1700,8 @@ export function EditorPane({
 
   /* ---------------- 视图状态跨会话持久化（view-state-store，落盘防抖在 store 内） ---------------- */
 
-  /** 快照当前编辑器（选区 + 滚动读数）→ 持久层。糖视图不落盘：糖的行号不属于真文件 */
+  /** 快照当前编辑器（选区 + 滚动读数）→ 持久层。 */
   const persistEditorSlice = (ed: Monaco.editor.IStandaloneCodeEditor, path: string): void => {
-    if (sugarModelRef.current) return;
     const root = kernel.project.current()?.rootDir;
     if (!root) return;
     const slice = extractViewSlice(ed.saveViewState(), ed.getScrollTop(), ed.getScrollLeft());
@@ -2323,8 +1716,7 @@ export function EditorPane({
     const path = filePathRef.current;
     if (!ed || !path) return;
     // 异步 acquire 竞态闸：`filePathRef` 先于 model 换装更新——不加闸会把 A 的光标/滚动
-    // 存进 B 的键下（切回 A 时视图错位）。只认"屏幕 model == 当前路径的真 model"；
-    // 糖视图（派生 model）本就落盘即跳过，这里一并挡在门外。
+    // 存进 B 的键下（切回 A 时视图错位）。只认"屏幕 model == 当前路径的真 model"。
     const entry = entriesRef.current.get(path);
     if (!entry || ed.getModel() !== entry.model) return;
     persistEditorSlice(ed, path);
@@ -2372,9 +1764,6 @@ export function EditorPane({
       editorRef,
       entriesRef,
       filePathRef,
-      sugarModelRef,
-      sugarOriginalModelRef,
-      sugarLineMapRef,
       pendingActionsRef,
       actionSeqRef,
       crumbTreeCacheRef: breadcrumb.crumbTreeCacheRef,
@@ -2384,8 +1773,6 @@ export function EditorPane({
       prevPathRef,
     },
     saveRef,
-    notifyPreviewWriteVeto,
-    clearSugarView,
     persistEditorSlice,
     snapshotActiveView,
     publishCursor,
@@ -2455,8 +1842,6 @@ export function EditorPane({
       // 把"上一份 model 的同版本号"当成同一份内容发上屏（判据不成立就不许命中）。
       // 每组各丢各的缓存；共享 model 的另一组由它自己的 runner 继续供。
       markerRunner.dropPath(path);
-      // PS-5 投影缓存同批作废（关标签 = 这份内容不再被任何标签认领；留着就是白占一份正文）
-      if (sugarCacheRef.current?.path === path) sugarCacheRef.current = null;
       // 面包屑树缓存同理：重开同一文件时 model 的版本号会从 1 重新数，
       // 留着旧条目就可能把上一份内容的树当"当前内容"发上屏（与 #F6 同一条理由）。
       if (breadcrumb.crumbTreeCacheRef.current?.path === path) breadcrumb.crumbTreeCacheRef.current = null;
@@ -2480,8 +1865,7 @@ export function EditorPane({
       // 先把上一个标签的视图状态存下（光标/滚动原位恢复）
       const prev = prevPathRef.current;
       if (prev && prev !== filePath && entriesRef.current.has(prev)) {
-        // 糖视图挂着时 saveViewState() 记的是**派生行号/折叠**：不得写进原文条目的内存视图
-        if (!sugarModelRef.current) viewStatesRef.current.set(prev, ed.saveViewState());
+        viewStatesRef.current.set(prev, ed.saveViewState());
         persistEditorSlice(ed, prev);
       }
       let entry = entriesRef.current.get(filePath);
@@ -2547,10 +1931,6 @@ export function EditorPane({
       // 探针：apply 段 = setModel + 选项更新 + 视图恢复 + 装饰刷新（同步可测）
       const stopApply = perf.start('switch.apply');
       prevPathRef.current = filePath;
-      // 糖视图把编辑器换成了只读糖 model，换文件前必须先撤下（换回上一个文件真 model 并
-      // dispose 糖 model）——否则下一个文件的 `setModel` 会踩在一份派生物上。
-      // 必须在 `setModel` **之前**调用。
-      clearSugarView();
       // 两道**正交轴**（ADR-0005，两组共同依据）：
       //   轴一 · 目录分野 = 默认可写性：工作区 ERB 是创作源文件恒可编辑；游戏目录 ERB 默认只读。
       //   轴二 · 显式解锁 = 游戏目录里"这一份、这一次"的破例（`unlockedPathsRef`，
@@ -2615,18 +1995,11 @@ export function EditorPane({
       // 必需（字、光标位、滚动位都已落定），挪到下一个宏任务再发起：波浪线仍在同一屏期内出现，
       // 用户看不到时序差，而切文件那一拍只剩 `setModel` + 落档。
       markerFrameRef.current = scheduleMarkerRefresh(() => cancelled, () => refreshMarkers(entry.model, filePath));
-      applySugarView(); // 预览：整份 ERB 投影成 .kojo 写法（默认关；`.kojo` 自动跳过）
-      // EOL 切换入口的可用性要按**最终上屏的 model** 上报（预览可能刚挂上只读糖 model）⇒
-      // 这一报必须排在 applySugarView 之后
       pushSelStatus(true);
       applyReveal();
       // C1 反向下行批：setModel + 视图恢复 + 定位都落定后补发一次位点——面板刚切过来
       // 就有位点（此前收到的还是上一份文件的旧位点，消费方按 filePath 判等自会忽略）
       publishCursor();
-      // LAU-3b：封存档首开说明——model 已换装、语言 id 已定，此刻判"是不是一块白字"才是真的。
-      maybeExplainLegacySealed();
-      // LAU-3b-FLIP 另一面：`.kojo` 按 2.0 打开、但正文仍是 v1 写法时，首次给迁移 / 改名出路。
-      maybeExplainLegacyKojoV1Content();
       stopApply();
     })();
     return () => {
@@ -2635,11 +2008,11 @@ export function EditorPane({
       markerFrameRef.current?.();
       markerFrameRef.current = null;
     };
-  }, [kernel, filePath, applyReveal, refreshMarkers, computeDirty, scheduleMarkers, makeDirtyListener, clearSugarView, applySugarView, documentBroadcaster, readDocumentTruth, publishCursor, maybeExplainLegacySealed, maybeExplainLegacyKojoV1Content]);
+  }, [kernel, filePath, applyReveal, refreshMarkers, computeDirty, scheduleMarkers, makeDirtyListener, documentBroadcaster, readDocumentTruth, publishCursor]);
 
   /* ------------------- 只读锁：编辑意图 → 询问 → 解锁 ------------------- */
 
-  /** 解锁 / 回锁当前 ERB（解锁即关闭该文件的糖视图——两者互斥） */
+  /** 解锁 / 回锁当前 ERB（会话内写保护破例，不落盘） */
   const setErbEditable = useCallback(
     (path: string, allowEdit: boolean) => {
       const ed = editorRef.current;
@@ -2650,46 +2023,16 @@ export function EditorPane({
       notifyEditabilityChange();
       if (filePathRef.current !== path || !ed) return;
       setUnlocked(allowEdit);
-      // 轴二只管游戏目录那一份：工作区文件本就可写，不存在"解锁/回锁"这回事
-      // （ADR-0005 给糖组的适配项——别把写保护铁律的代价转嫁到正常操作上）。
+      // 轴二只管游戏目录那一份：工作区文件本就可写，不存在"解锁/回锁"这回事。
       // 回锁时若直连开门仍应保持可编辑（直连是独立的可编辑来源）——上面刚写入的集合
-      // 此刻正是 `allowEdit`，所以 `canEditAt` 与改前的 `allowEdit || directEditable(path)` 同值。
+      // 此刻正是 `allowEdit`，所以 `canEditAt` 与 `allowEdit || directEditable(path)` 同值。
       const canEdit = canEditAt(path);
       applyEditabilityAndSuggest(ed, sourceReadOnlyGate(path, { inWorkspace: inWorkspace(path), canEdit }));
-      // 解锁 → 糖视图必须让位（原文要看得见）；回锁 → 重新生成糖视图
-      applySugarView();
       // 可编辑门翻转 ⇒ EOL 切换入口跟着收回/恢复（只读面不提供切换）
       pushSelStatus(true);
     },
-    [applySugarView, pushSelStatus],
+    [pushSelStatus],
   );
-
-  // 首次打开 ERB：问一次"要不要开预览"（问过就再不问）。
-  // **工作区 ERB 不弹**（恒可编辑，预览本就不生效，问了没有意义——ADR-0005 轴一）；
-  // 已解锁编辑的文件同样不弹（轴二的破例态下预览也让位）；kojo1 封存时更不弹（LAU-3：
-  // 问一个开不起来的功能等于骗人一次）。这里**现读**开关而不用渲染态：这一格只在换文件时
-  // 判一次，不该因为作者在设置页改档就对着当前文件补弹一次引导。
-  // 默认关之后，这一次询问就是本功能主要的发现路径 ⇒ **必须保留**（预览已不在封存清单里，
-  // 不再有"封存时不弹"这一条）。
-  useEffect(() => {
-    if (
-      !sugarViewAllowed({
-        isErbLike: isErbLike(filePath),
-        inWorkspace: inWorkspace(filePath),
-        unlocked: canEditAt(filePath),
-        legacySyntaxOn: isKojoLegacySyntaxEnabled(),
-      })
-    )
-      return;
-    if (loadSugarViewPrompted()) return;
-    setIntroAsk(true);
-  }, [filePath]);
-
-  const decideIntro = useCallback((on: boolean) => {
-    saveSugarViewPrompted();
-    setIntroAsk(false);
-    setSugarView(on); // 走既有的偏好持久化 + 重算链路
-  }, []);
 
   // 只读态下用户尝试输入 → 询问"保持只读 / 允许编辑"（Monaco 的只读编辑意图事件）
   useEffect(() => {
@@ -2714,7 +2057,7 @@ export function EditorPane({
    * 编辑器这一拍补一条，面板的点击处理看到的就是当时的缓冲真相。
    *
    * 用 `refresh`（去重）而不是 `flush`：点一下外面就是一次失焦，文本没变时一个字节都不发，
-   * 吃全文的面板不会被白重算一遍。糖视图挂着时由广播器的抑制谓词拦掉（派生文本不是真相）。
+   * 吃全文的面板不会被白重算一遍。
    */
   useEffect(() => {
     const ed = editorRef.current;
@@ -2734,9 +2077,7 @@ export function EditorPane({
       setErbEditable(path, true);
       notify({
         kind: 'info',
-        message: isSealed()
-          ? '已允许编辑这份文件 · 你改的是游戏目录里的原生文件，请当心'
-          : '已允许编辑此 ERB · .kojo 预览已关闭（建议改在自己的 .kojo 口上文件里写内容）',
+        message: '已允许编辑这份 ERB · 你改的是游戏目录里的原生文件，请当心',
       });
     },
     [unlockAsk, setErbEditable, notify],
@@ -2747,8 +2088,7 @@ export function EditorPane({
    * 都从这里落地。壳层只发意图（`editor.action.request`），Monaco action id 的知识
    * 留在编辑器这一侧——发起方不必知道 Monaco 的内部命名。
    *
-   * 判据与 fixAll 同款：没有活动文件 / 糖视图挂着（只读派生 model）时**可见拒绝**
-   * 不静默；动作缺席（当前语言没注册对应能力）也明说。
+   * 没有活动文件时**可见拒绝**不静默；动作缺席（当前语言没注册对应能力）也明说。
    */
   useEffect(() => {
     const ACTION_IDS = {
@@ -2765,11 +2105,6 @@ export function EditorPane({
         notify({ kind: 'info', message: '先打开一份文件，再执行这个动作。' });
         return;
       }
-      if (sugarModelRef.current) {
-        // VETO-1：否决必须给出路——按钮走工具条那颗开关同一条通道（原文面不经过这里）
-        notifyPreviewWriteVeto(PREVIEW_WRITE_VETO);
-        return;
-      }
       const action = ed.getAction(ACTION_IDS[p.action]);
       if (!action) {
         notify({ kind: 'info', message: '当前文件类型不支持这个动作。' });
@@ -2778,89 +2113,11 @@ export function EditorPane({
       void action.run();
     });
     return un;
-  }, [kernel, notify, notifyPreviewWriteVeto]);
+  }, [kernel, notify]);
 
-  /**
-   * E3「全部修复」的落地入口——`editor.fixAll.request` 的唯一实现（2026-10-16 批量修复批；
-   * VETO-1 把"没落"的三种原因拆开说）。
+  /* ---------------------- 右键面：编辑器外框 ----------------------
    *
-   * 宿主在这里只做三件事，**零批量判据**（判据全在 `kojo-fix-all.ts` 的纯函数里）：
-   * ① 按既有的那道闸判"这份文件能不能改"（目录分野 + 逐份解锁，与 `setModel` 时
-   *    挂给 Monaco 的 `readOnly` 同一个表达式，不另立第二套口径）；
-   * ② 把 model 的读文本 / 行数 / 落改写包成 `FixAllDeps` 的四个回调——落地用的就是
-   *    💡 那一条 `applyTextEdits` 通道（降序 + 夹取 + 一次 `executeEdits`），
-   *    **不新造第二套编辑应用机制**，一轮 = 一个撤销步；
-   * ③ 结果如实说一句（补了几处 / 剩下几处为什么要逐处选），绝不静默返回"按了没反应"
-   *    （铁律 4）。命令恒可按下 = 就是这个道理：灰掉的命令要按得下去才知道为什么没修。
-   *
-   * 三种"没落"各说各话，绝不混成一条（VETO-1）：
-   * - **预览面只读**：派生 model 上改不到真文件 ⇒ 带「切回原文」出路的否决；
-   * - **文件被外部改动**（保存冲突未决）：先让作者决定保留哪边，别把旧缓冲区上的修法
-   *   写回去再保存——那会把两边的改动搅在一起；
-   * - **无可用修法**：明说"不必再按"，不拿一句"按了没反应"糊过去。
-   *
-   * 与 `editor-global-providers.ts` 里预览 overlay 那一枚**同名函数**不是同一条路：
-   * 那枚管 💡 单条改写的布尔回执（在允许的文件边界之外），本枚管壳层「一键修复」意图。
-   *
-   * 只改缓冲区、**不碰磁盘**：保存仍由作者 Ctrl+S 决定（与 💡 完全同级，批量只是次数）。
-   */
-  const applyQuickFixEdits = useCallback((): void => {
-    const ed = editorRef.current;
-    const model = ed?.getModel();
-    const path = filePathRef.current;
-    if (!ed || !model || !path) {
-      notify({ kind: 'info', message: '先打开一份口上文件，再用一键修复。' });
-      return;
-    }
-    // ① 预览面只读（派生 model）——否决带出路，与另外两条总线否决同一枚按钮
-    if (sugarModelRef.current) {
-      notifyPreviewWriteVeto('.kojo 预览是只读显示，改不到原文件——先切回原文再一键修复。');
-      return;
-    }
-    // ② 文件被外部改动、保存冲突还没处置（与 A6 自动保存护栏读同一个信号）
-    if (externalConflictRef.current.has(path)) {
-      notify({
-        kind: 'info',
-        message: `「${path}」在磁盘上已被外部改动，保存冲突还没处置——先决定保留哪边，再一键修复。`,
-      });
-      return;
-    }
-    const canEdit = canEditAt(path);
-    if (sourceReadOnlyGate(path, { inWorkspace: inWorkspace(path), canEdit })) {
-      notify({ kind: 'info', message: '这份文件当前只读，一键修复不动它——先按提示允许编辑这份文件。' });
-      return;
-    }
-    const report = runFixAll({
-      decorators: kernel.slots.query('ui.editor.decorator'),
-      codeActions: kernel.slots.query('ui.editor.codeAction'),
-      path,
-      project: kernel.project.current(),
-      readText: () => model.getValue(),
-      lineCount: () => model.getLineCount(),
-      apply: (edits) => applyTextEdits(ed, edits),
-    });
-    // ③ 无可用修法：一句独立的"不必再按"，不借用 ①② 的措辞
-    const nothingToFix =
-      report.fixed === 0 &&
-      report.ambiguous === 0 &&
-      report.bundled === 0 &&
-      report.manual === 0 &&
-      report.conflicted === 0 &&
-      report.unclaimed === 0;
-    if (nothingToFix) {
-      notify({ kind: 'info', message: '这一份没有可自动补好的修法——不必再按了。' });
-      return;
-    }
-    notify({ kind: 'info', message: fixAllSummary(report) });
-  }, [kernel, notify, notifyPreviewWriteVeto]);
-
-  useEffect(() => {
-    return kernel.bus.on('editor.fixAll.request', () => applyQuickFixEdits());
-  }, [kernel, applyQuickFixEdits]);
-
-  /* ---------------------- 右键面：编辑器外框 + .kojo 预览 ----------------------
-   *
-   * 两个面在 `editor-pane/preview-menu.ts` 模块顶层登记（`editor` / `sugar-preview`），
+   * 外框面在 `editor-pane/preview-menu.ts` 模块顶层登记（`editor`），
    * 这里只做三件事：把「此刻事实」喂进去、把选中项落回**既有**能力、卸载时注销句柄。
    * 分屏多实例按组分槽（`data-editor-group`）：谁被右击就用谁的上下文。
    */
@@ -2908,98 +2165,6 @@ export function EditorPane({
     [copyTextForMenu],
   );
 
-  /** 预览菜单的"此刻事实"（选区 / 光标 / 折叠能力都不进 React 状态，只能此刻现读） */
-  const readPreviewMenuContext = useCallback((): PreviewMenuContext => {
-    const ed = editorRef.current;
-    const model = sugarModelRef.current;
-    const position = ed?.getPosition() ?? null;
-    const selection = ed?.getSelection() ?? null;
-    const hasSelection =
-      selection !== null &&
-      (selection.startLineNumber !== selection.endLineNumber ||
-        selection.startColumn !== selection.endColumn);
-    return {
-      previewing: model !== null && !model.isDisposed(),
-      hasPreviewText: model !== null && !model.isDisposed() && model.getValueLength() > 0,
-      hasSelection: model !== null && hasSelection,
-      canJumpToSource:
-        model !== null &&
-        !model.isDisposed() &&
-        position !== null &&
-        sugarLineToSource(sugarLineMapRef.current, position.lineNumber) !== null,
-      canToggleFold:
-        ed !== null &&
-        ed.getAction('editor.foldAll') !== null &&
-        ed.getAction('editor.unfoldAll') !== null,
-      canOpenSettings: canRunContextMenuCommand('layout.openSettings'),
-    };
-  }, []);
-
-  /** 让预览让位：与工具条那颗开关、"预览让位"通知同一条意图通道（宿主是状态所有者） */
-  const switchBackToSource = useCallback((): void => {
-    kernel.bus.emit('editor.sugarView.set', {
-      on: false,
-      ...(filePathRef.current ? { filePath: filePathRef.current } : {}),
-    });
-  }, [kernel]);
-
-  /**
-   * 预览菜单的落地——每一项都落在**既有通道**上，没有新造业务：
-   * 剪贴板 / Monaco 折叠动作 / 预览开关意图（`editor.sugarView.set`，与工具条那颗开关
-   * 和"预览让位"通知同一条路）/ 编辑区定位（`editor.revealLocation`）/ 命令通道。
-   */
-  const runPreviewMenuAction = useCallback(
-    (id: string): void => {
-      const ed = editorRef.current;
-      const model = sugarModelRef.current;
-      switch (id) {
-        case PREVIEW_MENU_IDS.copyAll: {
-          if (model === null) return;
-          copyTextForMenu(model.getValue(), '已复制预览全文');
-          return;
-        }
-        case PREVIEW_MENU_IDS.copySelection: {
-          const selection = ed?.getSelection() ?? null;
-          if (model === null || selection === null) return;
-          copyTextForMenu(model.getValueInRange(selection), '已复制所选内容');
-          return;
-        }
-        case PREVIEW_MENU_IDS.backToSource: {
-          switchBackToSource();
-          return;
-        }
-        case PREVIEW_MENU_IDS.foldAll: {
-          void ed?.getAction('editor.foldAll')?.run();
-          return;
-        }
-        case PREVIEW_MENU_IDS.unfoldAll: {
-          void ed?.getAction('editor.unfoldAll')?.run();
-          return;
-        }
-        case PREVIEW_MENU_IDS.jumpToSource: {
-          const line = ed?.getPosition()?.lineNumber;
-          const sourceLine =
-            line === undefined ? null : sugarLineToSource(sugarLineMapRef.current, line);
-          if (sourceLine === null) return;
-          const path = filePathRef.current;
-          // 先让预览让位、再定位：本组件里"糖视图开关"那个 effect 声明在"定位"effect 之前
-          // ⇒ 同一拍里换回原文在前、`applyReveal` 在后，行号不会被二次映射成预览行。
-          switchBackToSource();
-          if (!path) return;
-          kernel.bus.emit('editor.revealLocation', {
-            filePath: path,
-            line: sourceLine,
-            source: '预览菜单',
-          });
-          return;
-        }
-        default:
-          runContextMenuCommand(id);
-      }
-    },
-    [copyTextForMenu, kernel, switchBackToSource],
-  );
-
   useEffect(() => {
     setEditorFrameMenuRuntime(groupId, {
       context: readEditorFrameMenuContext,
@@ -3007,14 +2172,6 @@ export function EditorPane({
     });
     return () => setEditorFrameMenuRuntime(groupId, null);
   }, [groupId, readEditorFrameMenuContext, runEditorFrameMenuAction]);
-
-  useEffect(() => {
-    setPreviewMenuRuntime(groupId, {
-      context: readPreviewMenuContext,
-      run: runPreviewMenuAction,
-    });
-    return () => setPreviewMenuRuntime(groupId, null);
-  }, [groupId, readPreviewMenuContext, runPreviewMenuAction]);
 
   /**
    * 面包屑跳行：`CrumbBar` 是 `memo` 组件（`breadcrumb-bar.tsx`），此前这里传的是内联箭头
@@ -3031,24 +2188,10 @@ export function EditorPane({
 
   const labelParts = pathLabelParts(filePath);
 
-  /** 预览是否正挂在屏上（= 横幅面该不该存在，也是 `sugar-stats` 渲染的那一档） */
-  const sugarPreviewing = sugarView && sugarStats !== null;
-
   /* ------------------- 上下文带显示层派生（批次十一 L13 起；带子收口于 1026 E2 · VIS-15；纯呈现，零判定语义） ------------------- */
 
   /** 骨架可见：Monaco 未创建，或首个文件还没落屏（此后切换不再闪骨架） */
   const showEditorSkeleton = !editorBooted || (filePath !== '' && !firstFileShown);
-  /**
-   * 窄屏「更多」菜单有没有东西可收（一样都没有就不出现这颗按钮）。
-   *
-   * 判据只剩**次要项那一族**（糖摘要 + 「显示语法标记」开关），改前三件都不再算数：
-   * - 目录前缀：绝对长前缀**任何宽度都不上屏**（项目相对口径），完整路径恒在文件名的
-   *   `title` 里，要复制还有面包屑右键那两条——浮层再抄一遍是第二份口径；
-   * - 两枚降级徽章：整族离开带子（见下方 `bandNoticeNodes` 的落点说明）。
-   * 口径单源在 `editor-pane/band-overflow.ts`，本处只问它"这一族有没有"。
-   */
-  const bandSecondary = { previewing: sugarPreviewing, stats: sugarStats, marks: sugarMarks };
-  const hasBandSecondary = bandHasSecondary(bandSecondary);
   /**
    * 次要徽章族（校验暂停 / 折叠超额）：**已经不上带子**。
    *
@@ -3096,38 +2239,12 @@ export function EditorPane({
       ) : null}
     </>
   );
-  /** 糖摘要（「已收起 N 行」那句）：次要读数，窄屏收进「更多」菜单（全文恒在 title / 菜单悬停里） */
-  const sugarStatsNode = (
-    <span
-      className="sugar-stats dim"
-      title={SUGAR_STATS_DETAIL}
-    >
-      {sugarStats}
-    </span>
-  );
-  /**
-   * kojo1 封存 ⇒ `.kojo 预览` 一起封（LAU-3）时，屏上要不要出声。
-   *
-   * **只对本来就开着预览的作者说**（`sugarView` 为真 = 他的偏好是开、投影刚刚被撤下）：
-   * 从没开过的人屏上不该多一枚徽章（缺省档就是封存档，逐文件挂一句"已封存"是噪声）。
-   * 铁律 4 的那一半由这里兜住：功能被收走必须看得见、并且说清去哪儿要回来。
-   */
-  const sealedSugarNotice: ReactElement | null =
-    legacySyntaxOn || !sugarView ? null : (
-      <span
-        className="erb-mode-hint"
-        title="kojo1 语法在当前档位（2.0 默认）下已封存，.kojo 预览投影的正是 kojo1 写法，因此一起停用。你的开关偏好没有被清掉：到「设置 › Kojo 2.0 档位」切到「双轨」或「只认 v1」，预览照旧生效。"
-      >
-        <Icon name="preview" size="sm" /> .kojo 预览已随 kojo1 封存
-      </span>
-    );
-
   return (
     <div className="editor-pane" data-editor-group={groupId}>
       {/* VIS-15（1026 编辑器体感批 E2）：**一条上下文带**替掉了「工具条 + 面包屑」那两条窄带。
           改前 34px + 20px = 54px 的"又一根灰条 + 又一根更矮的灰条"，读的是同一件事
           （我在哪份文件、这份文件现在怎么样）；改后一条 28px 的带子，左簇 = 导航
-          （身份 + 符号链），右簇 = 动作（预览开关 / 解锁态 / 状态位 / 保存）。
+          （身份 + 符号链），右簇 = 动作（解锁态 / 状态位 / 保存）。
           样式全部住在本组件自带的切片 `editor-crumb-band.css`（`styles-project.css` 里那批
           `.editor-toolbar …` 从此打不到任何 DOM，是待清残留，不是本带的依据）。
 
@@ -3157,7 +2274,7 @@ export function EditorPane({
           </span>
           {/* 面包屑（D1，宿主自绘）：角色/家族级导航复用 documentSymbol 链（外→内），
               每段后面的把手展开**同级**列表（1020 编辑器体感批，数据在同一棵缓存树上）。
-              空链整条不渲染（糖视图 / 不在任何块内 = 没有可信的真文件行号可展示）——
+              空链整条不渲染（文件不在任何符号块内 = 没有可信的行号可展示）——
               带子本身仍在（身份与动作都不该跟着符号链一起消失）。
               点击走 `editor.revealLocation` 既有通道跳块头行——不新造导航机制。 */}
           <CrumbBar levels={breadcrumb.crumbLevels} onRevealLine={revealCrumbLine} />
@@ -3169,133 +2286,28 @@ export function EditorPane({
               落点改到编辑区左下的浮层（`.editor-notice-layer`，见 `.editor-body` 那一格）。 */}
           {/* ERB-PARITY G6：这一簇挂在**受保护的作者源文件**上（ERB + kojo 家族），不按语言 id
               手写名单——解锁 / 直连两种破例态必须对每一种受保护语言都看得见（铁律 4：
-              只读不能是静默的）；糖视图那几件仍只属于 ERB（见下面的 `isErbLike` 分叉）。 */}
+              只读不能是静默的）。只读默认态不在带子挂胶囊（与底部状态栏是同一件事，去重），
+              作者直接敲字时由 Monaco 只读编辑意图弹出解锁询问。 */}
           {(isErbLike(filePath) || isGuardedGameSourcePath(filePath)) && !inWorkspace(filePath) ? (
-            <>
-              {/* 两道正交轴的呈现（ADR-0005）：能走到这里说明这是**游戏目录里的作者源文件**
-                （工作区里的恒可编辑，不开预览）。
-                只读**不再在这里挂胶囊**——它与底部状态栏那颗是同一件事，两处并排等于互相抢答
-                （2026-10-14 去重），原先挂在徽章上的那句解释迁进了状态栏胶囊的悬停。
-                纯说明性标签不带操作入口——旧的「强制编辑 ERB」按钮按需求 §1.4 作废。 */}
-            {unlocked ? (
+            unlocked ? (
               // 解锁 = 写保护对这一份文件暂时失效，是**需要被看见**的破例态 → 琥珀警示色；
               // 只读反而是安全默认态 → 中性色（见 styles.css `.erb-mode-hint` 配色口径）。
               <button
                 className="erb-mode-hint unlocked"
                 onClick={() => setErbEditable(filePath, false)}
-                title={
-                  sealed
-                    ? '已破例允许编辑这一份文件（只对本次会话有效，关闭编辑器即失效）。改的是游戏目录里的原生文件，请当心。'
-                    : '已破例允许编辑这一份文件（只对本次会话有效，关闭编辑器即失效），.kojo 预览同时关闭——要动手改的原文必须看得见。点击收回这次破例。'
-                }
+                title="已破例允许编辑这一份文件（只对本次会话有效，关闭编辑器即失效）。改的是游戏目录里的原生文件，请当心。点击收回这次破例。"
               >
                 <Icon name="edit" size="sm" /> 已解锁编辑
               </button>
             ) : directMode && kernel.io.isWritable(filePath) ? (
-              /* 直连模式：已获写权限的目录内文件直接可编辑 → 信息色提示（非警示）。
-                 直连可编辑 ⟹ 预览让位（与 unlocks 同口径，ADR-0005 互斥）→ 不渲染预览 toggle。 */
+              /* 直连模式：已获写权限的目录内文件直接可编辑 → 信息色提示（非警示）。 */
               <span
                 className="erb-mode-hint direct"
                 title="直连模式已开启：这份文件在已获写权限的目录内，可直接编辑（就地修改游戏目录）。写权限仍只来自你批准的可写目录。"
               >
                 直连可编辑
               </span>
-            ) : !isErbLike(filePath) ? null : sealedSugarNotice !== null ? (
-              /* kojo1 封存 ⇒ 预览入口整簇不渲染（不留一颗"点了没反应"的按钮），
-                 换成一句说明：只对本来就开着预览的作者出现（判据见 `sealedSugarNotice`）。 */
-              sealedSugarNotice
-            ) : (
-              /* 预览横幅（1023 覆盖面批）：这一簇（开关 + 读数 + 语法标记开关）就是
-                 `sugar-preview` 面的根元素。**只在预览真在屏上时才挂面属性**——预览关着时
-                 这颗按钮只是外框上的普通按钮，右键该归外层面 `editor`（路由自 WP2 收口起改为
-                 逐级上溯：内层**不表态**才问外层；而面属性不挂 = 这一层根本不存在，于是自然落到
-                 `editor`——这正是关着预览时想要的，所以属性必须跟着状态走）。
-                 `display: contents` 见
-                 `context-menu-editor-chrome.css`：包裹层不参与布局，带子一个字都不动。 */
-              <span className="sugar-banner" data-context-surface={sugarPreviewing ? 'sugar-preview' : undefined}>
-                {/* 预览开关：整份 ERB 投影成 .kojo 写法（只读显示，磁盘一字未动）——
-                    本功能的存在理由就是让不熟悉原生语法的人也能把别人的口上当剧本读懂。
-                    **默认关**（选择会被记住），发现路径 = 首次打开游戏目录 ERB 时的那一次询问。
-                    图标走 HK-4 UI-3 的单色 `Icon` 通道（`currentColor`，跟 `.on` 的文字色一起变）。
-                    标签**恒为「.kojo 预览」**，开关状态交给 .on 配色 + aria-pressed 表达：
-                    按状态换字时两档字数不同，每点一次工具条就横向抖一下（与 T3 根除的树抖动同类缺陷）。
-                    悬停那一格说的是什么由 `sugar-view.ts` 的 `sugarToggleTitle` 单源给出——
-                    它多知道一件事：**这一份文件到底投出了几段**（零段 = 屏上还是原文，
-                    `langDoc: native` 的起手文件全是这种），那一拍不许再讲"当前显示的是"。 */}
-                <button
-                  className={`ghost small sugar-toggle${sugarView ? ' on' : ''}`}
-                  aria-pressed={sugarView}
-                  onClick={() => setSugarView((v) => !v)}
-                  title={sugarToggleTitle({
-                    on: sugarView,
-                    // 读数只认**这一份文件**的（换文件后旧读数不许说话）；没算过 = null
-                    segments:
-                      sugarSegments && sugarSegments.path === filePath ? sugarSegments.segments : null,
-                  })}
-                >
-                  <Icon name="preview" size="sm" /> .kojo 预览
-                </button>
-                {sugarView && sugarStats ? (
-                  <>
-                    {/* 糖摘要节点与窄屏菜单共享同一份事实（定义在 `sugarStatsNode` /
-                        `band-overflow.ts`）；窄屏让位给「更多」菜单（件少一件就不出现那颗钮） */}
-                    {narrowBand ? null : sugarStatsNode}
-                    {/* 阅读模式开关（C-2）：默认阅读态——`续`、`空行`、`等待`、`：` 这类
-                        语法标记降到低对比、台词成为主体；打开恢复主题高对比，逐字看清标记。
-                        只动显示层（token 装饰），投影文本一字不变。标签恒为「显示语法标记」，
-                        状态交给 .on + aria-pressed（C-1a 防工具条横抖的口径）。 */}
-                    <button
-                      className={`ghost small sugar-marks-toggle${sugarMarks ? ' on' : ''}`}
-                      aria-pressed={sugarMarks}
-                      onClick={() => setSugarMarks((v) => !v)}
-                      title={
-                        sugarMarks
-                          ? '语法标记当前高对比显示。点击切回阅读态：续、空行、等待这类标记降到低对比，台词成为主体。只改显示，不改动文件。'
-                          : '当前是阅读态：续、空行、等待这类语法标记已降到低对比。点击恢复高对比，逐字看清语法标记。只改显示，不改动文件。'
-                      }
-                    >
-                      显示语法标记
-                    </button>
-                  </>
-                ) : null}
-              </span>
-            )}
-            </>
-          ) : null}
-          {/* 窄屏降级层级（批次十一 L13 起；VIS-15 换掉弹出语言 + 重定断点）：
-              次要项（糖摘要 / 「显示语法标记」）在 ≤1024 收进「更多」——
-              · **不再自造浮层**：菜单本体是全站共用的 `<ContextMenu>`（遮罩只认左键、
-                Esc 逐级关闭、焦点归还调用者、`clampMenuPosition` 夹视口都由它负责），
-                同一种弹出语言只留一份；
-              · 断点 1280 → 1024：默认窗口就是 1280 宽，旧判据在正常态天天命中；
-              · 按钮只在真有内容时出现，主控件一件不藏（预览开关 / 解锁态 / 状态位 / 保存）。 */}
-          {narrowBand && hasBandSecondary ? (
-            <button
-              type="button"
-              className="ghost small band-more"
-              aria-expanded={bandMenuAt !== null}
-              aria-haspopup="menu"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setBandMenuAt(bandMenuAt === null ? { x: r.left, y: r.bottom + 2 } : null);
-              }}
-              title={BAND_MORE_TITLE}
-            >
-              更多
-            </button>
-          ) : null}
-          {narrowBand && hasBandSecondary && bandMenuAt !== null ? (
-            <ContextMenu
-              x={bandMenuAt.x}
-              y={bandMenuAt.y}
-              items={bandOverflowItems(bandSecondary)}
-              ariaLabel="带子次要项"
-              onSelect={(id) => {
-                if (id === BAND_MARKS_ID) setSugarMarks((v) => !v);
-                setBandMenuAt(null);
-              }}
-              onDismiss={() => setBandMenuAt(null)}
-            />
+            ) : null
           ) : null}
           {/* 带子状态位三拆（批次十一 L13）：元信息 / 瞬时态 / 错误各自一档——
               · 元信息：编码·EOL·行数**不再在这里重打**（底部状态栏独一份，去重后元信息位
@@ -3349,13 +2361,8 @@ export function EditorPane({
         <div className="editor-notice-layer">{bandNoticeNodes}</div>
       </div>
       {pendingChoice ? <SaveWarningDialog warning={pendingChoice} onDecide={decideSaveWarning} /> : null}
-      {introAsk ? <SugarViewIntroDialog onDecide={decideIntro} /> : null}
       {unlockAsk ? (
-        sealed ? (
-          <ErbReadonlyAskDialog fileName={baseNameOf(unlockAsk)} onDecide={decideUnlock} />
-        ) : (
-          <ErbUnlockDialog fileName={baseNameOf(unlockAsk)} onDecide={decideUnlock} />
-        )
+        <ErbReadonlyAskDialog fileName={baseNameOf(unlockAsk)} onDecide={decideUnlock} />
       ) : null}
     </div>
   );

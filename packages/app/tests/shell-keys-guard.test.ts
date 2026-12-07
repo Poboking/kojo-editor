@@ -264,7 +264,9 @@ describe('可重绑多和弦：实际按键序列', () => {
  */
 describe('通用文件命令接线（静态守门）', () => {
   const app = readFileSync(new URL('../src/ui/App.tsx', import.meta.url), 'utf8');
-  const plugin = readFileSync(new URL('../../plugins/ui-sugar-editor/src/new-file-plugin.ts', import.meta.url), 'utf8');
+  // kojo1 退场（2026-12-05）：糖插件 ui-sugar-editor 整包删除，新建口上文件命令由
+  // 新增的 ui-kojo-new-file 插件承接（只产 .kojo）；守卫重指到存活源，断言形态不变。
+  const plugin = readFileSync(new URL('../../plugins/ui-kojo-new-file/src/new-file-plugin.ts', import.meta.url), 'utf8');
   const welcome = readFileSync(new URL('../src/ui/WelcomeView.tsx', import.meta.url), 'utf8');
   const projectView = readFileSync(new URL('../src/ui/ProjectView.tsx', import.meta.url), 'utf8');
 

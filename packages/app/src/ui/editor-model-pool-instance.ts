@@ -8,20 +8,13 @@
  * 池的生命周期是整个应用会话，两组（两个 EditorPane 实例）共享的是同一个池；
  * 组件级实例会各计各的引用，等于没有池。
  *
- * K2-CUTOVER-PRE 接线（`ui/kojo2-cutover.ts`）：建的 model 用哪个 language id 由
- * 切换控制器**路由**决定，不是只看扩展名。开关关着时路由恒等于 `languageFor(path)`
- * （逐字等价于收口前），开关打开后 `.kojo2` 才挂到 `kojo2` 语言面、`v1-only` 阶段
- * 的 `.kojo2` 则落 `plaintext`（打不开但也不塞给 v1 词法）。
- *
- * K2-CUTOVER-THEME 接线（`ui/kojo2-model-language.ts`）：建 model 时判一次不够——
- * `2.0-default` 阶段 `.kojo` 的解析器由**正文指纹**决定，正文变了、路径改了都得重判。
- * 所以每建一份 model 就挂一个重挂手柄：内容变化防抖后 `monaco.editor.setModelLanguage`，
- * 同语言不重挂、flag 关时整条链零动作；model 被池回收时手柄自动解绑（`onWillDispose`），
- * 不碰引用计数。判据与建 model 共用 {@link languageIdForKojo2Model} 一枚函数。
+ * 语言面接线（`ui/kojo2-model-language.ts`）：建 model 时判一次不够——另存为 / 改名改了
+ * 扩展名、作者手工覆盖语言时都得重判。所以每建一份 model 就挂一个重挂手柄：内容变化防抖后
+ * `monaco.editor.setModelLanguage`，同语言不重挂；model 被池回收时手柄自动解绑
+ * （`onWillDispose`），不碰引用计数。判据与建 model 共用 {@link languageIdForKojo2Model}
+ * 一枚函数（`.kojo` ⇒ `kojo2`，其余回落 `languageFor(path)`）。
  */
 import * as monaco from '../monaco/entry';
-import { getKojo2CutoverController } from './kojo2-cutover';
-import { isKojo2CutoverEnabled } from './kojo2-flag';
 import {
   createKojo2ModelLanguageController,
   languageIdForKojo2Model,
@@ -43,7 +36,7 @@ import { isUntitledPath, reserveUntitledPath, untitledUriString } from './untitl
  * "当前语言"，不传即可。
  *
  * 覆盖变更那条跟随路（{@link subscribeLanguageOverride}  below）**故意不传**：那是作者
- * 亲手改了这一格的语言选择，答案就该如实——封存档里清掉覆盖 ⇒ 落 `plaintext`，
+ * 亲手改了这一格的语言选择，答案就该如实——撤销覆盖 ⇒ 回落扩展名判据，
  * 而不是悄悄保持一门菜单里已经选不到的语言。
  */
 function languageIdForModel(path: string, text: string, currentLanguageId?: string): string {
@@ -57,22 +50,14 @@ function languageIdForModel(path: string, text: string, currentLanguageId?: stri
  * （`getValue` / `getLanguageId` / `onDidChangeContent` / `onWillDispose`），无需适配层。
  */
 export const kojo2ModelLanguage = createKojo2ModelLanguageController({
-  isEnabled: isKojo2CutoverEnabled,
+  // 切流退场后 Kojo 2.0 无条件成立：控制器恒启用（防抖重挂仍由内容 / 路径变化驱动）。
+  isEnabled: () => true,
   // 判据与建 model 同一枚（含语言覆盖）：内容变化重判时不能把作者手工选的语言拉回扩展名判据
   resolveLanguage: languageIdForModel,
   setModelLanguage: (model, languageId) => {
     monaco.editor.setModelLanguage(model as monaco.editor.ITextModel, languageId);
   },
 });
-
-// 切流阶段 / per-file override 是"路由事实"，不是"正文变化"：改档后开着的标签必须立刻
-// 重新路由（`v1-only → dual` 时已开的 `.kojo2` 从 plaintext 挂回 `kojo2`）。flag 关时
-// 不订阅——一个监听都不挂，与没有任何 2.0 面时逐字等价。
-if (isKojo2CutoverEnabled()) {
-  getKojo2CutoverController().subscribe(() => {
-    kojo2ModelLanguage.refreshAll();
-  });
-}
 
 export const editorModelPool = createEditorModelPool({
   readText: (kernel, path) => kernel.io.readText(path),
@@ -119,13 +104,12 @@ subscribeLanguageOverride((filePath) => {
  * 盘上改名 / 另存为之后，把**仍活着的** model 按新路径重判 2.0 语言面。
  *
  * 接线点在壳层的盘上事实收尾（`App.tsx` 的 `onFilesGone`：`{ from, to }` 的唯一产地处）——
- * 改名把 `.kojo` 变 `.kojo2` 时，语言判据的答案会跟着变，不重判就是"文件已经叫 2.0 了，
- * 词法还挂在 v1 上"。
+ * 改名改了扩展名时，语言判据的答案会跟着变，不重判就是“文件已经换了语言面，词法还挂旧档”。
  *
  * 判据全在 `retargetKojo2ModelPath`（纯函数、可单测）；本函数只把池与控制器绑上去：
  * - 池里没有这一份（改名链路重建 model 的常见情形）⇒ `false`，新 model 建时 `attach`
  *   已按新路径判过，这里不猜；
- * - flag 关 ⇒ 控制器无挂载 ⇒ `false`（零监听、零动作，v1 行为逐字不变）。
+ * - 控制器无挂载 ⇒ `false`（零监听、零动作）。
  */
 export function retargetKojo2RenamedModel(fromPath: string, nextPath: string): boolean {
   return retargetKojo2ModelPath(
@@ -140,8 +124,8 @@ export function retargetKojo2RenamedModel(fromPath: string, nextPath: string): b
 
 /**
  * 真另存为（2026-10-28 批）的池侧转档：把整条池记录**换键**到落点（同一份 model 原地
- * 续命 ⇒ 撤销栈/引用计数全部跟着走），随后按**新路径**立即重判 2.0 语言面——
- * `.kojo` ↔ `.kojo2` 换扩展名必须重判，不等防抖（那一刻作者是停手的）。
+ * 续命 ⇒ 撤销栈/引用计数全部跟着走），随后按**新路径**立即重判语言面——
+ * 换扩展名必须重判，不等防抖（那一刻作者是停手的）。
  *
  * 与改名链路的 `retargetKojo2RenamedModel` 共用重挂手柄，但语义不同：改名只换语言面
  * （model 由链路重建），这里连**记录身份**一起搬。换键没命中（池里没有这一格）⇒ false，

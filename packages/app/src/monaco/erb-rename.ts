@@ -1,13 +1,10 @@
 import type * as Monaco from './entry';
 import type {
-  EditorProjectFile,
   EditorRenameEdit,
-  EditorRenameRelated,
   EditorRenameRequest,
   EditorRenameResult,
   EditorRenameTargetRequest,
   EditorRenameTargetResult,
-  EditorSymbolLocation,
   ErbReferenceKind,
   GameProject,
 } from '@kojo/plugin-api';
@@ -19,9 +16,7 @@ import { erbFactsPathOf } from './erb-completion-declared';
 import type { RenameLandedInput, RenamePreviewInput } from '../ui/rename-preview';
 import { renamePlanFilesOf } from '../ui/rename-preview';
 import {
-  findNameTokenPositions,
   isCallShapedMention,
-  isSugarSourcePath,
   languageOfPath,
   mergeOccurrences,
   planReferenceWrites,
@@ -51,17 +46,12 @@ import {
  *    写允许域由内核 io 强制）。**只读闸门是写域策略，不是语言判据**：它问的是内核
  *    `io.isWritable`，与保存按钮同源。
  *
- * ## 跨语言腿（W8 XLANG-RENAME）：宿主编排，判据不搬
+ * ## 跨语言糖腿已退场（kojo1 封存语法糖语言已删除）
  *
- * `.kojo1` 是源、`.erb` 是产物：只改 `.erb` 时下一次保存会把按旧名重新生成的产物盖回。
- * "哪些 `.kojo1` 记号属于这个函数"的判据在糖线供方（转译器当判官），而**供方之间不能
- * 互问**——所以宿主做两件事：枚举候选源（已开标签 + `kojoSources`）并逐个问 references 槽，
- * 把结果当**数据**塞进 `EditorRenameRequest.related`；"判据缺席 ⇒ 整次拒绝"的裁决在插件里
- * （`related.unprovable`）。宿主只搬运，不解释。
- *
- * 候选口径 = **转译产物的来源**（ERB-PARITY G7）：只有 v1 糖源（`.kojo1`）会把 `.erb`
- * 生成回来；2.0 的 `.kojo` / `.kojo2` 不产出 `.erb`，它们的同名记号属于 2.0 自己的命名空间，
- * 列进候选就是"列得出、判不了"。判据单源 `ui/reference-utils` 的 `isSugarSourcePath`。
+ * 旧 `.kojo1` 糖源 → `.erb` 的跨语言改名桥（`kojoSources` / `kojoReferences` /
+ * `collectKojoLeg` / `collectKojoCandidates` / `isSugarSourcePath` 与
+ * `ErbRenameHandlers.kojoSources|kojoReferences`）已整组删除；本文件只保留 ERB 同文件与
+ * 跨 ERB 文件的改名腿，逐字未动。
  *
  * ## 双通道送达的取证（monaco 0.57 standalone 源码，两种通道各管一半）
  *
@@ -88,8 +78,7 @@ import {
  * ## 散文跳过（"改名不重写散文"）
  *
  * 供方交回的编辑带 `occurrenceKind`；`mention` 且名字后不是 `(` 的 ERB 词法出现点是台词
- * 散文 ⇒ 跳过（判据 `isCallShapedMention` 单源，与搜索替换共用）。`.kojo` 腿的 mention 是
- * 探针证明的真引用，不受此闸影响。
+ * 散文 ⇒ 跳过（判据 `isCallShapedMention` 单源，与搜索替换共用）。
  *
  * ## 改动清单上屏（KW-12，2026-11-03）：改之前看得见改哪里
  *
@@ -101,8 +90,7 @@ import {
  * 1. **求值那一拍**（`resolveRenameLocation` 命中之后、输入框弹出之前）：问**同一枚** `rename`
  *    成员拿方言面的编辑集（`newName` 用原词自问自答——插件对"改回自己"是合法判定，落的还是
  *    同一批坐标），过**同一个** `planReferenceWrites` 闸门 ⇒ 逐文件「几处 / 可不可写 /
- *    开没开标签」的清单。糖源腿**不**在这一拍跑（`collectKojoLeg` 要枚举并读回全项目
- *    `.kojo1`，会把输入框卡住），所以这条清单如实标 `deferred`，落地那条再交全表。
+ *    开没开标签」的清单；预览与落地走同一枚 `rename` 成员与同一道闸门，覆盖同一批 ERB 落点。
  * 2. **落地之后**：闭文件实写数 / 编辑器内待应用处数 / 陈旧跳过 / 散文跳过 / io 写失败逐条
  *    ——过去只有 `console.warn` 的四样，屏上从此有读数。
  *
@@ -221,123 +209,6 @@ function occurrencesOf(
   });
 }
 
-/* ============================== 跨语言腿：宿主编排（零语言判据） ============================== */
-
-/** `kojoSources` 的产出：一份 `.kojo1` 糖源文件的路径与全文 */
-export interface KojoSourceFile {
-  readonly filePath: string;
-  readonly text: string;
-}
-
-/** 交给糖线判读的一处候选（文件 + 该文件内某个同名记号的起点） */
-export interface KojoReferenceProbe {
-  readonly filePath: string;
-  readonly text: string;
-  readonly line: number;
-  readonly column: number;
-}
-
-/** 跨语言腿的读数：可证明的 `.kojo` 出现点 + 判据缺席、无法证明的项（每项一句给作者看的label） */
-interface KojoLeg {
-  readonly occurrences: EditorSymbolLocation[];
-  readonly unprovable: string[];
-  /** 候选源文（标签改名的逐行守卫要用；函数腿忽略） */
-  readonly sources: EditorProjectFile[];
-}
-
-/** 一份候选源判据缺席时的label（文件 + 该文件内同名记号处数） */
-const unprovableFileLabel = (filePath: string, positions: number, note?: string): string =>
-  `'${filePath}'（${positions} 处${note === undefined ? '' : `，${note}`}）`;
-
-/**
- * 枚举 `.kojo1` 候选源（**已开标签 + 宿主枚举**，路径归一后去重）。
- *
- * 只做"找到候选文件"，不判"哪些记号算引用"——后者在糖线供方（转译器当判官），
- * 本函数零糖语法知识。
- *
- * **候选口径 = 转译产物的来源**（ERB-PARITY G7）：只认 v1 糖源（`isSugarSourcePath`，
- * 即 `.kojo1`）。2.0 的 `.kojo` / `.kojo2` 不生成 `.erb`，它们的同名记号属于 2.0 自己的
- * 命名空间（有各自的引用 / 改名腿）——列进候选只会让糖线答不上来（整批拒绝）或按 2.0
- * 引用面改错文件。两条取数腿共用同一枚判据：已开标签按**路径**判（不再按语言 id，
- * 因为 `.kojo` 与 `.kojo1` 是两门语言、同一扩展名族），宿主枚举回来的也按它过滤。
- */
-async function collectKojoCandidates(
-  monaco: typeof Monaco,
-  handlers: ErbRenameHandlers,
-  normalizedName: string,
-): Promise<{ readonly candidates: Map<string, string>; readonly error?: string }> {
-  const candidates = new Map<string, string>();
-  const getModels = monaco.editor?.getModels;
-  if (typeof getModels === 'function') {
-    for (const model of getModels.call(monaco.editor)) {
-      try {
-        // 派生预览 model（`inmemory://sugar/`）的行列属于派生物，不是盘上的源
-        if (model.uri.scheme !== 'file') continue;
-        const filePath = model.uri.fsPath || model.uri.path;
-        if (!filePath || !isSugarSourcePath(filePath)) continue;
-        candidates.set(filePath, model.getValue());
-      } catch (e: unknown) {
-        console.warn(`[erb-rename] 已开 .kojo1 标签枚举失败：${errorText(e)}`);
-      }
-    }
-  }
-  if (handlers.kojoSources) {
-    try {
-      for (const file of await handlers.kojoSources(normalizedName)) {
-        if (isSugarSourcePath(file.filePath)) candidates.set(file.filePath, file.text);
-      }
-    } catch (e: unknown) {
-      // 枚举抛错 = **看不见**未打开的 .kojo1 源（判据不是"这份源没有这个记号"，是"我没看见它"）。
-      return { candidates, error: `宿主 .kojo1 源枚举抛错（${errorText(e)}）——未打开的 .kojo1 源无从查证` };
-    }
-  }
-  return { candidates };
-}
-
-/**
- * `.erb` 函数改名时把生成它的 `.kojo1` 糖源一起收进台账（**同一条全或无判定**）。
- *
- * 判读全在糖线：本函数只负责"找到候选文件"与"问一次槽"，把回来的位置原样交回——
- * "这些记号是不是这个函数的引用"由供方答，"判据缺席怎么办"由 ERB 改名供方裁决。
- */
-async function collectKojoLeg(
-  monaco: typeof Monaco,
-  handlers: ErbRenameHandlers,
-  normalizedName: string,
-): Promise<KojoLeg> {
-  const { candidates, error } = await collectKojoCandidates(monaco, handlers, normalizedName);
-  if (error !== undefined) return { occurrences: [], unprovable: [error], sources: [] };
-  const occurrences: EditorSymbolLocation[] = [];
-  const unprovable: string[] = [];
-  const sources: EditorProjectFile[] = [];
-  for (const [filePath, text] of candidates) {
-    const positions = findNameTokenPositions(text, normalizedName);
-    if (positions.length === 0) continue; // 这份源里没有同名记号 ⇒ 与本动作无关
-    sources.push({ path: filePath, text });
-    if (!handlers.kojoReferences) {
-      // 判据缺席 ⇒ 无从知道这些记号是不是函数引用。改了 .erb 却漏了生成它的 .kojo 源
-      // = 下次保存把改名冲掉（数据损坏），不改只是这一批不走 —— 只能拒绝（插件裁决）。
-      unprovable.push(unprovableFileLabel(filePath, positions.length, '引用判读未接入'));
-      continue;
-    }
-    const first = positions[0]!;
-    let locations: readonly EditorSymbolLocation[];
-    try {
-      locations = await handlers.kojoReferences({ filePath, text, line: first.line, column: first.column });
-    } catch (e: unknown) {
-      // 判读抛错 ≠ 判官答"这些记号不是函数引用"（那必须是**正常返回空集**）。
-      unprovable.push(unprovableFileLabel(filePath, positions.length, `判读抛错：${errorText(e)}`));
-      continue;
-    }
-    // 只收本文件的判读结果（糖线引用面是文件局部的，规范 §7.2；越界一律不收，不猜）
-    for (const location of locations) {
-      if (location.filePath !== filePath) continue;
-      occurrences.push(location);
-    }
-  }
-  return { occurrences, unprovable, sources };
-}
-
 /* ============================== Monaco 协议翻译 ============================== */
 
 /** 宿主注入：怎么应答（活动标签判据）、问哪枚槽、写权限与落盘通道 */
@@ -368,19 +239,6 @@ export interface ErbRenameHandlers {
     newName: string,
     normalizedName: string,
   ): Promise<{ applied: number; stale: number; skippedProse?: number }>;
-  /**
-   * **跨语言腿 ①**：归一化名可能出现在哪些 `.kojo1` 糖源里（宿主枚举 + 读文，
-   * 内核 io 的读权限由宿主兜）。缺席 = 只能看到**已打开标签**里的 `.kojo1` 源。
-   */
-  kojoSources?(normalizedName: string): Promise<readonly KojoSourceFile[]> | readonly KojoSourceFile[];
-  /**
-   * **跨语言腿 ②**：`.kojo1` 糖源里这一处记号**是不是**这个函数的引用
-   * （宿主查 `ui.editor.languageService` 槽的 `references` 成员）。缺席 ⇒ 该文件的同名记号
-   * 判为"不可证明" ⇒ 插件整次拒绝（绝不静默改一半）。
-   */
-  kojoReferences?(
-    probe: KojoReferenceProbe,
-  ): Promise<readonly EditorSymbolLocation[]> | readonly EditorSymbolLocation[];
   /**
    * **改动清单（KW-12）· 预览拍**：求值命中之后、输入框弹出之前递出逐文件清单。
    *
@@ -535,8 +393,7 @@ export function installErbRename(monaco: typeof Monaco, handlers: ErbRenameHandl
    *   （预览与落地之间不许有第二套判据，否则清单会说谎）；
    * - `newName` 用原词自问自答（插件对"改回自己"合法，symbols.ts 的 `labelRenameRejection`
    *   对同名直接放行），拿的是**同一批坐标**，与用户随后输入的名字无关；
-   * - **不带 `related`** ⇒ 不跑糖源腿（`collectKojoLeg` 要枚举读回全项目 `.kojo1`，
-   *   这一拍在按键手感上）⇒ 清单如实标 `deferred`，落地那条交全表。
+   * - 预览拍与落地拍走同一枚 `rename` 成员、同一道 `planReferenceWrites` 闸门，覆盖同一批 ERB 落点。
    *
    * 任何异常（含呈现面抛错）都吞成一条 `console.warn`：预览炸了不许把 F2 一起带走。
    */
@@ -559,7 +416,6 @@ export function installErbRename(monaco: typeof Monaco, handlers: ErbRenameHandl
         project: projectOf(handlers),
         ...(safeLanguageId(model) === undefined ? {} : { languageId: safeLanguageId(model)! }),
         ...(safeVersionId(model) === undefined ? {} : { version: safeVersionId(model)! }),
-        related: undefined,
       });
       if (!result || result.rejectReason !== undefined) return; // 拒绝由 Monaco 的信息条说，不重复
       const plan = planReferenceWrites(
@@ -574,9 +430,6 @@ export function installErbRename(monaco: typeof Monaco, handlers: ErbRenameHandl
           (path) => handlers.openModelFor(path) !== undefined,
           handlers.describeUnwritable,
         ),
-        // 这一拍没读糖源面（函数名少的是会一起改的糖源落点、标签名少的是"可能整次取消"的同名写法）
-        // ⇒ 预览不许自称全表，恒标 deferred，全表交给落地那条
-        deferred: true,
       });
     } catch (e: unknown) {
       console.warn(`[erb-rename] 改动清单预览失败（不影响改名本身）：${errorText(e)}`);
@@ -603,24 +456,6 @@ export function installErbRename(monaco: typeof Monaco, handlers: ErbRenameHandl
     const target = targetResult.target;
     const normalizedName = target.text.toUpperCase();
 
-    // ---- 跨语言腿：宿主取数（判据在糖线供方），全或无的裁决在插件 ----
-    let related: EditorRenameRelated | undefined;
-    if (target.scope === 'label') {
-      const { candidates, error } = await collectKojoCandidates(monaco, handlers, normalizedName);
-      const sources: EditorProjectFile[] = [];
-      for (const [path, text] of candidates) sources.push({ path, text });
-      related = {
-        sources,
-        ...(error === undefined ? {} : { unprovable: [error] }),
-      };
-    } else {
-      const leg = await collectKojoLeg(monaco, handlers, normalizedName);
-      related = {
-        occurrences: leg.occurrences,
-        unprovable: leg.unprovable,
-      };
-    }
-
     const request: EditorRenameRequest = {
       kind: 'rename',
       path: requestPath,
@@ -631,7 +466,6 @@ export function installErbRename(monaco: typeof Monaco, handlers: ErbRenameHandl
       project: projectOf(handlers),
       ...(safeLanguageId(model) === undefined ? {} : { languageId: safeLanguageId(model)! }),
       ...(safeVersionId(model) === undefined ? {} : { version: safeVersionId(model)! }),
-      related,
     };
     const result = handlers.resolveRename(request);
     if (!result) return reject('重命名判据缺席（语言服务未应答这处请求）');
@@ -762,7 +596,6 @@ export function installErbRename(monaco: typeof Monaco, handlers: ErbRenameHandl
       stale: staleTotal,
       proseSkipped,
       failures: writeFailures,
-      deferred: false,
     });
     return { edits };
   }
@@ -774,7 +607,6 @@ export function installErbRename(monaco: typeof Monaco, handlers: ErbRenameHandl
    * （`applied > 0` 才计，零改动不写盘 ⇒ 不虚报）、`tabEdits` = 交回 Monaco 的 `WorkspaceEdit`
    * 条数（编辑器内待应用，**未保存** ⇒ 句子必须写"未保存"，不许报成已落盘）、
    * `stale` / `proseSkipped` / `failures` = 过去只进 `console.warn` 的三样降级。
-   * `deferred` 在这一拍恒为假：糖源腿真的跑过了，落点与只读闸门都并进同一张表。
    */
   function landed(report: RenameLandedInput): void {
     if (handlers.onRenameLanded === undefined) return;

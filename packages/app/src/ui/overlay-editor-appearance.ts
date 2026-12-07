@@ -50,12 +50,18 @@ export function overlayLineCount(text: string): number {
  * 行数取两侧较大那一本：档位表关的是"全文级"开销，比对时两栏同时在场，
  * 按大的那本降级才与主编辑器"打开这个文件时"的样子一致。
  */
+/**
+ * 浮层编辑器的上下留白（与主编辑器 create 路径同一档：`editor-pane/use-monaco-instance.ts`
+ * 内联 `padding: { top: 6, bottom: 16 }`；原住在已删除的 `ui/sugar-view.ts`）。
+ */
+const OVERLAY_EDITOR_PADDING_DEFAULT = Object.freeze({ top: 6, bottom: 16 });
+
 export async function overlayEditorAppearance(lineCount: number): Promise<OverlayEditorAppearance> {
   try {
-    const [options, sugarView] = await Promise.all([import('./editor-options'), import('./sugar-view')]);
+    const options = await import('./editor-options');
     const tier = options.editorOptionsForLineCount(lineCount);
     return {
-      padding: { ...sugarView.EDITOR_PADDING_DEFAULT },
+      padding: { ...OVERLAY_EDITOR_PADDING_DEFAULT },
       ...(tier.minimap !== undefined ? { minimap: tier.minimap } : {}),
       ...(tier.stickyScroll !== undefined ? { stickyScroll: tier.stickyScroll } : {}),
       ...(tier.renderLineHighlight !== undefined

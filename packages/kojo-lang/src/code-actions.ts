@@ -1,22 +1,14 @@
 /**
- * Kojo 2.0 **一键迁移 code action 的判据**（K2-CODE-ACTIONS → B3j 2026-10-30 判据进包）。
+ * Kojo 2.0 **code action 的判据**（K2-CODE-ACTIONS → B3j 2026-10-30 判据进包）。
  *
  * ## 这一层解决什么
  *
- * 2.0 编译器对旧写法**只报错、不解释**（§4.10 / §12.1），于是作者看到的是一条红线加一句
- * "请按 §12.1 迁移"。本模块把那句话变成**可点的动作**：诊断 + 光标行进，动作（标题 + 编辑 +
- * 诊断关联）出。覆盖 §12.1 里"能机械说清"的那批：
+ * 2.0 编译器对可机械修复的写法报错时，本模块把诊断 + 光标行变成**可点的动作**（标题 + 编辑 +
+ * 诊断关联）。现存认领的都是 Kojo 2.0 原生可证修复（2026-12-05 kojo1 迁移类动作退场，见下
+ * 「纪律一」）：
  *
  * | 诊断码 | 动作 | 改写来源 |
  * |---|---|---|
- * | `core/narrative/bare-narration` | 裸旁白补 `>` | core 迁移器（同一行单独迁） |
- * | `core/narrative/bare-quote` | 裸引号补说话人 | core 迁移器（`speaker` 选项） |
- * | `core/migration/heart` | `心形` → 行尾 `(心形)` | 单行：core 迁移器；块：见下「心形块」 |
- * | `core/migration/color` | `着色` 块 → `@着色` | core 迁移器（整块单独迁） |
- * | `core/migration/random` | `随机：` / `组：` → `@随机` / `@组` | core 迁移器（整块单独迁） |
- * | `core/migration/branch` | `分支：` + `[条件]` → `# 池` + `! 池名` | core 语义升级层（`migrateKojoSourceSemantic`） |
- * | `core/migration/switch` | `当 / 是` → `# 对照表` + 引用点 | core 语义升级层 |
- * | `core/migration/ask` | `初回 / 询问 / 确认` → `@原生` | core 语义升级层 |
  * | `core/table/missing-default` | 补 `否 <末行值>` | 本层（core 无"补兜底"改写） |
  * | `core/pool/no-default` | 补 `? 否` + 末条分支正文 | 本层（core 无"补兜底"改写） |
  * | `core/template/unexpected-slot` | 模板体补 `[插槽]` | 本层（core 无"补插槽"改写） |
@@ -31,19 +23,15 @@
  * - `core/expr/index-out-of-range` / `core/expr/bad-index`：作者可能想改下标本身，或补的是数组声明；
  * - `core/func/arg-count` 的"实参多给"：删实参有语义危险，不给一键删。
  *
- * ## 纪律一：改写规则只有 core 一份（本层不写第二套迁移表）
+ * ## 纪律一：Kojo 2.0 原生动作由本层自包含构造（kojo1 迁移已退场）
  *
- * 凡是"v1 写法 → 2.0 写法"的映射，本层**一律把目标片段交给 core 迁移器**
- * （`migrateKojoSourceSemantic`，它内部先跑语义升级层再跑机械层）并把产物搬回原位：
- * 行级动作迁**一行**、块级动作迁**一个块**（去基准缩进 → 迁 → 按原缩进搬回）。
- * 本层只做三件 core 不做的事：**定位**（诊断行 → 块范围）、**搬运**（缩进/提升声明）、
- * **收口判据**（下面纪律二）。core 说不行的（`ok === false`、语义升级层 decline）本层
- * 一律**不产动作**——绝不为了"有个按钮"而手写一条 core 不认的改写。
- *
- * `心形` 块是唯一的例外，理由写在 {@link heartBlockFix} 上：2.0 文件里的心形块**体已经是
- * 2.0 台词/旁白**，而 core 的 v1 心形块迁移只接受 v1 文本行（体里有 `角色：「…」` 就整块拒绝，
- * 见 `migrate/index.ts` 的 `isHeartTextCandidate`）——那不是"另一种映射"，是**同一句
- * §12.1 目标**（行尾 `(心形)`）落在 2.0 体上；本层因此只做"摘掉块头 + 逐行补行尾提示"。
+ * 2026-12-05 起，"v1 糖写法 → 2.0 写法"的机械迁移（裸旁白 / 裸引号 / 心形 / 着色 / 随机 /
+ * 分支 / 当 / 初回）随 kojo1（`.kojo1` 封存语法糖语言）整条删除：core 迁移引擎
+ * `migrateKojoSourceSemantic` / `classifyV1`（`packages/kojo-core/src/migrate`）已不存在，
+ * 本层也不再写第二套迁移表。现存动作（表 / 池 / 模板补全、修缩进、语义三修）都是 Kojo 2.0
+ * 自身的可证修复：本层只做**定位**（诊断行 → 构造范围）、**编辑构造**与**收口判据**
+ * （下面纪律二）；core 解析 / 编译不认可的产物一律**不产动作**——绝不为了"有个按钮"而手写
+ * 一条 core 不认的改写。
  *
  * ## 纪律二：不可解析就不产动作（`core` 的 `parse` 是收口）
  *
@@ -57,7 +45,7 @@
  * 表 / 池 / 模板三条"补全"类动作的判据在 `parse` 之后还要过一遍**全链编译**
  * （`compileKojoSource`）：`core/table/missing-default` 这类码是编译期才报的，`parse` 看不见。
  * 全链那一步只用 fixture 事实，且**只判"目标码是否消失"**——不拿 fixture 的游戏事实去否决
- * 作者文件（那会把"这台 adapter 不支持颜色"记到迁移动作头上，见 {@link defaultVerifier}）。
+ * 作者文件（那会把"这台 adapter 不支持颜色"记到补全动作头上，见 {@link defaultVerifier}）。
  *
  * 语义层那三条（`core/expr/unknown-symbol` / `core/expr/type-mismatch` / `core/func/arg-count`）
  * 的目标诊断**可能不在改动行上**（补声明改的是声明区，诊断在正文）：收口时先把原诊断的 span
@@ -86,13 +74,11 @@ import {
   FIXTURE_BACKEND,
   KOJO_DOMAIN_SYMBOL_NAMES,
   KOJO_TABLE_ARROW_CANONICAL,
-  classifyV1,
   compileKojoSource,
   decodeIntegerLiteral,
   decodeQuotedLiteral,
   findTopLevelAssignOp,
   isIdentifier,
-  migrateKojoSourceSemantic,
   parseSource,
   splitSpaces,
   splitTopLevelArgs,
@@ -180,16 +166,17 @@ export interface Kojo2CodeActionInput {
   readonly verifier?: Kojo2CodeActionVerifier;
 }
 
-/** 本层认领的诊断码（其余一律不产动作） */
+/**
+ * 本层认领的诊断码（其余一律不产动作）。
+ *
+ * 2026-12-05：`core/narrative/bare-*` 与 `core/migration/*`（裸旁白 / 裸引号 / 心形 /
+ * 着色 / 随机 / 分支 / 当 / 初回）这 8 枚**旧糖写法 → Kojo 2.0** 的一键迁移码已随
+ * kojo1（`.kojo1` 封存语法糖语言）整条退场：core 迁移引擎（`packages/kojo-core/src/migrate`，
+ * `migrateKojoSourceSemantic` / `classifyV1`）与五枚糖插件均已删除，本层对应候选函数一并移除。
+ * parser 仍保留这些诊断码作为"已退场、请手写 2.0"的静态提示，但不再提供机械改写动作。
+ * 现存认领的都是 Kojo 2.0 原生可证修复（补全 / 修缩进 / 语义三修）。
+ */
 export const KOJO2_CODE_ACTION_CODES: ReadonlySet<string> = new Set<string>([
-  'core/narrative/bare-narration',
-  'core/narrative/bare-quote',
-  'core/migration/heart',
-  'core/migration/color',
-  'core/migration/random',
-  'core/migration/branch',
-  'core/migration/switch',
-  'core/migration/ask',
   'core/table/missing-default',
   'core/pool/no-default',
   'core/template/unexpected-slot',
@@ -518,283 +505,6 @@ function makeFact(
 function preview(text: string, max = 24): string {
   const flat = text.trim();
   return flat.length <= max ? flat : `${flat.slice(0, max)}…`;
-}
-
-/* ---------------------------- 裸旁白 / 裸引号 ---------------------------- */
-
-/**
- * 玩家代词（`我 / 你 / 她` 的第二格）与它的块头前缀。
- *
- * **不手抄词形**：`kojo-lexicon-single-source` 守卫要求 monaco 层字符串字面量不得整条等于
- * 词表词形；这里从 core 域符号表按语义位派生，词表改序/改名都不会漂。
- */
-const KOJO2_PLAYER_PRONOUN = KOJO_DOMAIN_SYMBOL_NAMES[1] ?? KOJO_DOMAIN_SYMBOL_NAMES[0] ?? '';
-const KOJO2_PLAYER_PREFIXES = [`${KOJO2_PLAYER_PRONOUN}：`, `${KOJO2_PLAYER_PRONOUN}:`] as const;
-
-function textLineCandidates(diag: KojoDiagnostic, ctx: BuildCtx): Kojo2CodeActionFact[] {
-  const line = diag.span!.start.line;
-  const text = ctx.doc.lines[line - 1];
-  if (text === undefined) return [];
-  const indent = indentOf(text);
-  const body = text.slice(indent.length);
-  if (body.length === 0) return [];
-  // 玩家代词开头的裸行：§12.1 的目标是「你：「…」」，而 core 迁移器对它的答案是"旁白"（那会
-  // 把玩家台词改成旁白）⇒ 宁可不动（见模块尾「已知缺口」），不手写第二条映射。
-  if (KOJO2_PLAYER_PREFIXES.some((prefix) => body.startsWith(prefix))) return [];
-  const migrated = migrateKojoSourceSemantic(snippetOf([body]), speakerOptions(ctx.speaker));
-  if (!migrated.ok) return [];
-  const out = outputLines(migrated.code);
-  if (out.length !== 1) return [];
-  const next = out[0]!;
-  if (next === body) return [];
-  const isQuote = diag.code === 'core/narrative/bare-quote';
-  if (isQuote && !next.includes('：「')) return [];
-  if (!isQuote && !next.startsWith('>')) return [];
-  const title = isQuote
-    ? `补说话人 \`${ctx.speaker ?? '我'}\`：${preview(next)}`
-    : `补旁白锚点 \`>\`：${preview(next)}`;
-  return [
-    makeFact(
-      'migrate',
-      title,
-      [replaceLines(ctx.doc, line, line, [`${indent}${next}`])],
-      [diag],
-      diag.code as CoreDiagnosticCode,
-    ),
-  ];
-}
-
-/* ---------------------------- 心形 ---------------------------- */
-
-/** 行尾补 `(心形)`（`续` 之前；已有则不重复） */
-function withHeartHint(line: string): string {
-  if (line.includes('(心形)')) return line;
-  const wait = /^(.*?)(\s+续)$/u.exec(line);
-  return wait === null ? `${line}(心形)` : `${wait[1]}(心形)${wait[2]}`;
-}
-
-/** 心形块体的一行 → 带行尾提示的 2.0 行（null = 这一行本层不敢动） */
-function heartBodyLine(content: string, ctx: BuildCtx): string | null {
-  if (content.startsWith('//')) return content; // 整行注释原样
-  const cls = classifyV1(content);
-  if (cls.kind.kind === 'heartLine') {
-    // v1 心形行（`心形 …`）：core 自己会补 `(心形)`，别再叠一个
-    const migrated = migrateKojoSourceSemantic(snippetOf([content]), speakerOptions(ctx.speaker));
-    if (!migrated.ok) return null;
-    const out = outputLines(migrated.code);
-    return out.length === 1 ? out[0]! : null;
-  }
-  if (cls.kind.kind === 'kojo2') {
-    return isNarrativeTextLine(content) ? withHeartHint(content) : null;
-  }
-  if (cls.kind.kind === 'text') {
-    const migrated = migrateKojoSourceSemantic(snippetOf([content]), speakerOptions(ctx.speaker));
-    if (!migrated.ok) return null;
-    const out = outputLines(migrated.code);
-    return out.length === 1 ? withHeartHint(out[0]!) : null;
-  }
-  return null;
-}
-
-/**
- * `心形` 动作。
- *
- * - 单行 `心形 微笑` / `心形`：**整行交给 core 迁移器**（产物 `> 微笑(心形)`）。
- * - `心形：` 块：core 的 v1 心形块迁移只接受 v1 文本行，而 2.0 文件里的体已经是
- *   `角色：「…」` / `> …`（core 判为"块体混入非文本行"整块拒绝）。这里做的是**同一句
- *   §12.1 目标**：摘掉块头（体上提一级）+ 每行行尾补 `(心形)`；每行都先过 core
- *   迁移器（`text` 脸）或 core 的 2.0 行判据（`kojo2` 脸），任何一行说不清就整块不产。
- */
-function heartCandidates(diag: KojoDiagnostic, ctx: BuildCtx): Kojo2CodeActionFact[] {
-  const line = diag.span!.start.line;
-  const text = ctx.doc.lines[line - 1];
-  if (text === undefined) return [];
-  const indent = indentOf(text);
-  const body = text.slice(indent.length);
-  const cls = classifyV1(body);
-  if (cls.kind.kind === 'heartLine') {
-    const migrated = migrateKojoSourceSemantic(snippetOf([body]), speakerOptions(ctx.speaker));
-    if (!migrated.ok) return [];
-    const out = outputLines(migrated.code);
-    if (out.length !== 1 || out[0] === body) return [];
-    return [
-      makeFact(
-        'migrate',
-        `心形 → 行尾 \`(心形)\`：${preview(out[0]!)}`,
-        [replaceLines(ctx.doc, line, line, [`${indent}${out[0]!}`])],
-        [diag],
-        diag.code as CoreDiagnosticCode,
-      ),
-    ];
-  }
-  if (cls.kind.kind !== 'heartHead') return [];
-  const end = blockEndLine(ctx.doc, line);
-  if (end <= line) return [];
-  const bodyPrefix = `${indent}    `;
-  const out: string[] = [];
-  for (let i = line + 1; i <= end; i += 1) {
-    const raw = ctx.doc.lines[i - 1] ?? '';
-    if (isEmptyLine(raw)) {
-      out.push('');
-      continue;
-    }
-    if (!raw.startsWith(bodyPrefix)) return []; // 体不在恰好一级：结构不可证
-    const converted = heartBodyLine(raw.slice(bodyPrefix.length), ctx);
-    if (converted === null) return [];
-    out.push(`${indent}${converted}`);
-  }
-  if (out.length === 0) return [];
-  return [
-    makeFact(
-      'migrate',
-      `心形块 → 行尾 \`(心形)\`（第 ${line}–${end} 行）`,
-      [replaceLines(ctx.doc, line, end, out)],
-      [diag],
-      diag.code as CoreDiagnosticCode,
-    ),
-  ];
-}
-
-/* ---------------------------- 着色 / 随机 / 初回（整块搬 core 产物） ---------------------------- */
-
-const BLOCK_TITLES: Readonly<Record<string, string>> = {
-  'core/migration/color': '`着色` 块 → `@着色`',
-  'core/migration/random': '`随机：` / `组：` → `@随机` / `@组`',
-  'core/migration/ask': '`初回 / 询问 / 确认` → `@原生`',
-};
-
-/**
- * 整块迁移：去基准缩进 → `migrateKojoSourceSemantic` → 按原缩进搬回。
- *
- * 语义升级层在 `初回` 上会自己产出 `@原生` 围栏（`rewrites` 非空是**预期**）；
- * `着色` / `随机` 上它不该改写别的构造（片段里只有这一个块）⇒ 有 `rewrites` 就拒绝，
- * 免得把嵌套构造提升出来的声明搬到错误的缩进上。
- */
-function blockMigrateCandidates(diag: KojoDiagnostic, ctx: BuildCtx): Kojo2CodeActionFact[] {
-  const line = diag.span!.start.line;
-  const head = ctx.doc.lines[line - 1];
-  if (head === undefined) return [];
-  const indent = indentOf(head);
-  const end = blockEndLine(ctx.doc, line);
-  if (end <= line) return [];
-  const snippet = dedentBlock(ctx.doc, line, end, indent);
-  if (snippet === null) return [];
-  const migrated = migrateKojoSourceSemantic(snippetOf(snippet), speakerOptions(ctx.speaker));
-  if (!migrated.ok) return [];
-  if (diag.code !== 'core/migration/ask' && migrated.rewrites.length > 0) return [];
-  const out = outputLines(migrated.code);
-  if (out.length === 0) return [];
-  const replacement = indentLines(out, indent);
-  const original = ctx.doc.lines.slice(line - 1, end);
-  if (replacement.join('\n') === original.join('\n')) return [];
-  const title = BLOCK_TITLES[diag.code] ?? '旧块 → 2.0 写法';
-  return [
-    makeFact(
-      'migrate',
-      `${title}（第 ${line}–${end} 行）`,
-      [replaceLines(ctx.doc, line, end, replacement)],
-      [diag],
-      diag.code as CoreDiagnosticCode,
-    ),
-  ];
-}
-
-/* ---------------------------- 当 → # 对照表 / 分支 → # 池（提升声明 + 原处引用） ---------------------------- */
-
-/**
- * 声明区插入点：文件顶部连续的 **空行 / `//` 注释 / 单行声明**之后的第一行。
- *
- * §3.2：声明只能写顶层，且单行声明与正文之间空一行。插到"第一条正文行"之前既能保证
- * 顶层，也保住声明区的连续；文件全是声明 ⇒ 追加到末尾之后。
- */
-function declarationInsertLine(doc: SourceDoc): number {
-  for (let i = 1; i <= doc.lines.length; i += 1) {
-    const text = doc.lines[i - 1] ?? '';
-    if (isEmptyLine(text)) continue;
-    if (bodyOf(text).startsWith('//')) continue;
-    if (indentWidth(text) === 0 && SINGLE_DECL_RE.test(text)) continue;
-    return i;
-  }
-  return doc.lines.length + 1;
-}
-
-/**
- * "把 `decl` 插在 `at` 之前"落成**整行替换**：`at..at` 换成 `decl + 原行`。
- * 块声明前后各空一行（§3.2）：上一条不是空行就补一行；尾部固定补一行空行。
- * `at` 越过末行 ⇒ 追加到最后一行之后（同样是整行替换，不引入"零宽插入"这种无法映射
- * 到 `EditorTextEdit` 的形状）。
- */
-function insertionEdit(doc: SourceDoc, at: number, decl: readonly string[]): Kojo2CodeActionEdit {
-  const block = declBlockLines(doc, at, decl);
-  if (at <= doc.lines.length) {
-    return replaceLines(doc, at, at, [...block, doc.lines[at - 1] ?? '']);
-  }
-  const last = Math.max(1, doc.lines.length);
-  return replaceLines(doc, last, last, [doc.lines[last - 1] ?? '', ...block]);
-}
-
-/** 声明块的上下空行（`at` 之前那行不是空行就补一行；尾部固定一行） */
-function declBlockLines(doc: SourceDoc, at: number, decl: readonly string[]): string[] {
-  const block: string[] = [];
-  const prev = at > 1 ? doc.lines[at - 2] ?? '' : null;
-  if (prev === null || !isEmptyLine(prev)) block.push('');
-  block.push(...decl);
-  block.push('');
-  return block;
-}
-
-/**
- * `当 / 是` → `# 对照表`、`分支：` + `[条件]` → `# 池`：core 语义升级层把声明**提升到片段顶层**、
- * 原块位置换成引用行（`> {表}` / `! 池`）。本层照搬这个形状到真实文件里：
- * ① 声明插进声明区；② 原块换成引用行（保持原缩进）。
- */
-function hoistCandidates(diag: KojoDiagnostic, ctx: BuildCtx): Kojo2CodeActionFact[] {
-  const line = diag.span!.start.line;
-  const head = ctx.doc.lines[line - 1];
-  if (head === undefined) return [];
-  const indent = indentOf(head);
-  const end = blockEndLine(ctx.doc, line);
-  if (end <= line) return [];
-  const snippet = dedentBlock(ctx.doc, line, end, indent);
-  if (snippet === null) return [];
-  const migrated = migrateKojoSourceSemantic(snippetOf(snippet), speakerOptions(ctx.speaker));
-  if (!migrated.ok || migrated.rewrites.length !== 1) return [];
-  const rewrite = migrated.rewrites[0]!;
-  const expected = diag.code === 'core/migration/switch' ? 'switch-table' : 'branch-pool';
-  if (rewrite.kind !== expected) return [];
-  const out = outputLines(migrated.code);
-  const refText = rewrite.reference.trim();
-  let refIndex = -1;
-  for (let i = out.length - 1; i >= 0; i -= 1) {
-    if ((out[i] ?? '').trim() === refText) {
-      refIndex = i;
-      break;
-    }
-  }
-  if (refIndex <= 0) return [];
-  const decl = trimTrailingEmpty(out.slice(0, refIndex));
-  if (decl.length === 0) return [];
-  const insertAt = declarationInsertLine(ctx.doc);
-  const title =
-    diag.code === 'core/migration/switch'
-      ? `\`当\` → \`# 对照表 ${rewrite.declName ?? ''}\`（第 ${line}–${end} 行）`
-      : `\`分支：\` → \`# 池 ${rewrite.declName ?? ''}\`（第 ${line}–${end} 行）`;
-  // 声明区就在块头之前（文件顶部没有可跳过的声明 / 注释）⇒ 两段编辑会落在同一行上。
-  // 整行替换是"一次 executeEdits 里多段不重叠"的模型，重叠段会被丢弃；这里合成**一段**：
-  // 声明块 + 空行 + 引用行，原块头与体一起消失。
-  const edits: Kojo2CodeActionEdit[] =
-    insertAt >= line
-      ? [
-          replaceLines(ctx.doc, line, end, [
-            ...declBlockLines(ctx.doc, insertAt, decl),
-            `${indent}${refText}`,
-          ]),
-        ]
-      : [
-          insertionEdit(ctx.doc, insertAt, decl),
-          replaceLines(ctx.doc, line, end, [`${indent}${refText}`]),
-        ];
-  return [makeFact('migrate', title, edits, [diag], diag.code as CoreDiagnosticCode)];
 }
 
 /* ---------------------------- 补 `否`（表） ---------------------------- */
@@ -1267,18 +977,6 @@ function functionParamsOf(
 
 function candidatesFor(diag: KojoDiagnostic, ctx: BuildCtx): Kojo2CodeActionFact[] {
   switch (diag.code) {
-    case 'core/narrative/bare-narration':
-    case 'core/narrative/bare-quote':
-      return textLineCandidates(diag, ctx);
-    case 'core/migration/heart':
-      return heartCandidates(diag, ctx);
-    case 'core/migration/color':
-    case 'core/migration/random':
-    case 'core/migration/ask':
-      return blockMigrateCandidates(diag, ctx);
-    case 'core/migration/switch':
-    case 'core/migration/branch':
-      return hoistCandidates(diag, ctx);
     case 'core/table/missing-default':
       return tableDefaultCandidates(diag, ctx);
     case 'core/pool/no-default':

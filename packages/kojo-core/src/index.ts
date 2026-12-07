@@ -50,9 +50,8 @@ export * from './expr/index.js';
 export * from './sema/index.js';
 /* 递归/返回静态分析（K2-PROGRAM-RECURSION）：函数图、环、返回种类、着色泄漏事实 */
 export * from './lower/expand/recursion.js';
-/* 迁移：v1 源码 → 2.0 源码（M7） */
-export * from './migrate/index.js';
-/* 迁移：语义升级层（`当`/`分支：`/`初回` 三条可证改写，M7 加厚） */
-export * from './migrate/semantic.js';
+/* 转译服务（装配 + fail-closed 收口；纯函数、零 IO） */
+export * from './transpile-service.js';
+export * from './event-args.js';
 /* 结构解析协议 v3（LAU-1）：宿主 ↔ worker 的唯一契约（零游戏名词、零 Monaco、零 IO） */
 export * from './structure-protocol.js';

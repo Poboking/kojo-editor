@@ -65,8 +65,12 @@ describe('视觉批十三 · 壳层打磨的防回退判据', () => {
     expect(results).toContain('20px');
 
     // ④ 标签条：横向那一枚（AE-SCROLLFADE 收口前它自写 `to right` 16px）
-    const tabs = ruleBody(project, '.editor-tabs');
-    expect(tabs).toContain('mask-image: var(--scroll-fade-x)');
+    //    f7678464 起渐隐按滚动方向分档：`.editor-tabs[data-fade='end']` 吃 --scroll-fade-x，
+    //    start / both 各吃对应方向的 token，未溢出（none）时 mask-image: none。取证点搬到状态规则。
+    expect(ruleBody(project, ".editor-tabs[data-fade='end']")).toContain('mask-image: var(--scroll-fade-x)');
+    expect(ruleBody(project, ".editor-tabs[data-fade='start']")).toContain('mask-image: var(--scroll-fade-x-start)');
+    expect(ruleBody(project, ".editor-tabs[data-fade='both']")).toContain('mask-image: var(--scroll-fade-x-both)');
+    expect(ruleBody(project, '.editor-tabs')).toContain('mask-image: none');
   });
 
   it('渐隐配方只有一处真源：全站不许再自写 mask-image: linear-gradient', () => {

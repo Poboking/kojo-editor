@@ -193,10 +193,11 @@ describe('search-query · 默认检索面 = 契约单源派生（WS-10 漂移闸
     }
   });
 
-  it('老手写清单的三处漂移各自钉死：.erm / .kojo1 在场、未接线的 .erd 不在场', () => {
+  it('默认搜索扩展名按契约派生：.erm / .kojo 在场，已删的 .kojo1 与未接线的 .erd 不在场', () => {
     const set = new Set<string>(DEFAULT_SEARCH_EXTENSIONS);
     expect(set.has('erm'), 'ERB 正文族漏了 .erm 就是"文件存在、搜索搜不到"').toBe(true);
-    expect(set.has('kojo1'), 'v1 源清单（KOJO_V1_SOURCE_EXTENSIONS）必须随契约走').toBe(true);
+    expect(set.has('kojo'), 'Kojo 2.0 源（KOJO_SOURCE_EXTENSION=.kojo）必须随契约走').toBe(true);
+    expect(set.has('kojo1'), 'kojo1 封存语法已整条删除，.kojo1 不许混进默认面').toBe(false);
     expect(set.has('erd'), '.erd 仍是引擎预留未接线（ERB_ENGINE_RESERVED），不许混进默认面').toBe(false);
   });
 
@@ -204,7 +205,9 @@ describe('search-query · 默认检索面 = 契约单源派生（WS-10 漂移闸
     const api = await import('@kojo/plugin-api');
     const { defaultSearchExtensions } = await import('../src/ui/search-query');
     const derived = new Set(defaultSearchExtensions());
-    for (const ext of [...api.ERB_DIALECT_EXTENSIONS, ...api.KOJO_V1_SOURCE_EXTENSIONS]) {
+    // kojo1 退场后契约只留单数 KOJO_SOURCE_EXTENSION（'.kojo'）；ERB 方言仍是数组。
+    const contractExts = [...api.ERB_DIALECT_EXTENSIONS, api.KOJO_SOURCE_EXTENSION];
+    for (const ext of contractExts) {
       expect(derived.has(ext.toLowerCase().replace(/^\.+/, ''))).toBe(true);
     }
   });

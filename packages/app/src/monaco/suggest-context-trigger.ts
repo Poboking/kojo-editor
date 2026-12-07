@@ -1,19 +1,15 @@
 import type * as Monaco from './entry';
 import { ERB_LANGUAGE_ID } from './erb-language';
-import { KOJO_LANGUAGE_ID } from './kojo-language';
 import { erbCompletionGate, erbLabelSlot } from '@kojo/plugin-erb-parser';
 import { erbFunctionNameSlot } from './erb-completion-functions';
 import { erbBitSlotOpen } from './erb-completion-bits';
 import { erbVariableSlotAt } from './erb-completion-variables';
-import { insideStringOrComment, isBlank, lineAt } from './kojo-completion-position';
+// kojo1 封存语法糖语言已删除：v1 候选触发链（kojo-language / kojo-completion-instructions /
+// kojo-completion-faces / kojo-completion-functions / kojo-completion-variables /
+// kojo-completion / kojo-native-zone / kojo-suggest-gate 的 kojo 代码位门）整条退场，
+// 本观察者只保留 ERB 名字位探针与通用文本工具（isBlank / lineAt）。
+import { isBlank, lineAt } from './kojo-completion-position';
 import { columnIndexIn } from './positions';
-import { kojoCodePositionAt } from './kojo-suggest-gate';
-import { caseValueSlotAt, timingNumberSlotAt } from './kojo-completion-instructions';
-import { timingFaceSlot, timingNamedParamValueSlot } from './kojo-completion-faces';
-import { kojoFunctionNameSlot } from './kojo-completion-functions';
-import { kojoVariableNameSlot } from './kojo-completion-variables';
-import { kojoRenameBracketSlotAt } from './kojo-completion';
-import { kojoNativeSlotAt } from './kojo-native-zone';
 import { isComposingEvent } from '../ui/shell-keys';
 
 /**
@@ -166,30 +162,21 @@ export function isImeOwnedSuggestKey(event: SuggestKeyEvidence, sessionComposing
 type NameSlotProbe = (line: string, column: number) => unknown;
 
 /**
- * 每门语言**候选源自己认的那几处名字位**（= 弹出来一定有货的位置）：
- * - `.kojo`：分野位（KC-2）/ 编号位（KC-3）/ 分支头值位（KC-3）/ `调用`·`函数` 名槽 /
- *   插值变量名位（KC-1，`的` 转场键在这一枚） / `[[属性名]]` 位 / 命名参数**取值位**（KC-2b，键冒号当拍）；
- * - `.erb`：`@` 定义位与 `CALL` 系调用位（`erbFunctionNameSlot`，语句清单单源在
- *   `@kojo/plugin-erb-parser` 的 `ERB_CALL_STATEMENTS`）/ 跳转标签位（`erbLabelSlot`）/
- *   位原语第二实参坑（`erbBitSlotOpen`）/ 变量引用末段（`erbVariableSlotAt`，族冒号当拍）。
+ * ERB **候选源自己认的那几处名字位**（= 弹出来一定有货的位置）：
+ * `@` 定义位与 `CALL` 系调用位（`erbFunctionNameSlot`，语句清单单源在
+ * `@kojo/plugin-erb-parser` 的 `ERB_CALL_STATEMENTS`）/ 跳转标签位（`erbLabelSlot`）/
+ * 位原语第二实参坑（`erbBitSlotOpen`）/ 变量引用末段（`erbVariableSlotAt`，族冒号当拍）。
+ *
+ * kojo1 封存语法糖语言已删除：旧 `.kojo` 糖册名字位探针（KOJO_NAME_SLOTS，依赖已删的
+ * kojo-completion-instructions/faces/functions/variables 与 kojo-completion 括号槽）整条退场；
+ * `.kojo` 源现在是 kojo2，其主动触发由 kojo2 补全槽腿自己负责，不经本观察者。
  *
  * 刻意**不**在宿主侧再写一条"看起来像名字位"的正则：判据一旦有两份，弹了没货（骚扰）或
  * 有货不弹（缺陷）都无从发现。
  *
- * ⚠ 探针契约是 `probe(...) !== null`：签名定死 `boolean` 的两枚（KC-2b 取值位 / 位坑）
+ * ⚠ 探针契约是 `probe(...) !== null`：签名定死 `boolean` 的位坑探针
  * **必须**在这里折成 `true | null` 再挂——直接挂会把 `false` 当命中，恒触发。
  */
-export const KOJO_NAME_SLOTS: readonly NameSlotProbe[] = [
-  timingFaceSlot,
-  timingNumberSlotAt,
-  caseValueSlotAt,
-  kojoFunctionNameSlot,
-  kojoVariableNameSlot,
-  // `[[ … ]]` 属性名位：探针收 0 基列（其余探针收 Monaco 1 基列），换算口径同 `parseNameContext`
-  (line, column) => (column < 1 ? null : kojoRenameBracketSlotAt(line, columnIndexIn(line, column))),
-  // `timingNamedParamValueSlot` 签名定死 boolean（A3 接线注）⇒ 折一道，见上注
-  (line, column) => (timingNamedParamValueSlot(line, column) ? true : null),
-];
 export const ERB_NAME_SLOTS: readonly NameSlotProbe[] = [
   erbFunctionNameSlot,
   erbLabelSlot,
@@ -198,9 +185,8 @@ export const ERB_NAME_SLOTS: readonly NameSlotProbe[] = [
   erbVariableSlotAt,
 ];
 
-/** 该语言有没有名字位探针（没有 ⇒ 本观察者对这门语言 entirely 沉默） */
+/** 该语言有没有名字位探针（没有 ⇒ 本观察者对这门语言 entirely 沉默）。kojo1 退场后只剩 ERB。 */
 function nameSlotProbesOf(languageId: string): readonly NameSlotProbe[] | null {
-  if (languageId === KOJO_LANGUAGE_ID) return KOJO_NAME_SLOTS;
   if (languageId === ERB_LANGUAGE_ID) return ERB_NAME_SLOTS;
   return null;
 }
@@ -242,27 +228,23 @@ export function isSlotOpeningChar(ch: string): boolean {
  */
 export function isNonCodePosition(languageId: string, line: string, column: number): boolean {
   if (languageId === ERB_LANGUAGE_ID) return erbCompletionGate(line, column) === 'in-string';
-  if (languageId === KOJO_LANGUAGE_ID) {
-    return insideStringOrComment(line, columnIndexIn(line, column));
-  }
-  return true; // 未知语言（上游已拦）兜底为"不给弹"
+  return true; // 未知语言兜底为"不给弹"
 }
 
 /**
- * 语言侧的**代码位门**（候选源 provider 自己出货前用的那一枚，单源分别是
- * `kojoCodePositionAt`（`.kojo` 的台词 / 旁白 / 注释门）与 `erbCompletionGate`（ERB 的
- * 串 / 注释门））。
+ * 语言侧的**代码位门**（候选源 provider 自己出货前用的那一枚，ERB 单源是
+ * `erbCompletionGate` 的串 / 注释门）。
  *
  * 为什么内联侧要多问这一枚而弹窗侧不问：弹窗的落点由闸门⑩（候选源自己认的名字位探针）
  * 兜住，探针在台词行本来就不命中；幽灵文本**没有**⑩ 这一道（见 `inline-completion-host.ts`
  * 的头注：它的对面是契约的"弃权"机制，不是宿主的名字位探针），所以降噪必须直接问语言侧
- * 那枚代码位门，否则台词 / 旁白行会真的长出幽灵文本。
+ * 那枚代码位门，否则台词行会真的长出幽灵文本。
  *
- * 未知语言 ⇒ `false`（与 {@link isNonCodePosition} 同一条兜底方向：不猜）。
+ * kojo1 封存语法糖语言已删除：旧 `kojoCodePositionAt`（`.kojo` 台词 / 旁白 / 注释门）随
+ * v1 链退场；未知语言 ⇒ `false`（与 {@link isNonCodePosition} 同一条兜底方向：不猜）。
  */
 export function codeViewAt(languageId: string, line: string, column: number): boolean {
   if (languageId === ERB_LANGUAGE_ID) return erbCompletionGate(line, column) !== 'in-string';
-  if (languageId === KOJO_LANGUAGE_ID) return kojoCodePositionAt(line, column);
   return false;
 }
 
@@ -323,11 +305,6 @@ export interface SuggestOpenContext extends SharedSuggestGateFacts {
   /** 补全 widget 已可见 / 正在跑（重弹 = 重置选择） */
   readonly widgetVisible: boolean;
   /**
-   * `.kojo` 原生区名字位（`@` 块 / 全大写直通行 / `$标签`；SUGGEST-2A 的路由判据在这里
-   * 只多算一枚"值得弹"的位置）。可选：非 `.kojo` / 旧调用方不传 ⇒ `undefined` = 不加分。
-   */
-  readonly nativeSlot?: boolean;
-  /**
    * 设置页「输入时自动弹出补全」总开关（QSUG-2）。`false` ⇒ 本观察者也不替作者触发；
    * 可选：旧调用方不传 = `true`（保持既有行为）。
    */
@@ -346,15 +323,13 @@ export function suggestNameSlotGates(c: {
   languageId: string;
   line: string;
   column: number;
-  nativeSlot?: boolean;
 }): boolean {
   const probes = nameSlotProbesOf(c.languageId); // ⑧
   if (probes === null) return false;
   if (isNonCodePosition(c.languageId, c.line, c.column)) return false; // ⑨
-  // ⑩ 候选源自己认的位置：糖册的名字位探针，或 `.kojo` 原生区里 ERB 门认可的名字位
-  //（`CALL ` / `#D` / `CFLAG:` / `GOTO ` / `SETBIT …,`——判据在 `kojo-native-zone.ts`，
-  // 不在这里另抄一份 ERB 位置门）。
-  return (c.nativeSlot ?? false) || probes.some((probe) => probe(c.line, c.column) !== null);
+  // ⑩ 候选源自己认的位置：ERB 名字位探针（`CALL ` / `#D` / `CFLAG:` / `GOTO ` /
+  // `SETBIT …,` 等，判据住在 ERB 候选源里，不在这里另抄一份位置门）。
+  return probes.some((probe) => probe(c.line, c.column) !== null);
 }
 
 /**
@@ -570,8 +545,6 @@ export function installSuggestContextTrigger(
           : !!primary && !primary.isEmpty(),
       widgetVisible: isSuggestWidgetVisible(editor),
       composing,
-      // 只有 `.kojo` 需要多问一次原生区（跨装配路由的位置面）；其余语言不付这笔扫描
-      nativeSlot: languageId === KOJO_LANGUAGE_ID ? kojoNativeSlotAt(model, position) : false,
     });
     if (!ok) return;
     // 动作走 `editor.trigger` → 命令面（vendor `codeEditorWidget.js:781` 起：`default:` 分支

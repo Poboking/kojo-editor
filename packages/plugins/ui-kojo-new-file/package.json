@@ -1,0 +1,19 @@
+{
+  "name": "@kojo/plugin-ui-kojo-new-file",
+  "version": "0.4.0",
+  "private": true,
+  "description": "「新建口上文件」向导（kojo1 退场后从 ui-sugar-editor 拆出）：按适配器声明的分野表与角色号生成 Kojo 2.0 源文件（.kojo），工作区为权威、游戏目录只读借阅。",
+  "type": "module",
+  "exports": {
+    ".": "./src/new-file-plugin.ts"
+  },
+  "dependencies": {
+    "@kojo/plugin-api": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "devDependencies": {
+    "react": "^19.3.0"
+  }
+}

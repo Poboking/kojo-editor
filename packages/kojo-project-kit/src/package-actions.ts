@@ -40,7 +40,6 @@ import {
   readPackageSources,
   type ArtifactPlan,
   type Kojo2UntranspiledSource,
-  type KojoCompiler,
 } from '@kojo/kojo-project-kit';
 import { deployPackage, type DeployTargetOk, type PendingDeploy } from './deploy';
 
@@ -77,9 +76,9 @@ export function exportDialogTitle(displayName: string, plan: ArtifactPlan): stri
 
 /** 导出成功的通知正文（数量在内；有 2.0 源时不再是一句光秃秃的"已导出"） */
 export function exportOkText(displayName: string, target: string, plan: ArtifactPlan): string {
-  const base =
-    `已导出「${displayName}」${plan.transpiled} 个 .kojo1 转译为 .ERB、` +
-    `${plan.passthrough} 个文件原样打包 → ${target}`;
+  // 2026-12-05：kojo1 退场后制品计划不再有"转译"这一档（transpiled 恒 0），
+  // 通知只说打包了多少文件——不再念叨已经不存在的 .kojo1 → .ERB 转换。
+  const base = `已导出「${displayName}」${plan.passthrough} 个文件原样打包 → ${target}`;
   const line = kojo2Line(plan.untranspiledKojo2);
   return line === null ? base : `${base}；注意：${line}`;
 }
@@ -110,11 +109,6 @@ export interface PackageActionsDeps {
   /** 状态变化后通知面板重渲染 */
   notify(): void;
   /**
-   * `.kojo` → 产物字节（来自 `SugarTranspileService.compileToBytes`）。
-   * 语法糖服务缺席时它抛错 → 含 `.kojo` 的包被整体拒绝，绝不静默少转文件。
-   */
-  compileKojo: KojoCompiler;
-  /**
    * 批操作 journal（2026-10-18 undo 覆盖批，additive 可选）：在场时部署整包进账，
    * OpsHistoryOverlay 可整批撤销；缺席 = 旧的不进账行为。
    */
@@ -137,10 +131,9 @@ export interface PackageActionsDeps {
 export async function buildPackageZip(
   io: FileIO,
   absDir: string,
-  compile: KojoCompiler,
 ): Promise<{ fileName: string; bytes: Uint8Array; plan: ArtifactPlan }> {
   const sources = await readPackageSources(io, absDir);
-  const plan = planArtifacts(sources, compile);
+  const plan = planArtifacts(sources);
   const root = basename(absDir.replace(/[\\/]+$/, ''));
   // 根路径（`/` 或 `C:\`）会得出 '' 或 '.' —— 与其打一个没有根目录的空包，
   // 让作者解压出一堆散落文件，不如直接报错
@@ -217,7 +210,7 @@ export function createPackageActions(deps: PackageActionsDeps): PackageActions {
       // 同一句时序也决定了诚实闸的位置：**制品计划已经在手，确认框还没开**——
       // 于是 2.0 源点名进的是对话框标题（这一腿唯一的确认面；保存 = 继续、取消 = 不继续，
       // 出路照旧在作者手里），而落点选完之后还要在通知里再说一遍。
-      void buildPackageZip(deps.io, absDir, deps.compileKojo)
+      void buildPackageZip(deps.io, absDir)
         .then(({ fileName, bytes, plan }) => {
           if (bytes.length === 0) throw new Error('包是空的，没有可导出的文件');
           return deps.io
@@ -246,7 +239,6 @@ export function createPackageActions(deps: PackageActionsDeps): PackageActions {
           io: deps.io,
           srcDir: pkg.absDir,
           targetDir: target.targetDir,
-          compile: deps.compileKojo,
           journal: deps.journal,
         });
         // 与部署向导的确认框同一枚判据、同一个 builder（清单不各抄一套）。

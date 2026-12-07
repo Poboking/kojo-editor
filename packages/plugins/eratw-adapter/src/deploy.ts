@@ -11,6 +11,5 @@ export type {
   DeployTarget,
   DeployTargetOk,
   // 共享层从制品计划转出的编译器形状（转译器由 kernel 服务提供）
-  KojoCompiler,
   PendingDeploy,
 } from '@kojo/kojo-project-kit';

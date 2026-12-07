@@ -52,6 +52,37 @@ async function syncActiveWorkspaceRoot(root: string | null): Promise<void> {
 
 /** 最近一次请求登记的活动根（只用于上面那道竞态闸） */
 let pendingWorkspaceRoot: string | null = null;
+
+/**
+ * **会话现场根 → 索引扫描面**（2026-12-06）。
+ *
+ * 与 `setSessionWriteRoots` 是**两张互不相干**的表：这里只回答"这一会话作者正看着哪棵树"，
+ * 一个字节的写权限都不放宽（写仍只有"对话框 / 常驻可写根"两条来源）。
+ * 判据在提供方（`erb-parser` 的扫描根合成）：只按扩展名收方言文件，不按目录名猜工程。
+ */
+function registerSessionScanRoots(kernel: Kernel | null, roots: readonly string[]): void {
+  kernel?.setSessionScanRoots?.(roots);
+}
+
+/**
+ * 排一次 ERB 索引构建（会话现场根登记之后立刻做）。
+ *
+ * 为什么由宿主踢：没有游戏项目的会话不经过 `kernel.project.open()`，插件收不到
+ * `project.opened`，索引不会自己起跑——不踢这一脚，五条语言服务腿要等到作者第一次
+ * 按 F12 才懒建（那时手感已经是"第一次没反应"）。失败进状态栏的索引读数（`indexError`），
+ * 不静默：索引建不出来是作者该知道的事实。
+ */
+function kickErbIndex(kernel: Kernel | null, onError: (message: string) => void): void {
+  if (!kernel) return;
+  try {
+    const parser = kernel.services.tryGet<{ ensureIndex?: () => Promise<unknown> }>('erb.parser');
+    if (typeof parser?.ensureIndex !== 'function') return;
+    void parser.ensureIndex().catch((err: unknown) => onError(String(err)));
+  } catch (err) {
+    onError(String(err));
+  }
+}
+
 import { planProjectSwitch } from './project-switch';
 import { recoveredPaths } from './recovery-store';
 import {
@@ -496,6 +527,10 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       // 换项目 / 重开都从"宿主还没表态"起算：上一次交付结果不许踩进这一趟
       setSessionWriteDomainFact(initialWriteDomainFact);
       if (kernel.project.current() === null) kernel.setSessionWriteRoots?.([]);
+      // 游戏项目会话不吃"会话现场根"：项目的口上根由 `project.opened` 提供，
+      // 两张根清单同时存在只会让扫描面解释成两份（祖先折叠后虽等价，事实面却会撒谎）。
+      registerSessionScanRoots(kernel, []);
+
       // 静默只读修复（P0）：不一致事件只在 open() 期间同步发出——局部订阅，
       // 避免常驻监听与 openProject 状态写入之间的竞态
       let approvalMismatch = false;
@@ -690,6 +725,8 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       setFolderSession(null);
       setWorkspaceSession(session);
       await syncActiveWorkspaceRoot(session.dir);
+      // 作品会话同样没有游戏项目：现场根登记进来，索引才按扩展名扫这棵树（2026-12-06）
+      registerSessionScanRoots(kernel, [session.dir]);
       resetProjectUiState();
       setExtraRoots(
         sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, session.dir)?.extraRoots, session.dir),
@@ -697,6 +734,8 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       await restoreSessionTabs(session.dir, wantRecovery ? recoveredPaths() : []);
       setIndex(null);
       setIndexError(null);
+      // 构建排在这一拍之后：`setIndexError` 刚清过，构建失败的账才不会被这一行覆盖掉
+      kickErbIndex(kernel, setIndexError);
       setPhase('project');
       // 可写态取内核 io 的那份事实（常驻可写根认不认这个目录），不引入第二套可写判定
       try {
@@ -744,6 +783,8 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         setFolderSession(session);
         // EDW-P7：同目录重开也要重钉一次活动根（首开那条路会钉，这条别漏）
         await syncActiveWorkspaceRoot(session.dir);
+        registerSessionScanRoots(kernel, [session.dir]);
+        kickErbIndex(kernel, setIndexError);
         setPhase('project');
         try {
           setWritable(kernel.io.isWritable(session.dir));
@@ -777,6 +818,9 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       folderSessionRef.current = session;
       setFolderSession(session);
       await syncActiveWorkspaceRoot(session.dir);
+      // 会话现场根（2026-12-06）：这一会话没有游戏项目，索引的扫描面就靠这一条。
+      // 登记后立刻排一次构建——不踢这一脚，语言服务要等作者第一次 F12 才懒建。
+      registerSessionScanRoots(kernel, [session.dir]);
       resetProjectUiState();
       setExtraRoots(
         sanitizeExtraRoots(sessionProjectOf(sessionRecordRef.current, session.dir)?.extraRoots, session.dir),
@@ -784,6 +828,8 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
       await restoreSessionTabs(session.dir, wantRecovery ? recoveredPaths() : []);
       setIndex(null);
       setIndexError(null);
+      // 构建排在这一拍之后：`setIndexError` 刚清过，构建失败的账才不会被这一行覆盖掉
+      kickErbIndex(kernel, setIndexError);
       setPhase('project');
       try {
         setWritable(kernel.io.isWritable(session.dir));
@@ -915,6 +961,8 @@ export function useProjectSession(host: ProjectSessionHost): ProjectSession {
         // 和一颗对着空现场按得下去的按钮（clear_write_domain 真失败仍会另报一条）。
         setSessionWriteDomainFact(initialWriteDomainFact);
         kernel.setSessionWriteRoots?.([]);
+        // 会话现场根只活在一个会话里：回欢迎页即撤（索引下一次合成扫描根时读到空 ⇒ 不扫）
+        registerSessionScanRoots(kernel, []);
         // 信任闸只属于一个会话：回欢迎页即解除（下一趟开目录重新判一次）
         setTrustRestricted(false);
         setWorkspaceTrustRestricted(false);

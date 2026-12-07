@@ -22,7 +22,7 @@
  */
 
 import { functionLookupOf } from '@kojo/plugin-api';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Monaco from 'monaco-editor';
 import type { EditorLanguageServiceContribution, EditorSymbolLocation, ErbFunction, ErbIndex, ErbReference } from '@kojo/plugin-api';
 import {
@@ -36,6 +36,22 @@ import {
 import { livePanes, type PaneCtx } from '../src/ui/editor-pane-registry';
 import { incomingCalls, outgoingCalls } from '@kojo/plugin-erb-parser';
 import { erbOccurrences, explainReferenceCounts, tallyReferenceOccurrences } from '../src/ui/reference-utils';
+
+// 宿主腿的注册收口 `registerForLanguageServices` 依赖真实语言描述符表；本文件的桩 monaco
+// 不提供描述符枚举，且 kojo1 的 `kojo-legacy` 描述符已随退场删除、ERB 又被 excludeNamed 让位，
+// 真实收口在桩下注册 0 枚（旧测试靠 kojo-legacy 描述符捕获 provider，已过期）。这里把收口
+// 换成"立即用一门未点名 references 的测试桥语言回调 register"，既捕获**真实 provider 闭包**
+// 驱动下面全部 provideReferences 行为用例，又把让位口径钉在注册缝的调用形状上。
+const registerCalls = vi.hoisted(() => [] as Array<{ kind: unknown; options: unknown }>);
+vi.mock('../src/monaco/register-dialects', () => ({
+  registerForLanguageServices: vi.fn(
+    (monaco: unknown, register: (m: unknown, id: string) => { dispose: () => void }, kind: unknown, options: unknown) => {
+      registerCalls.push({ kind, options });
+      const sub = register(monaco, 'test-bridge');
+      return { dispose: () => sub.dispose() };
+    },
+  ),
+}));
 
 /* ============================== 纯逻辑：合并与去重 ============================== */
 
@@ -157,17 +173,26 @@ function mountPane(shown: Monaco.editor.ITextModel, path: string, sugar: Monaco.
   livePanes.set(pane.paneId, pane);
 }
 
+beforeEach(() => {
+  registerCalls.length = 0;
+});
+
 afterEach(() => {
   livePanes.clear();
 });
 
 describe('installReferenceProvider', () => {
-  it('宿主腿只挂**没点名** references 的旧桥语言（今天 = `.kojo1`；ERB 点名 ⇒ 让位给槽腿）', () => {
+  it('宿主腿经注册收口让位：第三参 undefined、options.excludeNamed=references（ERB 点名 ⇒ 不挂宿主腿）', () => {
     const stub = stubMonaco();
     installReferenceProvider(stub.monaco, { resolve: () => [], navigate: () => undefined });
-    // LAU-DUALLEG 车 3 之前这一格是双挂：同一次 Shift+F12 问两趟供方、"谁在答"由注册顺序裁决。
-    // 让位的合法性靠**落点通道 + 发问通道**两半（见本文件下面那组），不是靠少挂一门语言。
-    expect(stub.providers.map((p) => p.languageId)).toEqual(['kojo-legacy']);
+    // kojo1 的 `kojo-legacy` 描述符已随退场删除；宿主腿现在只经收口注册给"没点名 references"
+    // 的旧桥语言。让位口径钉在注册缝的调用形状上（第三参必须 undefined、options.excludeNamed
+    // 必须是 'references'），而不是某个已删语言 id；桩模拟一门未点名旧桥语言被挂上以驱动行为用例。
+    const call = registerCalls[registerCalls.length - 1]!;
+    expect(call.kind).toBeUndefined();
+    expect(call.options).toEqual({ excludeNamed: 'references' });
+    expect(stub.providers).toHaveLength(1);
+    expect(stub.providers[0]!.languageId).toBe('test-bridge');
   });
 
   it('已打开文件用真 model 的 uri；未打开文件发 file URI 且不进 opener 反查表', () => {

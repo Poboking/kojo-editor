@@ -14,6 +14,11 @@ import type { FileEncoding, TextFile } from '@kojo/plugin-api';
  * - `saveWithEncoding`：取 model 文本 → 按目标编码编字节（内核 `encodeForSave`，保换行 /
  *   补 BOM）→ 走内核 `writeBytes`（合法写入域 + 原子写）→ `adoptEncoding` 同步内核判据。
  *
+ * 2026-12（C-1 编码闭环）另加**保存失败的一个出口**：{@link isUnencodableError} /
+ * {@link unencodableSaveNotice} / {@link writeTextWithEncoding}。此前"文本里有目标编码表示
+ * 不了的字符"只在保存那一刻炸成一句 error toast，作者既不知道错在哪、也不知道下一步做什么
+ * （改文本？换编码？换文件？）。现在那一刻直接给唯一的确定安全动作：**把这份文件转为 UTF-8**。
+ *
  * **不新增写盘通道**：写只经 `FileIO.writeBytes`，写允许域与第二道闸照旧由内核/宿主把关。
  * 也不碰 `readText` / `writeText` 的既有签名与「保编码 / 保换行」不变量——本模块是旁路能力。
  */
@@ -54,7 +59,10 @@ export function listEncodings(): EncodingOption[] {
 
 /** 运行时校验：未知编码直接报错（与内核同一句原话口径，绝不静默按别的编码写） */
 function assertKnownEncoding(encoding: FileEncoding): void {
-  if (!(encoding in ENCODING_LABELS)) {
+  // 不能用 `encoding in ENCODING_LABELS`：普通对象字面量连原型链一起认，
+  // `toString` / `constructor` / `__proto__` 会被当成合法编码写下去。
+  // 白名单直接取 ENCODING_ORDER——菜单与校验从此共用同一份全集，新增编码不会两处漂移。
+  if (!ENCODING_ORDER.includes(encoding)) {
     throw new Error(`不支持的编码：${String(encoding)}（可选：${ENCODING_ORDER.join(' / ')}）`);
   }
 }
@@ -119,6 +127,85 @@ function missingCapability(name: string): Error {
   return new Error(`当前 IO 实现不支持显式编码读写（缺少 ${name}；需要桌面壳/新版内核）`);
 }
 
+/* ------------------------- 不可表示字符：识别与出口 ------------------------- */
+
+/**
+ * Rust 拒写文案里的**稳定标记**（C-1，2026-12）。
+ *
+ * 出处唯一：`packages/app/src-tauri/src/lib.rs` 的 `encode_string_of` —— 目标编码编不动
+ * 某个字符时 `had_errors` 为真，那里**拒绝写盘**并给出「内容含 X 无法表示的字符…」。
+ * 之所以按子串识别而不是新造错误码：这条拒绝发生在 Rust 侧、穿过 IPC 只剩一句人话
+ * （`errorText` 拿到的就是它），TS 这一侧没有类型化的错误对象可用。标记取那句人话里
+ * 语义最不可替换的一段，文案改写时这条闸会红（`encoding-unencodable.test.ts` 钉着它）。
+ */
+export const UNENCODABLE_ERROR_MARKER = '无法表示的字符';
+
+/**
+ * 这条保存失败是不是「文本里有目标编码表示不了的字符」。
+ *
+ * 为什么要单独认出来：这类失败和"没权限 / 只读 / 文件被占用"**性质完全不同**——
+ * 前者的错在文本本身，作者改一个字就能存；后者要改授权或关掉占着文件的程序。
+ * 以前两类共用一句 error toast（作者看到"内容含…无法表示的字符"也不知道下一步做什么），
+ * 现在它有自己的出口：**把这份文件转成 UTF-8**（内容零损失，只是编码身份改变）。
+ */
+export function isUnencodableError(message: string): boolean {
+  return message.includes(UNENCODABLE_ERROR_MARKER);
+}
+
+/** 「写不进当前编码」那条通知的文案与动作名（纯函数，两处消费方读同一份） */
+export interface UnencodableSaveNotice {
+  /** 通知正文：说清"错在文本"、"为什么拒写"、"下一步点哪儿" */
+  readonly message: string;
+  /** 动作按钮名（点下去 = 转 UTF-8 并写盘） */
+  readonly actionLabel: string;
+}
+
+/** 动作名（导出给测试与文案闸：按钮名不许在两处各写一遍） */
+export const UNENCODABLE_CONVERT_LABEL = '转为 UTF-8 保存';
+
+/**
+ * 保存被"不可表示字符"拒写时给作者的那一条通知（C-1）。
+ *
+ * 口径：**不猜是哪个字符**（Rust 只说"有"，说不出第几行第几列；要精确到位置得另开一条
+ * 探测命令，本批不做）——但必须给出**唯一确定安全的下一步**。转 UTF-8 是零损失的：
+ * 内容逐字不变，只是文件从此按 UTF-8 存（引擎读 UTF-8 与读 Shift-JIS 同样认）。
+ */
+export function unencodableSaveNotice(path: string): UnencodableSaveNotice {
+  return {
+    message:
+      `「${path}」里有当前文件编码写不进去的字符（例如 Emoji 或生僻字），` +
+      `为免写成乱码已拒绝保存。把这份文件转为 UTF-8 就能存下来——内容一个字都不会变。`,
+    actionLabel: UNENCODABLE_CONVERT_LABEL,
+  };
+}
+
+/**
+ * 按**指定编码**把一份文本写回同一路径（编码 → 写盘 → 内核判据跟随）。
+ *
+ * 三段判据全在内核单源，这里只按序调用：`encodeForSave`（编不动就抛，绝不静默换字符）、
+ * `writeBytes`（写允许域 + 原子写）、`adoptEncoding`（把编码判据纠正成刚写的这一档，
+ * 下一次 preserve 保存才不会回退到旧探测编码）。
+ *
+ * **不新增写盘通道**：仍只经 `writeBytes`，写域与第二道闸照旧由内核/宿主把关。
+ *
+ * @throws 编码不支持（内核原话）、文本含该编码表示不了的字符（内核原话）、写域拒绝
+ */
+export async function writeTextWithEncoding(
+  io: EncodingIoPort,
+  path: string,
+  text: string,
+  encoding: FileEncoding,
+): Promise<void> {
+  assertKnownEncoding(encoding);
+  const encode = io.encodeForSave;
+  const adopt = io.adoptEncoding;
+  if (encode === undefined) throw missingCapability('encodeForSave');
+  if (adopt === undefined) throw missingCapability('adoptEncoding');
+  const bytes = await encode.call(io, path, text, encoding);
+  await io.writeBytes(path, bytes);
+  adopt.call(io, path, encoding, bytes);
+}
+
 function requireLiveModel(
   models: EncodingModelPoolPort,
   path: string,
@@ -152,18 +239,11 @@ export function createEncodingActions(deps: EncodingActionsDeps): EncodingAction
 
     async saveWithEncoding(path, encoding) {
       assertKnownEncoding(encoding);
-      const encode = io.encodeForSave;
-      const adopt = io.adoptEncoding;
-      if (encode === undefined) throw missingCapability('encodeForSave');
-      if (adopt === undefined) throw missingCapability('adoptEncoding');
       const model = requireLiveModel(models, path);
       const text = model.getValue();
       // 文本 → 目标编码字节（内核保换行、UTF-16 补 BOM）→ 内核写通道（写域 + 原子写）
-      const bytes = await encode.call(io, path, text, encoding);
-      await io.writeBytes(path, bytes);
-      // `writeBytes` 按探测回填判据（GBK 可能被判成 Shift-JIS）⇒ 用刚写的字节按目标编码纠正，
-      // 下一次 preserve 保存才不会回退旧编码。
-      adopt.call(io, path, encoding, bytes);
+      // → 内核编码判据跟随（GBK 可能被判成 Shift-JIS，用刚写的字节纠正）
+      await writeTextWithEncoding(io, path, text, encoding);
       // 落盘成功才推进基线：失败的保存必须保持"脏"，由调用方提示后重试。
       models.setBaseline(path, model.getAlternativeVersionId());
       models.setSavedBase(path, text);

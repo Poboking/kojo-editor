@@ -8,7 +8,7 @@ import { createKojoProjectsPanel, type KojoProjectsPanelDeps } from '../src/proj
  * 钉的是**呈现层四条不改语义的口径**，别的行为（列表 / 导入 / 部署 / 右键新建）由
  * `packages/plugins/eratw-adapter/tests/kojo-projects-panel.test.ts` 继续守着，这里不重复：
  * ① 工具条文字不许再被粘在图标后面（旧写法 `' 新建'` 的前导空格正是 260px 侧栏里的折行点）；
- * ② 教程区收起只靠 class，四行入口必须仍在元素树里（收起 ≠ 功能没了）；
+ * ② 教程区收起只靠 class，三行入口必须仍在元素树里（收起 ≠ 功能没了）；
  * ③ 双真相源那句整段解释留在 title，正文一句人话，且有关闭键；
  * ④ 空态卡与分组头的出现条件（CTA 跟 `openNewWizard` 走；分组头只在"两段同屏"时出现）。
  *
@@ -156,19 +156,18 @@ describe('工具条 · 计数与动作分层（260px 侧栏不再撕裂）', () 
 });
 
 describe('教程区 · 缺省展开（用户 1027 反馈 1），收起靠 class，入口一个不少', () => {
-  it('缺省展开：题头 aria-expanded=true，四行直出，分割线在位，摘要让位', () => {
+  it('缺省展开：题头 aria-expanded=true，三行直出，分割线在位，摘要让位', () => {
     const nodes = render(deps());
     const head = byClass(nodes, 'kp-tutorials-head')[0]!;
     expect(head.props['aria-expanded']).toBe(true);
     expect(byClass(nodes, 'kp-tutorials-body')[0]!.className).not.toContain('kp-collapsed');
     expect(byClass(nodes, 'kp-tutorial-btn').map((n) => n.text)).toEqual([
       '▤口上教程',
-      '✦.kojo1 语言教程',
       '❖Kojo 2.0 语言教程',
       '▦kojo 语法全表',
     ]);
     expect(byClass(nodes, 'kp-splitter')).toHaveLength(1);
-    // 展开态不给摘要：同一事实已在四行里说过
+    // 展开态不给摘要：同一事实已在三行里说过
     expect(byClass(nodes, 'kp-chip')).toEqual([]);
   });
 
@@ -177,10 +176,10 @@ describe('教程区 · 缺省展开（用户 1027 反馈 1），收起靠 class�
     const head = byClass(nodes, 'kp-tutorials-head')[0]!;
     expect(head.props['aria-expanded']).toBe(false);
     expect(byClass(nodes, 'kp-tutorials-body')[0]!.className).toContain('kp-collapsed');
-    expect(byClass(nodes, 'kp-tutorial-btn')).toHaveLength(4);
+    expect(byClass(nodes, 'kp-tutorial-btn')).toHaveLength(3);
     expect(byClass(nodes, 'kp-splitter')).toEqual([]);
     // 收起态给一枚摘要，说清"这一行点开有四样东西"
-    expect(byClass(nodes, 'kp-chip').map((n) => n.text)).toEqual(['4 本']);
+    expect(byClass(nodes, 'kp-chip').map((n) => n.text)).toEqual(['3 本']);
   });
 
   it('没有教程提供方 ⇒ 教程区与题头整块不画（没有能力的入口不摆样子）', () => {
@@ -193,7 +192,7 @@ describe('教程区 · 缺省展开（用户 1027 反馈 1），收起靠 class�
     const opened: string[] = [];
     const nodes = render(deps({ openTutorial: (which) => void opened.push(which) }));
     for (const n of byClass(nodes, 'kp-tutorial-btn')) (n.props.onClick as () => void)();
-    expect(opened).toEqual(['kojo', 'sugar', 'kojo2', 'reference']);
+    expect(opened).toEqual(['kojo', 'kojo2', 'reference']);
   });
 });
 

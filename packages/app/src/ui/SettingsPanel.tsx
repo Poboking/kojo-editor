@@ -2,7 +2,6 @@ import { lazy, Suspense, useRef, useState, useEffect, useMemo, type KeyboardEven
 import { useSyncExternalStore } from 'react';
 import { MARKET_DEFAULT_INDEX_URL } from '@kojo/plugin-api';
 import type { LayoutAction } from './layout';
-import { setSealed } from './sealed';
 import { setDirectMode } from './direct-mode';
 import { loadRestoreLastSession, setRestoreLastSession } from './restore-session-pref';
 import { setPanelVirtualize } from './panel-prefs';
@@ -140,10 +139,6 @@ import {
 } from './indentation-pref';
 // 欢迎页背景档（2026-10-26 反馈批）：真源与落根属性在 welcome-bg-pref.ts，本页只排版。
 import { setWelcomeBgPref, useWelcomeBgPref, type WelcomeBgPref } from './welcome-bg-pref';
-// Kojo 2.0 档位入口（K2-CUTOVER-STAGE）：自订阅切换控制器，零 props、样式全内联。
-import { Kojo2CutoverSettings } from './kojo2-cutover-settings';
-// LAU-3：`.kojo 预览` 那一行随 kojo1（封存层）一起封——判据只有一份，在这里读它
-import { isKojoLegacySyntaxEnabled, subscribeKojo2Cutover } from './kojo2-flag';
 import { isFailureNote, isPrimaryButton, useMenuNote } from './context-menu-pages';
 // 设置面（`settings`）的数据面住在本模块：它依赖设置项索引 / 外观偏好 / 可重置登记表，
 // 而这些东西只有设置浮层打开时才有用。挂在这里 = 进入本面板的懒 chunk，欢迎页不必替它付账。
@@ -261,9 +256,6 @@ export interface SettingsPanelProps {
   panelVirtualize: boolean;
   glassTransparency: number;
 
-  /* ---- 封存功能带（总闸读数） ---- */
-  sealed: boolean;
-
   /* ---- 编辑器带 ---- */
   nameColorOn: boolean;
   fontSize: number;
@@ -289,8 +281,6 @@ export interface SettingsPanelProps {
   /** 最多几条候选（宿主的截断上限；第 0 条 = 按接受键拿到的那一条） */
   inlineMaxCandidates: number;
   commitInlineMaxCandidates: (count: number) => void;
-  sugarViewOn: boolean;
-  applySugarViewPref: (on: boolean) => void;
   formatOnSave: boolean;
   commitFormatOnSave: (on: boolean) => void;
   codeLensOn: boolean;
@@ -558,7 +548,6 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
     commitMotionPref,
     panelVirtualize,
     glassTransparency,
-    sealed,
     nameColorOn,
     fontSize,
     fontZoom,
@@ -574,8 +563,6 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
     commitInlineMinShowDelay,
     inlineMaxCandidates,
     commitInlineMaxCandidates,
-    sugarViewOn,
-    applySugarViewPref,
     formatOnSave,
     commitFormatOnSave,
     codeLensOn,
@@ -655,26 +642,6 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
           {/* 全局搜索呼出腿（2026-10-28 体验对等批）：双击 Shift 的开关 */}
           <DoubleShiftSearchRow />
 
-          {/* 封存总闸（sealed.ts，2026-10-13 试用反馈批）：两只暂不投入的面板整体封存，
-              设置页只留这一个总开关；勾选 = 临时恢复（代码未删，随时可以再关）。
-              管辖清单只有 `SEALED_PANEL_IDS` 上那两个 id——「.kojo 预览」已交付为常态功能，
-              2026-10-14 起不在其内（它的开关常驻下面那个「编辑器」组，不随本总闸收起）。 */}
-          <div className="settings-group">
-            <div role="heading" aria-level={4} className="settings-group-title">封存功能</div>
-            <div className="settings-kit-row" data-settings-key="general.sealed">
-              <KitField
-                as="label"
-                title="显示已封存功能"
-                description={
-                  <span title=".kojo 转译检查 · 归档浏览器：试用反馈后已封存，默认隐藏。勾选可临时恢复；代码未删，随时可以再关。">
-                    .kojo 转译检查 · 归档浏览器：已封存，勾选可临时恢复。
-                  </span>
-                }
-                control={<Switch checked={!sealed} onChange={(c) => setSealed(!c)} label="显示已封存功能" />}
-              />
-            </div>
-          </div>
-
           <div className="settings-group">
             <div role="heading" aria-level={4} className="settings-group-title">布局</div>
             <div className="settings-kit-row" data-settings-key="general.layout">
@@ -723,7 +690,7 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
             />
           </div>
           {/* 面板渲染偏好（panel-prefs.ts，2026-10-14 面板偏好批）：与「减弱动效」同组、
-              一直可见（不随封存总闸收起——它是稳定可用的渲染选项，不是试用中的功能）。 */}
+              一直可见（它是稳定可用的渲染选项，不是试用中的功能）。 */}
           <div className="settings-kit-row" data-settings-key="appearance.panelVirtualize">
             <KitField
               as="label"
@@ -1017,9 +984,6 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
                 }
               />
             </div>
-            <div className="settings-kit-row" data-settings-key="editor.sugarView">
-              <SugarViewRow sugarViewOn={sugarViewOn} applySugarViewPref={applySugarViewPref} />
-            </div>
             {/* 保存时整理空白（E2，2026-10-15 格式化批）：手动版是 Shift+Alt+F，本开关
                 只是把同一次整理挂到保存前。默认关的理由写在 `format-pref.ts`：改的正是空白，
                 而语料里的全角空格多数是有意的排版。文案回避内部术语（不上「糖」字）。 */}
@@ -1089,7 +1053,7 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
                 description={
                   <>
                     当前标签停手 {AUTOSAVE_IDLE_MS / 1000} 秒后自动落盘，走的是与 Ctrl+S 完全同一条保存路（同样的写权限闸、保存告警、外部改动确认）。
-                    有未决的保存告警 / 外部改动、或正显示 .kojo 预览时**不会**自动存。默认关
+                    有未决的保存告警 / 外部改动时**不会**自动存。默认关
                   </>
                 }
                 control={
@@ -1132,25 +1096,18 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
             <EditorDisplayRows />
           </div>
 
-          {/* Kojo 2.0 档位（K2-CUTOVER-STAGE）：三态单选 + 每档人话 + 单文件破例清单（可撤）
-              + 恢复出厂。组件自订阅切换控制器（不经壳层 props 镜像），切档后语言重挂与
-              「需要重载窗口」提示都在它自己那一块里说清。 */}
-          <Kojo2CutoverSettings />
-
-          {/* 直连模式开关：仍经封存总闸控制——封存态不渲染（本功能尚未交付为常态） */}
-          {!sealed ? (
-            <div className="settings-group">
-              <div role="heading" aria-level={4} className="settings-group-title">游戏目录写入</div>
-              <div className="settings-kit-row" data-settings-key="editor.directMode">
-                <KitField
-                  as="label"
-                  title="直连模式（就地编辑游戏目录）"
-                  description="开启后，游戏目录里已获写权限的 .ERB 视为可直接编辑，不再逐个文件询问。写保护不变：写权限仍只来自你批准的可写目录。"
-                  control={<Switch checked={directMode} onChange={setDirectMode} label="直连模式（就地编辑游戏目录）" />}
-                />
-              </div>
+          {/* 直连模式：游戏目录写入（2026-12-05 封存总闸退场后无条件渲染） */}
+          <div className="settings-group">
+            <div role="heading" aria-level={4} className="settings-group-title">游戏目录写入</div>
+            <div className="settings-kit-row" data-settings-key="editor.directMode">
+              <KitField
+                as="label"
+                title="直连模式（就地编辑游戏目录）"
+                description="开启后，游戏目录里已获写权限的 .ERB 视为可直接编辑，不再逐个文件询问。写保护不变：写权限仍只来自你批准的可写目录。"
+                control={<Switch checked={directMode} onChange={setDirectMode} label="直连模式（就地编辑游戏目录）" />}
+              />
             </div>
-          ) : null}
+          </div>
         </>
       ),
     },
@@ -1369,7 +1326,7 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
     },
   ];
 
-  // 只在桌面壳追加：浏览器调试壳没有 mcp_* 命令；测试环境仍返回既有 8 节（既有断言保持绿）。
+  // 只在桌面壳追加：浏览器调试壳没有 mcp_* 命令；非 Tauri（含测试）返回 9 个静态基础节。
   if (isTauri()) {
     sections.push({
       id: 'ai',
@@ -1390,7 +1347,7 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
 /**
  * 「缺省不进活动栏」的面板开关（用户 2026-10-27 反馈 5）。
  *
- * 抽成组件而不是内联 JSX 的理由与 `SugarViewRow` 同一条：这一行要订阅
+ * 抽成组件而不是内联 JSX 的理由与 `TreeSitterRow` / `LayoutPrefRows` 同一条：这一行要订阅
  * `panel-visibility` 的显隐快照，而 `SETTINGS_SECTIONS` 是普通函数（在 `useMemo` 里调），
  * 里面不许用 hook。
  *
@@ -1481,59 +1438,6 @@ function RestoreSessionRow(): ReactElement {
         }
       />
     </div>
-  );
-}
-
-/**
- * `.kojo 预览` 那一行（LAU-3：预览与 kojo1 语法**一起封存**）。
- *
- * 抽成组件而不是内联 JSX 的理由只有一个：**这一行要订阅切流阶段**，而 `SETTINGS_SECTIONS`
- * 是普通函数（在 `useMemo` 里调，见下方 `SettingsPanel`），里面不许用 hook。本文件既有先例
- * （`TreeSitterRow` / `LayoutPrefRows` / `FindPrefRow`）都是这么把"带订阅的一行"摘出来的。
- *
- * 封存时的口径是**禁用而不清值**：`sugarViewOn` 是作者的偏好，退到 v1 档 / 双轨档就该照旧
- * 生效（用户 2026-10-27 口径「依旧保存进设置页里，开启 kojo1 才能开启」）。判据不在这里重写，
- * 读的仍是 `ui/kojo2-flag.ts::isKojoLegacySyntaxEnabled` 那一枚。
- */
-function SugarViewRow(args: {
-  readonly sugarViewOn: boolean;
-  readonly applySugarViewPref: (on: boolean) => void;
-}): ReactElement {
-  const { sugarViewOn, applySugarViewPref } = args;
-  const legacySyntaxOn = useSyncExternalStore(
-    subscribeKojo2Cutover,
-    isKojoLegacySyntaxEnabled,
-    isKojoLegacySyntaxEnabled,
-  );
-  return (
-    <KitField
-      as="label"
-      title=".kojo 预览"
-      description={
-        <>
-          把游戏目录里的 .ERB 显示成中文表层写法（台词像剧本、条件成「如果 …：」）。
-          只改显示、不改动文件。默认关；快捷键 Ctrl+Alt+T
-          {legacySyntaxOn ? null : (
-            <>
-              <br />
-              <span className="settings-hint">
-                当前不可用：这一面投影的是 kojo1 写法，而 kojo1 已随「Kojo 2.0 档位」的
-                2.0 默认档封存。退到 v1 档或双轨档即可再用——你的开关偏好没有被清掉
-                {sugarViewOn ? '（现在是开着的，退档后立即生效）' : ''}。
-              </span>
-            </>
-          )}
-        </>
-      }
-      control={
-        <Switch
-          checked={sugarViewOn}
-          onChange={applySugarViewPref}
-          disabled={!legacySyntaxOn}
-          label=".kojo 预览"
-        />
-      }
-    />
   );
 }
 
@@ -2256,7 +2160,7 @@ export function SettingsPanel(props: SettingsPanelProps): ReactElement {
   const activeEl = useMemo(() => (activeSection ? activeSection.render() : null), [activeSection]);
 
   if (!activeSection || activeEl === null) {
-    // 理论上到不了这里（七节 render 恒非 null，由 tests/settings-panel-lazy-sections.test.ts 钉住）；
+    // 理论上到不了这里（各节 render 恒非 null，由 tests/settings-panel-lazy-sections.test.ts 钉住）；
     // 防御性渲染一个可关闭的空壳，绝不白屏。
     return (
       <div className={`overlay-backdrop${exiting ? ' ov-closing' : ''}`} onMouseDown={closeOnBackdrop}>

@@ -9,6 +9,7 @@ import {
   parseHeartbeatMs,
   parseManifest,
   planCrashRecovery,
+  readAutosaveView,
   serializeManifest,
   snapshotFileName,
   type JournalIo,
@@ -250,5 +251,46 @@ describe('AutosaveJournal（真临时目录）', () => {
     await j.snapshot('C:/proj', [{ path: A, text: 'a', encoding: 'utf-8', eol: 'lf' }]);
     await j.heartbeat(12345);
     expect(parseHeartbeatMs(await fs.readFile(path.join(tmpDir, 'heartbeat.json'), 'utf-8'))).toBe(12345);
+  });
+});
+
+/**
+ * 2026-12-07 审查批：manifest 是磁盘上的数据，不是可信输入。
+ * entry.file 只准是本模块自己生成的单层快照名；`join(dir, '../x')` 会走出 autosave 目录。
+ */
+describe('manifest 的 entry.file 是数据不是路径参数', () => {
+  const escapes = ['../secret.txt', '..\\secret.txt', 'C:/secret.txt', '/etc/passwd', 'sub/snap-a.txt', ''];
+
+  it('parseManifest 拒掉一切越界 / 多层 / 非快照文件名', () => {
+    const entries: Record<string, unknown> = {};
+    for (const bad of escapes) entries[`C:/p/${bad}`] = { file: bad, encoding: 'utf-8', eol: 'lf', savedAt: 1 };
+    entries['C:/p/good.ERB'] = { file: snapshotFileName('C:/p/good.ERB'), encoding: 'utf-8', eol: 'lf', savedAt: 1 };
+    const m = parseManifest(JSON.stringify({ v: 1, root: 'C:/p', savedAt: 1, entries }));
+    expect(Object.keys(m.entries)).toEqual(['C:/p/good.ERB']);
+  });
+
+  it('恢复与只读视图都不读 / 不暴露 autosave 目录外的路径', async () => {
+    const secret = path.join(path.dirname(tmpDir), 'kojo-secret-outside.txt');
+    await fs.writeFile(secret, '不该被恢复的内容', 'utf-8');
+    try {
+      const outsideName = `../${path.basename(secret)}`;
+      await fs.writeFile(
+        path.join(tmpDir, 'manifest.json'),
+        JSON.stringify({
+          v: 1,
+          root: 'C:/p',
+          savedAt: 1,
+          entries: { 'C:/p/x.ERB': { file: outsideName, encoding: 'utf-8', eol: 'lf', savedAt: 1 } },
+        }),
+        'utf-8',
+      );
+      await writeHeartbeatAt(Date.now() - HEARTBEAT_STALE_MS - 5);
+      expect((await engine().readForRecovery())?.records ?? []).toEqual([]);
+
+      const view = await readAutosaveView(fsJournalIo(), tmpDir);
+      expect(view.snapshots).toEqual([]);
+    } finally {
+      await fs.rm(secret, { force: true });
+    }
   });
 });

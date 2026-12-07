@@ -5,28 +5,24 @@
  * Monaco 与整套内核槽位，node 里渲染不出来，而这一批全是**结构约定**（哪个节点还在、
  * 哪一句挪去了哪里、带子多高、切片怎么接线），运行期没有可观测面 ⇒ 只能钉在源码与样式表文本上。
  *
- * 钉六件事：
+ * 钉五件事：
  *  ① 一条带：`.editor-crumb-band` 在册、`.editor-toolbar` 节点不再渲染、面包屑并进带子左簇；
  *  ② 身份只出现一次：file-label 落进导航簇，而项目相对口径三条（长前缀不上屏 / 目录与文件名
  *     之间那道「/」 / 完整绝对路径恒在 `title={filePath}`）一件不许丢；
  *  ③ 降级提示不在导航带里（两枚徽章整族离开带子）；
- *  ④ 窄屏溢出走**共享** `<ContextMenu>`，断点从"默认就命中的 1280"改成真的窄（1024）；
+ *  ④ 主控件保留：解锁态 / 状态位 / 保存仍在带子里（kojo1 退场：糖溢出菜单 `band-overflow.ts`
+ *     及其 1024 断点、共享 ContextMenu 两条糖钉已随糖面板整组删除，不再钉已删实现）；
  *  ⑤ 切片纪律：真被 import、零硬编码色、字号只吃刻度、每条规则都靠特异性而不靠注入顺序、
- *     减弱动效自带豁免；
- *  ⑥ 溢出菜单的内容单源（`editor-pane/band-overflow.ts`）且只在真有次要项时才有那颗按钮。
+ *     减弱动效自带豁免。
+ *
+ * 2026-12-05 kojo1 退场：糖预览溢出菜单单源 `editor-pane/band-overflow.ts` 与 `sugar-toggle`
+ * 主控件已随糖面板整组删除，原 describe ⑥ 纯函数用例与糖开关针一并移除；ERB 解锁态 / 状态位 /
+ * 保存按钮等存活主控件断言保留。
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import {
-  BAND_MARKS_ID,
-  BAND_STATS_ID,
-  SUGAR_STATS_DETAIL,
-  bandHasSecondary,
-  bandOverflowItems,
-  type BandSecondaryFacts,
-} from '../src/ui/editor-pane/band-overflow';
 
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
 const pane = readFileSync(path.join(SRC, 'ui/EditorPane.tsx'), 'utf8');
@@ -65,8 +61,6 @@ const sliceSelectors = [...slice.matchAll(/([^{}]+)\{/g)]
   .filter((s) => s.length > 0 && !s.startsWith('@'))
   .flatMap((s) => s.split(',').map((one) => one.trim()))
   .filter((s) => /^[.:]/.test(s));
-
-const FACTS_ON: BandSecondaryFacts = { previewing: true, stats: '已收起 128 行', marks: true };
 
 describe('① 一条带：工具条节点退场，面包屑并进左簇', () => {
   it('带子根节点在册并接管 editor 面；`.editor-toolbar` 不再渲染', () => {
@@ -143,27 +137,10 @@ describe('③ 降级提示离开导航带', () => {
   });
 });
 
-describe('④ 窄屏溢出：共享弹出语言 + 真的窄', () => {
-  it('断点改到 1024（1280 是默认窗口宽，旧判据在正常态天天命中）', () => {
-    expect(pane).toContain("const BAND_NARROW_QUERY = '(max-width: 1024px)';");
-    expect(pane).not.toContain("= '(max-width: 1280px)'");
-  });
-
-  it('溢出走共享 <ContextMenu>，自造浮层那套 DOM 与监听整族退场', () => {
-    expect(pane).toContain("from './context-menu'");
-    expect(pane).toContain('items={bandOverflowItems(bandSecondary)}');
-    expect(pane).toContain('aria-haspopup="menu"');
-    expect(pane).toContain('className="ghost small band-more"');
-    expect(pane).not.toContain('toolbar-more');
-    expect(pane).not.toContain('toolbar-more-pop');
-    // 自造浮层要自己写"外部按下 / Esc 收起"；共享菜单负责退场，本组件不再监听一套
-    expect(pane).not.toContain("document.addEventListener('pointerdown'");
-  });
-
-  it('主控件一件不藏：预览开关、解锁态、状态位、保存都还在带子里', () => {
+describe('④ 主控件保留（kojo1 退场：糖溢出菜单 band-overflow 整族删除，窄屏弹出两条糖钉一并移除）', () => {
+  it('主控件一件不藏：解锁态、状态位、保存都还在带子里', () => {
     const region = bandRegion();
     for (const needle of [
-      'className={`ghost small sugar-toggle',
       'className="erb-mode-hint unlocked"',
       '<span className="editor-status"',
       '<SaveButton',
@@ -237,36 +214,3 @@ describe('⑤ 切片纪律', () => {
   });
 });
 
-describe('⑥ 溢出菜单内容单源（纯函数，可 node 直测）', () => {
-  it('没有次要项 ⇒ 一颗钮都不该出现', () => {
-    expect(bandHasSecondary({ previewing: false, stats: '已收起 128 行', marks: true })).toBe(false);
-    expect(bandHasSecondary({ previewing: true, stats: null, marks: true })).toBe(false);
-    expect(bandOverflowItems({ previewing: false, stats: null, marks: false })).toEqual([]);
-  });
-
-  it('读数那一格是**按不动的信息行**，且说清为什么按不动（铁律 4 的菜单侧同款）', () => {
-    const items = bandOverflowItems(FACTS_ON);
-    const stats = items.find((i) => i.id === BAND_STATS_ID);
-    expect(stats?.disabled).toBe(true);
-    expect(stats?.disabledReason ?? '').toContain('读数');
-    expect(stats?.disabledReason).toContain(SUGAR_STATS_DETAIL); // 与带子里那格的 title 同一句（单源）
-  });
-
-  it('「显示语法标记」是**可点**的勾选项，标签恒定（换字会横抖）', () => {
-    const items = bandOverflowItems(FACTS_ON);
-    const marks = items.find((i) => i.id === BAND_MARKS_ID);
-    expect(marks?.disabled).toBeUndefined();
-    expect(marks?.checked).toBe(true);
-    expect(marks?.label).toBe('显示语法标记');
-    expect(bandOverflowItems({ ...FACTS_ON, marks: false })
-      .find((i) => i.id === BAND_MARKS_ID)?.checked).toBe(false);
-  });
-
-  it('读数过长只截标签，全文永远在悬停里；条目都有中文标签（与全站菜单同一口径）', () => {
-    const long = bandOverflowItems({ previewing: true, stats: '一'.repeat(80), marks: true });
-    const stats = long.find((i) => i.id === BAND_STATS_ID);
-    expect((stats?.label ?? '').length).toBeLessThanOrEqual(41);
-    expect(stats?.disabledReason).toContain(SUGAR_STATS_DETAIL);
-    for (const item of bandOverflowItems(FACTS_ON)) expect(item.label).toMatch(/[\u4e00-\u9fff]/);
-  });
-});

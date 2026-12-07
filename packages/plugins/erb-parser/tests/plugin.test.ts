@@ -250,7 +250,7 @@ describe('erb-parser 插件', () => {
       const { services } = activatePlugin(fakeIO({}));
       const parser = services.get('erb.parser') as ErbParserService;
       expect(parser.currentIndex()).toBeNull();
-      await expect(parser.ensureIndex()).rejects.toThrow(/No project is open/);
+      await expect(parser.ensureIndex()).rejects.toThrow(/No project or session root/);
     });
 
     it('project.opened 自动构建索引并发 kojo.functionChanged；ensureIndex 与其共享结果', async () => {
@@ -296,7 +296,7 @@ describe('erb-parser 插件', () => {
       const { services } = activatePlugin(fakeIO({}));
       const parser = services.get('erb.parser') as ErbParserService;
       expect(typeof parser.rebuildIndex).toBe('function');
-      await expect(parser.rebuildIndex!()).rejects.toThrow(/No project is open/);
+      await expect(parser.rebuildIndex!()).rejects.toThrow(/No project or session root/);
     });
 
     it('rebuildIndex 已有索引也重扫：旧路径消失、新路径进来，收尾广播并替换当前索引', async () => {
