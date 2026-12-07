@@ -1422,10 +1422,18 @@ export class FileIOServiceImpl implements FileIO {
     const bytes = await this.bridge.readFileBytes(restored).catch(() => null);
     if (bytes !== null) {
       const { text: raw, encoding } = decodeWithProbe(bytes);
-      this.setMeta(this.encodingCache, pathKey(restored), encoding);
-      this.setMeta(this.eolCache, pathKey(restored), detectEol(raw));
+      const key = pathKey(restored);
+      // 目录条目（readFileBytes 读到的是目录 ⇒ 抛错被 catch 成 null）没有指纹/快照可回填；
+      // 文件条目则与 restoreBackup 逐字同口径：先清再按新真相回填，恢复后首次 preserve 保存
+      // 不必走 ensureFingerprintFromDisk 补捞，少数派换行不再被多数派悄悄抹平。
+      this.invalidateTextCache(restored);
+      this.setMeta(this.encodingCache, key, encoding);
+      this.setMeta(this.eolCache, key, detectEol(raw));
+      this.putEolMap(key, raw);
+      this.putRawBytes(key, bytes);
+    } else {
+      this.invalidateTextCache(restored); // 读不到字节（如目录条目）仍要清掉旧缓存，不留陈旧真相
     }
-    this.invalidateTextCache(restored);
     this.publishBinaryChange('add', restored); // 文件回到盘上（撤销删除）：下游缓存同样要收到（additive，同口径）
     this.log?.info(`回收站条目已恢复：${id} -> ${restored}`);
     return restored;

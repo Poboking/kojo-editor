@@ -341,6 +341,35 @@ describe('io.listTrash / io.restoreFromTrash · 往返字节一致', () => {
     expect((await fs.readFile(path.join(dir, '新子', 'now.txt'), 'utf-8'))).toBe('新');
     expect((await io.listTrash()).map((e) => e.id)).toEqual([entry!.id]);
   });
+
+  /**
+   * 2026-12-07 审查批：`restoreFromTrash` 与 `restoreBackup` 的口径必须逐字相同——
+   * 恢复 = 盘上换了内容，编码/EOL **判据**与换行指纹/字节**快照**都要跟着新真相走。
+   * 漏了指纹/快照 ⇒ 恢复后第一次 preserve 保存只能走 `ensureFingerprintFromDisk` 补捞
+   * （多一趟 IPC；补捞失败时退化成多数派统一换行，少数派 CRLF 被悄悄抹平）。
+   */
+  it('恢复后回填换行指纹与字节快照（与 restoreBackup 同口径，不留空等补捞）', async () => {
+    const ws = writableDir();
+    const f = path.join(ws, 'mix.ERB');
+    // 少数派 LF 夹在 CRLF 里：丢了指纹就只能靠多数派统一换行，逐行保真会破
+    await fs.writeFile(f, Buffer.from('第一行\r\n第二行\n第三行\r\n', 'utf-8'));
+
+    await io.readText(f); // 可写根内读入 ⇒ 指纹与字节快照入缓存
+    expect(io.debugCaches().eolMaps.files).toBe(1);
+    expect(io.debugCaches().rawBytes.files).toBe(1);
+
+    await io.removeFile(f); // 移入回收站：清掉该路径全部缓存
+    expect(io.debugCaches().eolMaps.files).toBe(0);
+    expect(io.debugCaches().rawBytes.files).toBe(0);
+
+    const [entry] = await io.listTrash();
+    await io.restoreFromTrash(entry!.id);
+
+    expect(io.debugCaches().eolMaps.files, '恢复后换行指纹要跟着新真相回填').toBe(1);
+    expect(io.debugCaches().rawBytes.files, '恢复后字节快照要跟着新真相回填').toBe(1);
+    expect(io.debugCaches().encoding.get(pathKey(f))).toBe('utf-8');
+    expect(io.debugCaches().eol.get(pathKey(f))).toBe('crlf');
+  });
 });
 
 describe('io.listTrash · 字段口径（剩余天数不许撒谎）', () => {
