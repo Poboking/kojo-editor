@@ -23,15 +23,13 @@ const pools = scanPerfTestFiles(root);
 
 /** 必须进串行池的既有计时文件（①：CI 红过的那些 + 全部 `*.perf.test.ts`） */
 const KNOWN_PERF = [
-  'packages/app/tests/marker-hotpath.test.ts',
-  'packages/app/tests/completion-perf.test.ts',
-  'packages/app/tests/semantic-tokens.perf.test.ts',
+  // 2a930253（kojo1 退场）删掉了 marker-hotpath / completion-perf / semantic-tokens.perf /
+  // kojo-sugar/hotpath-bench 四枚计时闸；清单同步收口，仍以盘上真实存在的文件为登记面。
   'packages/app/tests/erb-completion-functions.test.ts',
   'packages/app/tests/file-tree.test.ts',
   'packages/app/tests/workspace-symbols.test.ts',
   'packages/kernel/tests/rescan-scale.perf.test.ts',
   'packages/plugins/ui-kojo-navigator/tests/search-perf.test.ts',
-  'packages/plugins/kojo-sugar/tests/hotpath-bench.test.ts',
   'packages/plugins/erb-parser/tests/workspace-symbols.test.ts',
   'packages/plugins/erb-parser/tests/semantic-tokens.perf.test.ts',
   'packages/plugins/erb-parser/tests/snapshot-hot-load.perf.test.ts',

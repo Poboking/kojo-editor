@@ -1070,15 +1070,15 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
 
 - 能力面：命令 **61** / Rust 命令 **91** / 语义读数 **23** / 槽贡献 **103**（命令类 4）；
   tools **86**（read **41** / edit **15** / privileged **30**）；resources **12**（规格清单 11 + 生产注入的 `fs-freshness`）；prompts **3**；
-- 缺口：`totalGaps=192` / `wiredGaps=68` / **`deferredGaps=124`**，逐条带原因，
-  按七类归因（合计 124，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
+- 缺口：`totalGaps=159` / `wiredGaps=68` / **`deferredGaps=91`**，逐条带原因，
+  按六类归因（合计 91，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
   「刻意不登记」两条例外由 `INTENTIONALLY_UNREGISTERED` 表显式点名，机器读数与本节结论同口径）：
 
 | 原因类 | 条数 |
 | --- | --- |
-| 纯 UI / 注册槽贡献：无独立数据面可暴露；领域知识只经 `mcp.prompt` 槽注入 | 70 |
+| 纯 UI / 注册槽贡献：无独立数据面可暴露；领域知识只经 `mcp.prompt` 槽注入 | 37 |
 | 危险工具（privileged）：默认不进 tools/list，须宿主经第四张表逐会话批准 | 19 |
-| 写 / 授权 / 原生 UI 交互：面向人的操作或需宿主接线，首期不默认暴露 | 14 |
+| 写 / 授权 / 原生 UI 交互：面向人的操作或需宿主接线，首期不默认暴露（含桌面壳独占的附加根授权 / clone / git 面板 / CLI 冷启动六条） | 20 |
 | MCP 会话控制 / 审计内建命令：由宿主线协议与第四张表管理，不作为模型工具 | 12 |
 | 编辑器写 / 光标副作用：首期不面向只读模型面（`format` 仍是异步 provider 通道） | 1 |
 | 刻意不登记（已判性，WP-5）：`updater_relaunch`＝重启动作（进程生命周期属面向人的操作）· `actions`＝注入面不可达（无稳定读数面/落地观察件） | 2 |

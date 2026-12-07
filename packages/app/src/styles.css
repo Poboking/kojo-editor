@@ -2173,7 +2173,7 @@ button.resume-session {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: 5px 10px;
+  padding: var(--space-1) 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;

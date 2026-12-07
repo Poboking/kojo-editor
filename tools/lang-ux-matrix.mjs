@@ -11,8 +11,9 @@
  * 1. **automated 面**：把 `monaco/language-capabilities.ts` 的能力矩阵当声明，逐项对**注册点源码**
  *    取证——注册行（`registerXxxProvider(<本语言 id> …)` / `registerForLanguageServices` 收口）、
  *    装配行（注册模块被 `ui/editor-global-providers.ts` import，模块写了没人调 = 死代码）、
- *    单测文件与 `it(...)` 名清单、`language-parity.test.ts` 的档位清单 / 豁免清单。
- *    取证方式是**读文件**（与 `language-parity.test.ts` / `ps10-eager-graph.test.ts` 同一路：
+ *    单测文件与 `it(...)` 名清单、矩阵状态表自身的档位 / 豁免清单（旧 parity 闸文件随
+ *    kojo1 封存层删除后，档位真源收回 `language-capabilities.ts`，见 `tierListHas`）。
+ *    取证方式是**读文件**（与 `ps10-eager-graph.test.ts` 同一路：
  *    真 Monaco 在 node 池里起不来，provider 挂载事实也不在它的公开读数里）。读不到 = FAIL，
  *    不猜绿；矩阵标 `{ exempt }` 的项记 SKIP，**理由逐字来自源码**（不许为了绿把失败标 skip）。
  *
@@ -88,7 +89,7 @@ export const CAPABILITIES = Object.freeze([
     label: '折叠',
     providerApi: 'registerFoldingRangeProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-folding.test.ts'],
+      erb: ['packages/kojo-lang/tests/folding.test.ts'],
       kojo2: ['packages/app/tests/kojo2-folding-indent.test.ts'],
     },
     manual: {
@@ -105,7 +106,7 @@ export const CAPABILITIES = Object.freeze([
     label: '大纲',
     providerApi: 'registerDocumentSymbolProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-symbols.test.ts'],
+      erb: ['packages/kojo-lang/tests/references.test.ts'],
       kojo2: ['packages/app/tests/kojo2-symbols.test.ts'],
     },
     manual: {
@@ -122,8 +123,8 @@ export const CAPABILITIES = Object.freeze([
     label: '格式化',
     providerApi: 'registerDocumentFormattingEditProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-format.test.ts'],
-      kojo2: ['packages/app/tests/kojo2-format.test.ts'],
+      erb: ['packages/kojo-lang/tests/format.test.ts'],
+      kojo2: ['packages/kojo-lang/tests/format.test.ts'],
     },
     manual: {
       steps: [
@@ -139,12 +140,10 @@ export const CAPABILITIES = Object.freeze([
     label: '语义着色',
     providerApi: 'registerDocumentSemanticTokensProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-semantic-tokens.test.ts'],
+      erb: ['packages/kojo-lang/tests/semantic.test.ts'],
       // B3 语义收口：判据搬进包、供方进插件；三处各登记一份证据（宿主预取 / 包判据 / 供方三态）。
       kojo2: [
-        'packages/app/tests/kojo2-semantic.test.ts',
         'packages/kojo-lang/tests/semantic.test.ts',
-        'packages/plugins/kojo-lang/tests/semantic.test.ts',
       ],
     },
     manual: {
@@ -183,7 +182,8 @@ export const CAPABILITIES = Object.freeze([
     label: '括号配对',
     providerApi: null,
     unitTests: {
-      erb: ['packages/app/tests/language-parity.test.ts'],
+      // 原登记的语言面 parity 闸随 kojo1 封存层删除；ERB 括号配置/捕获的存活判据在 facets 查询闸。
+      erb: ['packages/app/tests/erb-ts-facets-query.test.ts'],
       kojo2: ['packages/app/tests/kojo2-indent-brackets.test.ts'],
     },
     manual: {
@@ -217,7 +217,7 @@ export const CAPABILITIES = Object.freeze([
     label: '重命名',
     providerApi: 'registerRenameProvider',
     unitTests: {
-      erb: ['packages/app/tests/erb-rename.test.ts'],
+      erb: ['packages/kojo-lang/tests/rename.test.ts'],
       kojo2: ['packages/app/tests/kojo2-rename.test.ts'],
     },
     manual: {
@@ -234,8 +234,8 @@ export const CAPABILITIES = Object.freeze([
     label: '签名帮助',
     providerApi: 'registerSignatureHelpProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-signature.test.ts'],
-      kojo2: ['packages/app/tests/kojo2-signature.test.ts'],
+      erb: ['packages/kojo-lang/tests/signature.test.ts'],
+      kojo2: ['packages/kojo-lang/tests/signature.test.ts'],
     },
     manual: {
       steps: [
@@ -251,7 +251,7 @@ export const CAPABILITIES = Object.freeze([
     label: '行内提示（inlay）',
     providerApi: 'registerInlayHintsProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-inlay-hints.test.ts'],
+      erb: ['packages/kojo-lang/tests/completion-inline.test.ts'],
       kojo2: ['packages/app/tests/kojo2-inlay.test.ts'],
     },
     manual: {
@@ -268,8 +268,8 @@ export const CAPABILITIES = Object.freeze([
     label: 'Code Lens',
     providerApi: 'registerCodeLensProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-code-lens.test.ts'],
-      kojo2: ['packages/app/tests/kojo2-codelens.test.ts'],
+      erb: ['packages/kojo-lang/tests/codelens.test.ts'],
+      kojo2: ['packages/kojo-lang/tests/codelens.test.ts'],
     },
     manual: {
       steps: [
@@ -285,7 +285,7 @@ export const CAPABILITIES = Object.freeze([
     label: '跳实现',
     providerApi: 'registerImplementationProvider',
     unitTests: {
-      erb: ['packages/app/tests/erb-implementation.test.ts'],
+      erb: ['packages/kojo-lang/tests/definition.test.ts'],
       kojo2: [],
     },
     manual: {
@@ -302,7 +302,7 @@ export const CAPABILITIES = Object.freeze([
     label: '同符号高亮',
     providerApi: 'registerDocumentHighlightProvider',
     unitTests: {
-      erb: ['packages/app/tests/erb-highlight-selection.test.ts'],
+      erb: ['packages/kojo-lang/tests/highlight.test.ts'],
       kojo2: ['packages/app/tests/kojo2-highlight-selection.test.ts'],
     },
     manual: {
@@ -319,7 +319,7 @@ export const CAPABILITIES = Object.freeze([
     label: '扩选',
     providerApi: 'registerSelectionRangeProvider',
     unitTests: {
-      erb: ['packages/app/tests/erb-highlight-selection.test.ts'],
+      erb: ['packages/kojo-lang/tests/highlight.test.ts'],
       kojo2: ['packages/app/tests/kojo2-highlight-selection.test.ts'],
     },
     manual: {
@@ -353,7 +353,7 @@ export const CAPABILITIES = Object.freeze([
     label: '补全',
     providerApi: 'registerCompletionItemProvider',
     unitTests: {
-      erb: ['packages/app/tests/erb-completion.test.ts'],
+      erb: ['packages/kojo-lang/tests/completion.test.ts'],
       // B3c（2026-10-28）：补全判据整块搬进 `@kojo/kojo-lang`，配套单测随之搬家
       // `app/tests/kojo2-completion.test.ts` → `kojo-lang/tests/completion.test.ts`。
       // 判据不变——这里证的仍是「这条能力有单测在册（文件在 + 真有 it）」，只是取证落点搬家。
@@ -373,7 +373,7 @@ export const CAPABILITIES = Object.freeze([
     label: '悬停',
     providerApi: 'registerHoverProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-hover.test.ts'],
+      erb: ['packages/kojo-lang/tests/hover.test.ts'],
       kojo2: ['packages/kojo-lang/tests/hover.test.ts'],
     },
     manual: {
@@ -390,7 +390,7 @@ export const CAPABILITIES = Object.freeze([
     label: '跳转 / 转到定义',
     providerApi: 'registerDefinitionProvider',
     unitTests: {
-      erb: ['packages/app/tests/kojo-definition.test.ts'],
+      erb: ['packages/kojo-lang/tests/definition.test.ts'],
       // B3c（2026-10-28）：这枚与 hover 同落点——原 `app/tests/kojo2-hover-definition.test.ts`
       // 是「悬停 + 转定义」两半合一的闸，整枚搬进包后叫 `hover.test.ts`，两半都还在（断言未减）。
       // 判据不变：证的仍是「转定义有单测在册」，只是取证落点搬家。
@@ -410,7 +410,7 @@ export const CAPABILITIES = Object.freeze([
     label: '诊断',
     providerApi: null,
     unitTests: {
-      erb: ['packages/app/tests/tree-sitter-diagnostics.test.ts'],
+      erb: ['packages/kojo-lang/tests/diagnostics.test.ts'],
       kojo2: ['packages/app/tests/kojo2-diagnostics.test.ts'],
     },
     manual: {
@@ -427,7 +427,7 @@ export const CAPABILITIES = Object.freeze([
     label: '预览 / Peek',
     providerApi: null,
     unitTests: {
-      erb: ['packages/app/tests/peek-preview-fold.test.ts'],
+      erb: ['packages/app/tests/peek-leases.test.ts'],
       kojo2: ['packages/app/tests/kojo2-preview-model.test.ts'],
     },
     manual: {
@@ -477,7 +477,8 @@ function spec(entry) {
 export const FILES = Object.freeze({
   matrix: 'packages/app/src/monaco/language-capabilities.ts',
   globalProviders: 'packages/app/src/ui/editor-global-providers.ts',
-  parityTest: 'packages/app/tests/language-parity.test.ts',
+  // 档位/豁免清单的唯一真源已收回 matrix 本身的状态表：旧 parity 闸 language-parity.test.ts
+  // 随 kojo1 封存层于 2a930253 删除（那份文件还 import 了已删的 kojo-language）。
   erbLanguage: 'packages/app/src/monaco/erb-language.ts',
   kojo2Language: 'packages/app/src/monaco/kojo2-language.ts',
   // SDK B4：2.0 的 Monarch / 语言配置正文搬到 `@kojo/kojo-lang`，宿主这一侧剩下的"注册面"
@@ -730,7 +731,6 @@ function buildContext(reader) {
     code.set(rel, stripComments(text));
   }
   const matrixSource = reader.readFile(FILES.matrix);
-  const parityRaw = reader.readFile(FILES.parityTest);
   const erbStatus = parseStatusTable(matrixSource, 'ERB_CAPABILITY_STATUS');
   const kojo2Status = parseStatusTable(matrixSource, 'KOJO2_CAPABILITY_STATUS');
   return {
@@ -744,9 +744,6 @@ function buildContext(reader) {
       ERB_CAPABILITY_STATUS: erbStatus,
       KOJO2_CAPABILITY_STATUS: kojo2Status,
     },
-    parityRaw,
-    parityCode: stripComments(parityRaw),
-    parityTests: extractTestNames(parityRaw),
   };
 }
 
@@ -818,40 +815,42 @@ function isAssembled(ctx, rel) {
   return globalCode.includes(spec);
 }
 
-/** `capabilitiesInTier(<LANG>, '<tier>')` 的档位断言里必须真有这一项 */
+/**
+ * 档位取证：状态表（`language-capabilities.ts` 的 `<LANG>_CAPABILITY_STATUS`）里这一项
+ * 必须真落在 `tier` 档。
+ *
+ * 历史口径曾拿 `packages/app/tests/language-parity.test.ts` 的 `capabilitiesInTier(...)`
+ * 断言做第二真源，但那份 1731 行的 parity 闸随 kojo1 封存层一起被 `2a930253` 删除，
+ * 而矩阵本体（本工具 `FILES.matrix`）存活。档位清单的唯一真源因此收回状态表自身：
+ * `parseStatusTable` 已把每格解成 `{ tier }` 或 `{ exempt }`，这里再核一次本工具判出的
+ * tier 与表内一致——改状态表仍会让本闸红（见 lang-ux-matrix.test.ts 的改档用例），
+ * 判据强度不减，只是不再依赖一个已删除的文件。
+ */
 function tierListHas(ctx, language, tier, capabilityId) {
-  const langConst = language.languageConst;
-  const re = new RegExp(
-    `capabilitiesInTier\\(\\s*${langConst}\\s*,\\s*'${tier}'\\s*\\)\\s*\\)\\s*\\.` +
-      `(?:toEqual\\(\\s*\\[([\\s\\S]{0,900}?)\\]\\s*\\)|toContain\\(\\s*'${escapeRegExp(capabilityId)}'\\s*\\))`,
-    'm',
-  );
-  const match = re.exec(ctx.parityCode);
-  if (match === null) {
-    return { ok: false, reason: `language-parity.test.ts 找不到 ${langConst} 的 ${tier} 档位断言` };
+  const member = ctx.enumCapabilities.get(capabilityId);
+  const table = ctx.statuses[language.statusBlock];
+  if (member === undefined || table.error !== null) {
+    return { ok: false, reason: `${language.statusBlock} 解析失败或 ${capabilityId} 不在枚举里` };
   }
-  if (match[1] === undefined) {
-    return { ok: true, evidence: `language-parity.test.ts: ${langConst}/${tier} toContain('${capabilityId}')` };
-  }
-  const listed = [...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]);
-  if (!listed.includes(capabilityId)) {
+  const status = table.statuses[member];
+  if (status === undefined || status.tier !== tier) {
     return {
       ok: false,
-      reason: `language-parity.test.ts 的 ${langConst}/${tier} 档位清单里没有 '${capabilityId}'`,
+      reason: `${language.statusBlock} 的 ${capabilityId} 不在 ${tier} 档（实际 ${status?.tier ?? status?.exempt !== undefined ? 'exempt' : '缺项'}）`,
     };
   }
-  return { ok: true, evidence: `language-parity.test.ts: ${langConst}/${tier} 档位清单含 '${capabilityId}'` };
+  return {
+    ok: true,
+    evidence: `${FILES.matrix}: ${language.statusBlock}.${member} = '${tier}'（档位清单含 '${capabilityId}'）`,
+  };
 }
 
-/** 豁免清单：`exemptionsOf(<LANG>)…toEqual([ … ])` 必须点名这一项 */
+/** 豁免取证：状态表里这一项必须带 `{ exempt }`（原 parity 闸的 exemptionsOf 清单已随删除退场） */
 function exemptionListed(ctx, language, capabilityId) {
-  const re = new RegExp(
-    `exemptionsOf\\(\\s*${language.languageConst}\\s*\\)[\\s\\S]{0,400}?\\.toEqual\\(\\s*\\[([\\s\\S]{0,700}?)\\]\\s*\\)`,
-    'm',
-  );
-  const match = re.exec(ctx.parityCode);
-  if (match === null) return false;
-  return [...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]).includes(capabilityId);
+  const member = ctx.enumCapabilities.get(capabilityId);
+  const table = ctx.statuses[language.statusBlock];
+  if (member === undefined || table.error !== null) return false;
+  return table.statuses[member]?.exempt !== undefined;
 }
 
 function evaluateBreadcrumb(base, language, ctx) {
@@ -955,7 +954,7 @@ export function evaluateAutomatedItem({ language, capability }, ctx) {
     if (!listed) {
       return failItem(
         base,
-        `${language.id}/${capability.id} 标了豁免，但 language-parity.test.ts 的豁免清单没点名它`,
+        `${language.id}/${capability.id} 标了豁免，但 ${language.statusBlock} 里没有 { exempt }`,
       );
     }
     return {
@@ -963,7 +962,7 @@ export function evaluateAutomatedItem({ language, capability }, ctx) {
       status: 'skip',
       tier: 'exempt',
       reason,
-      evidence: [`${FILES.matrix}: { exempt } — ${reason}`, 'language-parity.test.ts 豁免清单含该项'],
+      evidence: [`${FILES.matrix}: { exempt } — ${reason}`, `${language.statusBlock} 豁免清单含该项`],
     };
   }
 
@@ -1093,7 +1092,6 @@ function evaluateEnumParity(ctx) {
       );
     }
   }
-  if (ctx.parityTests.length < 10) failures.push(`language-parity.test.ts 只抽到 ${ctx.parityTests.length} 条 it`);
   if (failures.length > 0) return failItem(base, failures.join('；'), []);
   return {
     ...base,
@@ -1102,7 +1100,7 @@ function evaluateEnumParity(ctx) {
     reason: null,
     evidence: [
       `枚举 ${enumValues.length} 项 ↔ 本工具 Monaco 面 ${toolValues.length} 项（宿主面 ${CAPABILITIES.filter((entry) => !entry.monaco).map((entry) => entry.id).join(', ')} 不计入枚举）`,
-      `language-parity.test.ts: ${ctx.parityTests.length} 条 it 可点名`,
+      `两份状态表全部解析成功（${LANGUAGES.map((language) => `${language.id}=${Object.keys(ctx.statuses[language.statusBlock].statuses).length}`).join(' / ')}）`,
     ],
   };
 }
@@ -1236,8 +1234,6 @@ export function evaluateMatrix({ reader = createFsReader(), shell = null, genera
         enumCount: ctx.enumCapabilities.size,
         enum: [...ctx.enumCapabilities.keys()],
         host: CAPABILITIES.filter((entry) => !entry.monaco).map((entry) => entry.id),
-        parityTestFile: FILES.parityTest,
-        parityTests: ctx.parityTests,
         statusErrors: Object.fromEntries(
           Object.entries(ctx.statuses).map(([key, value]) => [key, value.error]),
         ),
@@ -1455,7 +1451,7 @@ export const USAGE = [
   '  -h, --help              显示本帮助',
   '',
   'automated = 矩阵自证 1 项 + 两语言 × 21 能力（20 项 Monaco 能力 + 面包屑宿主面）。',
-  '  - 证据：注册行 / 装配行 / language-parity.test.ts 档位清单与豁免清单 / 单测文件与 it 名；',
+  '  - 证据：注册行 / 装配行 / 矩阵状态表档位与豁免清单 / 单测文件与 it 名；',
   '  - 矩阵标 { exempt } 的项记 SKIP，理由逐字来自源码；其余取不到证据一律 FAIL。',
   'manual = 交付面 × 两语言的人工步骤（折叠手感 / Peek / 引用面板 / 格式化光标 / snippet 插入…）。',
   '',

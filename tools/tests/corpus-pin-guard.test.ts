@@ -265,14 +265,14 @@ describe('语料钉数守卫（按盘钉数必须登记指纹）', () => {
     expect(offenders, `未登记指纹的按盘钉数闸（逐个点名）：\n${offenders.map((s) => `  - ${s}`).join('\n') || '  （无）'}`).toEqual([]);
   });
 
-  it('登记表不是空壳：已登记的六枚闸都在登记面上', () => {
+  it('登记表不是空壳：已登记的五枚闸都在登记面上', () => {
     const registered = files
       .filter((f) => f.rel !== 'tools/tests/corpus-pin-guard.test.ts') // 守卫自身不算闸（它 import 指纹模块只是为了自测）
       .filter((f) => registration(f.src).registered)
       .map((f) => f.rel)
       .sort();
+    // sugar-projection.corpus.test.ts 随 kojo1 封存层一起由 2a930253 删除，登记面同步收为五枚。
     expect(registered).toEqual([
-      'packages/kernel/tests/sugar-projection.corpus.test.ts',
       'packages/plugins/eratw-adapter/tests/call-slot-coverage.corpus.test.ts',
       'packages/plugins/erb-parser/tests/arity.corpus.test.ts',
       'packages/plugins/erb-parser/tests/preproc-dead-range.test.ts',

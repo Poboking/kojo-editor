@@ -1016,6 +1016,17 @@ export const MIRROR_GAP_COMMANDS = Object.freeze({
   // 启动器 · 长任务簿记
   launcher_task_list: '在跑的长任务由 Rust 侧任务表持有（任务由 plan / backup 等命令派生）',
   launcher_task_cancel: '取消长任务要按 task_id 收回桌面壳的任务句柄',
+
+  // 附加根逐根授权（第三张表 launcher/approvals.json）：原生目录对话框 + 磁盘落盘，web 模式没有这套运行时
+  confirm_extra_root: '升可写要弹原生目录对话框并原子写第三张授权表 approvals.json，web 调试宿只按 policy 自动应答、没有那份授权表',
+  revoke_extra_root: '降回只读要改第三张授权表 approvals.json（桌面壳持有），web 模式没有那份落盘',
+  // 冷启动 CLI 路径接收：真实进程 argv 只在桌面壳里，web 模式没有 CLI 启动面
+  cli_take_open_paths: '冷启动从宿主进程 argv 领打开路径，web 调试宿没有 CLI 启动参数这条通道',
+  // 只读 Git 面板：走 Rust spawn_blocking + git 子进程，web 调试宿不复制 git 进程面
+  git_status: '查会话根 git 状态要 Rust spawn_blocking 起 git 子进程读真实仓库，web 调试宿不复制该进程面',
+  git_diff: '单文件 diff 同样经 Rust git 子进程并限长，web 调试宿不复制该进程面',
+  // clone 会写盘：对话框即授权 + URL 白名单安全闸都在 Rust 侧
+  clone_repository: '克隆要弹系统对话框选落点（写域授权）+ Rust 侧 URL 白名单拦参数注入，web 模式没有这套写盘授权通道',
 });
 
 const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);

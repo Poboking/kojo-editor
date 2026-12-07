@@ -9,6 +9,21 @@
  * 引入方式不变：由 `ui/kojo2-preview-panel.tsx` 组件级 `import '../kojo2.css'`。
  */
 
+/* 面板根容器（kojo1 退场清理时误随向导段一起删掉，2026-12-07 审查批补回）：
+   面 / 字 / 顶边 / 字体族都从这里继承，缺了它整块预览面板就退成裸底 + 默认字。 */
+.kojo2-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--surface-sunken);
+  color: var(--fg);
+  border-top: 1px solid var(--border-subtle);
+  font-family: var(--font-meta);
+  font-size: var(--fs-1);
+}
+
 .kojo2-preview__head {
   display: flex;
   align-items: center;

@@ -57,10 +57,12 @@ describe('P3-4 ① 保存按钮三段式（SAVE-BUTTON-IO-SEAM 出路② 起，�
 describe('P3-4 ② 激活标签对比（styles-project.css）', () => {
   it('.editor-tab.active：顶部 accent 线保留 + 左右 --border-strong 描边（inset 阴影，不占布局）', () => {
     const block = cssBlock(css, '.editor-tab.active {');
-    expect(block).toContain('inset 0 2px 0 var(--accent)');
+    // c11961a9（VSCode 实测度量批）把 active 面的底色/顶线收进语义 token：
+    // --tab-indicator = var(--accent)、--tab-bg-active 按主题分档；观感未变，取证点搬了家。
+    expect(block).toContain('inset 0 2px 0 var(--tab-indicator)');
     expect(block).toContain('inset 1px 0 0 var(--border-strong)');
     expect(block).toContain('inset -1px 0 0 var(--border-strong)');
-    expect(block).toContain('background: var(--bg)');
+    expect(block).toContain('background: var(--tab-bg-active)');
     expect(block).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
