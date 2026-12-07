@@ -558,6 +558,25 @@ export function createErbParserPlugin(): Plugin {
       }
 
       /**
+       * **会话现场根**（2026-12-06）：没有游戏项目的会话（打开文件夹 / 打开单个文件）里
+       * 作者直接打开的那棵树。与工作区根分成两条读数，因为"读不到"是两件事：
+       * 现场根为空是正常态（欢迎页 / 游戏项目会话），工作区根读不到才是降级。
+       *
+       * 契约方法可选（旧实现没有）⇒ 按"没有这类根"处理，行为与改前逐字一致。
+       * 服务键缺席同样按空处理：没有工作区服务的环境（浏览器开发壳）本来就没有现场根，
+       * 把它当降级会让覆盖永远显示 `partial`。
+       */
+      function sessionRootsOrNothing(): readonly string[] {
+        try {
+          const svc = ctx.inject<WorkspaceService>(KernelServices.Workspaces);
+          const got = svc.sessionRoots?.();
+          return Array.isArray(got) ? got : [];
+        } catch {
+          return [];
+        }
+      }
+
+      /**
        * 逐来源读数（IDX-STATE 的唯一采集处）：**在这一刻现读**，与 `planScanRoots` 的入参
        * 同源 ⇒ "谁交了几条根 / 谁读不到"与真正走进去的根必然是同一次采集的产物
        * （分两处读就会给出一条降级、一条没降级的假事实）。
@@ -566,6 +585,7 @@ export function createErbParserPlugin(): Plugin {
         return [
           { kind: 'project', roots: projectRoots },
           { kind: 'workspace', roots: workspaceRoots, ...(workspaceDegradeReason === null ? {} : { reason: workspaceDegradeReason }) },
+          { kind: 'session', roots: sessionRootsOrNothing() },
         ];
       }
 
@@ -598,9 +618,28 @@ export function createErbParserPlugin(): Plugin {
         });
       }
 
-      /** 当前该扫的根（活读合成；折叠/去重判据见 `./index-state`） */
+      /**
+       * 这一会话有没有**活的现场**（2026-12-06）。
+       *
+       * 判据只有两条：游戏项目交来的口上根（`projectRoots`），或宿主登记的会话现场根
+       * （打开文件夹 / 打开单个文件）。两者皆空 = 欢迎页，**不建索引**——工作区落点根
+       * （`roots()`，默认根恒存在）不构成"现场"：它回答"作品能建在哪"，不是"作者正看着
+       * 哪棵树"。于是"关掉项目后不会突然去扫整个工作区"这条既有语义原样保留，而
+       * "没有游戏项目、但打开了一棵含 `.erb` 的树"这一现场获得了索引。
+       */
+      function hasActiveSession(): boolean {
+        return projectRoots.length > 0 || sessionRootsOrNothing().length > 0;
+      }
+
+      /**
+       * 当前该扫的根（活读合成；折叠/去重判据见 `./index-state`）。
+       *
+       * 三类来源并列：游戏项目口上根 ∪ 只读基座库根（`projectRoots`）、作者工作区落点根、
+       * **会话现场根**（2026-12-06）。后两类让"没有游戏项目、只打开了一棵含 `.erb` 的树"
+       * 这一现场也能建索引——判据是扩展名（walk 的白名单）而不是某个目录名。
+       */
       function scanRootPlan(): ScanRootPlan {
-        return planScanRoots(projectRoots, workspaceRootsOrNothing() ?? []);
+        return planScanRoots(projectRoots, [...(workspaceRootsOrNothing() ?? []), ...sessionRootsOrNothing()]);
       }
 
       /**
@@ -609,11 +648,14 @@ export function createErbParserPlugin(): Plugin {
        * 失效——既有机制原样复用，不新开通道、不静默。
        *
        * 返回是否真的起了新一轮构建（测试判据 + 调用点不必解释原因）。
+       *
+       * 2026-12-06：闸从"有没有游戏项目"改成"**有没有可扫的根**"。此前 `projectRoots`
+       * 为空即整条返回 ⇒ 文件夹会话 / 作品会话即便有会话现场根也永远不建索引，
+       * 五条语言服务腿退化成单文件。根一条都没有时才返回 false（那一态由
+       * `indexStateOf` 报 `nothing-to-scan`，不静默）。
        */
       function refreshScanRoots(): boolean {
-        // 无项目态不在本刀范围（app 无项目只渲染欢迎页，编辑器根本进不去）：
-        // `ensureIndex()` 照旧明确报"未打开项目"，这里不擅自替它建索引。
-        if (projectRoots.length === 0) return false;
+        if (!hasActiveSession()) return false;
         const next = rootsSignature(scanRootPlan().roots);
         if (next === activeSignature) return false;
         ctx.log.info('Index scan roots changed; rebuilding the ERB index');
@@ -1338,17 +1380,18 @@ export function createErbParserPlugin(): Plugin {
       }
 
       function startBuild(gen: number): Promise<ErbIndex> {
-        // 扫描根在**起跑这一刻**定下来（含工作区根），签名必须在任何 await 之前落定：
+        // 扫描根在**起跑这一刻**定下来（含工作区根与会话现场根），签名必须在任何 await 之前落定：
         // 否则在途期间的事件会拿旧签名比出"根变了"、对着同一份根再开一次全树遍历。
         const wsRoots = workspaceRootsOrNothing();
-        const plan = planScanRoots(projectRoots, wsRoots ?? []);
+        const sessionRoots = sessionRootsOrNothing();
+        const plan = planScanRoots(projectRoots, [...(wsRoots ?? []), ...sessionRoots]);
         activeSignature = rootsSignature(plan.roots);
         // 来源事实与 plan **同一次采集**（谁交了几条根 / 谁读不到，判的就是这批根）
         const sources = sourceFactsOf(sourceReadings(wsRoots));
         const wsSide = wsRoots === null ? 'workspace unavailable' : `${wsRoots.length} workspace`;
         ctx.log.info(
           `Scan roots resolved: ${plan.roots.length} to walk (` +
-            `${projectRoots.length} project + ${wsSide}, ` +
+            `${projectRoots.length} project + ${wsSide} + ${sessionRoots.length} session, ` +
             `${plan.duplicated} duplicate / ${plan.nested} nested folded)`,
         );
         const p = build(plan.roots, gen, true, sources).finally(() => {
@@ -1360,7 +1403,7 @@ export function createErbParserPlugin(): Plugin {
 
       /** 盘上改名 / 显式重建共用的**整扫**入口（`rebuildIndex` 与增量的回退都走它） */
       async function rebuildNow(): Promise<ErbIndex> {
-        if (projectRoots.length === 0) throw new Error('No project is open; cannot rebuild the ERB index');
+        if (!hasActiveSession()) throw new Error('No project or session root is available; cannot rebuild the ERB index');
         if (refreshScanRoots() && inFlight) return inFlight;
         generation++;
         return startBuild(generation);
@@ -1409,7 +1452,7 @@ export function createErbParserPlugin(): Plugin {
 
       /** `file.changed` 的收集口（与"扫描根活读比对"同在既有事件订阅里） */
       function collectFileChange(ev: { readonly kind: string; readonly path: string }): void {
-        if (index === null || projectRoots.length === 0) return;
+        if (index === null || !hasActiveSession()) return;
         const path = ev.path;
         if (!inIndexScope(path)) return; // 根外（存档 / 素材 / 别处）：索引里没有它的位置
         const key = pathKey(path);
@@ -1486,7 +1529,7 @@ export function createErbParserPlugin(): Plugin {
         const startedAt = Date.now();
         const base = index;
         if (base === null) return null; // 无索引 ⇒ 不凭空造（下一次整扫自会读到盘上现状）
-        if (projectRoots.length === 0) return null;
+        if (!hasActiveSession()) return null;
         if (inFlight !== null) return base; // 整扫在跑：它的结果会覆盖这趟
         const gen = generation;
         const asPaths = (value: unknown): string[] =>
@@ -1660,7 +1703,7 @@ export function createErbParserPlugin(): Plugin {
       /** 排一次"为恢复变量引用（dim 腿）"的整扫（在途有空时才排；没有项目 / 已有整扫 ⇒ 交给它们） */
       function requestReferencesRepair(): void {
         if (!referencesRepairPending) return;
-        if (inFlight !== null || projectRoots.length === 0) return;
+        if (inFlight !== null || !hasActiveSession()) return;
         referencesRepairPending = false;
         ctx.log.info('Dim-variable references unavailable after an incremental index update; scheduling a full rebuild');
         generation++;
@@ -1758,7 +1801,7 @@ export function createErbParserPlugin(): Plugin {
           if (index) return index;
           // 项目切换会立刻作废旧在途构建并替换 inFlight，因此共享 inFlight 是安全的
           if (inFlight) return inFlight;
-          if (projectRoots.length === 0) throw new Error('No project is open; cannot build the ERB index');
+          if (!hasActiveSession()) throw new Error('No project or session root is available; cannot build the ERB index');
           return startBuild(generation);
         },
 

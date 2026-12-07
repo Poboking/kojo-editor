@@ -88,6 +88,8 @@ import { isInWorkspaceFile } from './file-area';
 // 表达式收进 `editor-editability.ts`（同一把尺子，两处消费：这里 + 标签栏色轨）。
 // 搬家不改语义——解锁集合的真源仍是本组件那一只 ref，模块只是经它读、经它判。
 import { isUntitledPath } from './untitled-document';
+// C-1 编码闭环（2026-12）：保存被"文本含当前编码表示不了的字符"拒写时的识别与出口
+import { isUnencodableError, unencodableSaveNotice, writeTextWithEncoding } from './encoding-actions';
 import { canEditNow, notifyEditabilityChange, useEditabilityRevision } from './editor-editability';
 // C1 反向下行批：光标位点广播的载荷构造 + 连续相同载荷去重（纯逻辑，单测在 app/tests）
 import { createCursorBroadcaster, cursorMovedPayload } from './cursor-broadcast';
@@ -1039,6 +1041,50 @@ export function EditorPane({
   );
 
   /**
+   * **把一份文件转为 UTF-8 并落盘**（C-1 编码闭环的唯一出口，2026-12）。
+   *
+   * 触发面只有一个：保存被内核拒写且原因是"文本含当前编码表示不了的字符"——
+   * 那时作者手里没有别的安全动作（改文本要他自己找哪个字；换个编码另存会丢路径）。
+   * 转 UTF-8 是**零损失**的：内容逐字不变，只是文件从此按 UTF-8 存（引擎两档都认）。
+   *
+   * 纪律与缺省保存逐条对齐：
+   * - 走 `sharedSaveLock`（同文件不许两条写盘并存）；
+   * - 写只经 `kernel.io.writeBytes`（写允许域 + 原子写由内核把关，**不开新通道**）；
+   * - 文本在**点下那一刻**从 model 现取（不是保存失败时那份快照：作者可能已经改了字）；
+   * - 落盘后版本未变才立基线（`classifySaveRace`，与 A1 竞态守卫同一把尺），
+   *   变了就保持脏——盘上那份确实不是当前编辑器里的内容。
+   */
+  const convertToUtf8 = useCallback(
+    async (path: string): Promise<void> => {
+      const entry = entriesRef.current.get(path);
+      if (!entry) return;
+      const text = entry.model.getValue();
+      const versionAtFinalize = entry.model.getAlternativeVersionId();
+      try {
+        await withPathLock(
+          sharedSaveLock,
+          path,
+          () => writeTextWithEncoding(kernel.io, path, text, 'utf-8'),
+          () => undefined,
+        );
+        if (classifySaveRace(versionAtFinalize, entry.model.getAlternativeVersionId()) !== 'unchanged') {
+          notify({ kind: 'info', message: `「${path}」已转为 UTF-8 保存，但期间又有新输入——仍标记为未保存` });
+          return;
+        }
+        markSaved(path, entry);
+        setError(null);
+        setStatus('已转为 UTF-8 保存');
+        notify({ kind: 'info', message: `「${path}」已转为 UTF-8 保存（内容未改动，只是编码变了）` });
+      } catch (e: unknown) {
+        const msg = errorText(e);
+        setError(msg);
+        notify({ kind: 'error', message: `转为 UTF-8 保存「${path}」失败：${msg}` });
+      }
+    },
+    [kernel, markSaved, notify],
+  );
+
+  /**
    * 保存指定文件（活动标签与后台标签同一条路径；A10 起返回逐文件结果）：
    * - **per-path 互斥**（`sharedSaveLock`）：同文件连点只写一次（第二次记 skipped-busy，
    *   不排队重复落盘）；不同文件互不阻塞——全局锁的旧语义退役；
@@ -1206,6 +1252,24 @@ export function EditorPane({
               return { path, status: 'failed', message: '写入路径不在已批准范围内', needsReauth: true };
             }
             const msg = errorText(e);
+            // C-1（2026-12）：文本里有**当前文件编码表示不了的字符**（Emoji / 生僻字）。
+            // 这类失败与"没权限 / 只读 / 被占用"性质不同——错在文本本身，作者改一个字就能存，
+            // 但旧链路只给一句 error toast（"内容含…无法表示的字符"），没有下一步。
+            // 这里给出唯一确定安全的那一步：**把这份文件转为 UTF-8**（内容逐字不变）。
+            if (isUnencodableError(msg)) {
+              const notice = unencodableSaveNotice(path);
+              if (isActive) setError(notice.message);
+              if (!quiet) {
+                notify({
+                  kind: 'error',
+                  message: notice.message,
+                  action: { label: notice.actionLabel, run: () => void convertToUtf8(path) },
+                });
+              }
+              // 全保存（quiet）不弹逐条通知：回执那条 message 里带上同一个出口，
+              // 作者切到该标签单独保存即会看到上面那条带动作的通知。
+              return { path, status: 'failed', message: notice.message };
+            }
             if (isActive) setError(msg);
             else if (!quiet) notify({ kind: 'error', message: `保存「${path}」失败：${msg}` });
             return { path, status: 'failed', message: msg };
@@ -1215,7 +1279,7 @@ export function EditorPane({
         (): SaveFileOutcome => ({ path, status: 'skipped-busy' }),
       );
     },
-    [kernel, markSaved, notify],
+    [kernel, markSaved, notify, convertToUtf8],
   );
 
   /** 保存指定标签（对外保持布尔语义：非 saved 一律 false，与旧调用方零改动） */

@@ -105,6 +105,15 @@ export class WorkspaceServiceImpl implements WorkspaceService {
    */
   private extraRoots: string[] = [];
   /**
+   * **会话现场根**（2026-12-06，`WorkspaceService.sessionRoots()` 的实现面）：
+   * 宿主在"打开文件夹 / 打开单个文件"这一类**没有游戏项目**的会话里登记的那一条根。
+   *
+   * 只在内存里活（会话态，不落盘）：换会话 / 关会话由宿主显式清零。它**不参与**
+   * `roots()` / `projectDirs()` / 写允许域的任何一条判据——唯一消费者是索引扫描面
+   * （`erb-parser` 的扫描根合成），所以这里刻意不做路径规范化以外的加工。
+   */
+  private sessionRootList: string[] = [];
+  /**
    * 用户设定的**默认落点根**（2026-11-03 默认工作区批；`null` = 未设定 = 用内置根）。
    *
    * 这里存的是"作者要的那一条"，不是"这次能用的那一条"：授权根暂时读不到
@@ -272,6 +281,22 @@ export class WorkspaceServiceImpl implements WorkspaceService {
   roots(): string[] {
     const root = this.requireRoot();
     return [root, ...this.extraRoots.filter((r) => !isSameRoot(r, root))];
+  }
+
+  /**
+   * 会话现场根（见 `WorkspaceService.sessionRoots` 的契约注释）。
+   *
+   * 同步、零 IO、每次现读：宿主在开会话那一刻登记，索引侧下一次合成扫描根时就读到它。
+   * 去重与祖先折叠**不在这里做**——扫描根合成的唯一判据是 `planScanRoots`（索引侧），
+   * 这里多折一次就会变成"两处各自解释什么叫同一个根"。
+   */
+  sessionRoots(): string[] {
+    return [...this.sessionRootList];
+  }
+
+  /** 登记会话现场根（宿主调用；空数组 = 这一会话没有现场根）。非字符串 / 空串一律丢弃。 */
+  setSessionRoots(roots: readonly string[]): void {
+    this.sessionRootList = roots.filter((r) => typeof r === 'string' && r.length > 0);
   }
 
   /**

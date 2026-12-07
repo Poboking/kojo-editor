@@ -375,3 +375,80 @@ describe('D04b · 这条信息不污染 💡 快速修复面', () => {
     expect(codes.has(STRUCTURE_TRUNCATED_CODE)).toBe(false);
   });
 });
+
+/**
+ * A-3（2026-12）：同一函数内两处同名 `$标签`。
+ *
+ * 判据的两半都要钉：**该报的报了**（同名 / 大小写不同 / 三处重复），以及
+ * **不该报的一条都没有**（跨函数同名、函数体外、停用区、`;!;` 之外的注释行）。
+ * 跨函数同名是这一条最容易踩的假阳性——标签是函数局部作用域，同名跨函数永不互串。
+ */
+describe('A-3 · 同函数内标签重名（erb.duplicate-label）', () => {
+  const dupLabels = (text: string) => checkControlFlowStructure(text).filter((i) => i.kind === 'duplicate-label');
+
+  it('同函数两处 `$A` ⇒ 报后出现的那一处，文案点出首次定义行', () => {
+    const text = L('@F', '$A', 'PRINTW 1', '$A', 'PRINTW 2');
+    const hits = dupLabels(text);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ kind: 'duplicate-label', line: 4, statement: '$A', severity: 'warning' });
+    expect(hits[0]!.message, '要指回首次定义那一行，作者才知道跟谁撞了').toContain('第 2 行');
+    // 与既有码同一拼法（`erb.${kind}`）：装饰器 / 💡 / 面板三处读同一枚
+    expect(`erb.${hits[0]!.kind}`).toBe('erb.duplicate-label');
+  });
+
+  it('大小写不同也算重名（引擎 IgnoreCase 默认档）', () => {
+    const hits = dupLabels(L('@F', '$Foo', '$FOO'));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.line).toBe(3);
+  });
+
+  it('三处同名 ⇒ 第二、三处各一条，两条都指回第 2 行', () => {
+    const hits = dupLabels(L('@F', '$A', '$A', '$A'));
+    expect(hits.map((h) => h.line)).toEqual([3, 4]);
+    for (const h of hits) expect(h.message).toContain('第 2 行');
+  });
+
+  it('跨函数同名一条都不报（标签是函数局部作用域，引擎不互串）', () => {
+    expect(dupLabels(L('@F1', '$A', 'PRINTW 1', '@F2', '$A', 'PRINTW 2'))).toEqual([]);
+  });
+
+  it('函数体外（第一个 `@` 之前）不报：作用域边界不可证', () => {
+    expect(dupLabels(L('$A', '$A', '@F', 'PRINTW 1'))).toEqual([]);
+  });
+
+  it('`@"…"` 跨行 CALL 续行不是函数边界 ⇒ 作用域延续，重名照报', () => {
+    // 误判边界的代价：把同函数的两处同名标签当成两个作用域 ⇒ 真缺陷静默消失
+    expect(dupLabels(L('@F', '$A', 'CALL G(1,', '  @"给{ITEM:45}枚",1,', '$A')).map((h) => h.line)).toEqual([5]);
+  });
+
+  it('停用区里的同名标签不算（引擎不编译那一段）', () => {
+    const text = L('@F', '$A', '[SKIPSTART]', '$A', '[SKIPEND]', 'PRINTW 1');
+    expect(dupLabels(text)).toEqual([]);
+  });
+
+  it('`;!;` 前缀的标签仍是真定义（代码前缀剥掉后判，与配对三类同口径）', () => {
+    const hits = dupLabels(L('@F', ';!;$A', 'PRINTW 1', '$A'));
+    expect(hits.map((h) => h.line)).toEqual([4]);
+  });
+
+  it('`;` 注释行里的 `$A` 不算定义（注释不是代码）', () => {
+    expect(dupLabels(L('@F', '$A', '; $A 这是注释', 'PRINTW 1'))).toEqual([]);
+  });
+
+  it('不产快修动作（两处里留哪一处是作者意图）', () => {
+    const text = L('@F', '$A', 'PRINTW 1', '$A');
+    const decorations = erbStructureDecorations({ path: 'a.erb', text }).filter((d) => d.code === 'erb.duplicate-label');
+    expect(decorations, '上屏（结构车道，不是影子）').toHaveLength(1);
+    expect(decorations[0]!.severity).toBe('warning');
+    expect(buildStructureFixes(text, 4, decorations)).toEqual([]);
+    expect(buildStructureFixes(text)).toEqual([]);
+  });
+
+  it('与配对三类同一条通道：`checkStructureReport` 也数得到，且不计入截断', () => {
+    const text = L('@F', '$A', '$A');
+    const report = checkStructureReport(text);
+    expect(report.issues.map((i) => i.kind)).toEqual(['duplicate-label']);
+    expect(report.truncated).toBe(0);
+    expect(checkStructure(text).map((i) => `erb.${i.kind}`)).toEqual(['erb.duplicate-label']);
+  });
+});

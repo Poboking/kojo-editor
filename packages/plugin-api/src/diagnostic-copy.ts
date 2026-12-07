@@ -44,6 +44,7 @@ export const NATIVE_STRUCTURE_CODES = [
   'erb.dim-invalid',
   'erb.return-form',
   'erb.erh-invalid',
+  'erb.duplicate-label',
   'erb.structure-truncated',
 ] as const;
 
@@ -183,6 +184,10 @@ export const DIAGNOSTIC_LABELS: Readonly<Record<string, DiagnosticLabel>> = tabl
   'erb.erh-invalid': {
     name: '头文件里写了引擎不认的行',
     detail: '.ERH 只允许 #DIM / #DIMS / #DEFINE；这一行会让 Emuera 中止整轮头文件加载。',
+  },
+  'erb.duplicate-label': {
+    name: '标签名重了',
+    detail: '同一个函数里两处写了同名的 $标签；跳转按名字找目标，其中一处再也跳不到。',
   },
   'erb.structure-truncated': {
     name: '问题列表没列全',

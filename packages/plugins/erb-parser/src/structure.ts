@@ -3,7 +3,13 @@ import type { EditorDocumentSymbol, ErbFile, ErbFunction, ErbStructureIssue } fr
 import { ERB_SKIP_MARKERS, erbPreprocRoleOf, isErbDeclarationPath } from '@kojo/plugin-api';
 import { checkDeclarationIssues } from './declarations';
 import { checkHeaderIssues } from './erh';
-import { erbCodeBodyOf, closerNameForPair, forEachControlFlowLine, parseFunctionDefinition } from './scanner';
+import {
+  erbCodeBodyOf,
+  closerNameForPair,
+  forEachControlFlowLine,
+  parseFunctionDefinition,
+  parseLabelDefinition,
+} from './scanner';
 
 /**
  * ERB 结构体检（2026-10-13 UI 反馈 7）：只报**可证明**的配对错误。
@@ -491,13 +497,15 @@ function findPair(stack: readonly OpenBlock[], pair: string): number {
 /**
  * 结构体检主入口（纯函数：同一份文本必得同一份结果，不读盘、不看索引、不看项目）。
  *
+ * 三趟判据：控制流配对 + 预处理块配对 + 同函数标签重名（A-3，2026-12 起）。
  * 返回值按行号升序（遍历本身就是行序），最多 `MAX_STRUCTURE_ISSUES` 条。
  * 需要知道"到顶之后还压掉了多少条"的消费方走 `checkStructureReport`（同一处判据）。
  */
 export function checkControlFlowStructure(text: string): ErbStructureIssue[] {
   const flow = scanControlFlowIssues(text);
   const preproc = scanPreprocStructure(text);
-  return mergeByLine(flow.issues, preproc.issues).slice(0, MAX_STRUCTURE_ISSUES);
+  const labels = scanDuplicateLabels(text);
+  return mergeByLine(mergeByLine(flow.issues, preproc.issues), labels.issues).slice(0, MAX_STRUCTURE_ISSUES);
 }
 
 /** 控制流配对体检的**计数版**（`checkControlFlowStructure` 与 `checkStructureReport` 共用一处判据） */
@@ -602,7 +610,80 @@ function scanControlFlowIssues(text: string): IssueScan {
   return { issues, dropped };
 }
 
-/** 两趟发现按行号归并（同源稳定：控制流在前、预处理器在后），超出上限一并截断 */
+// ---------------------------------------------------------------------------
+// 标签重名（A-3，2026-12）：同一函数内两处同名 `$标签`
+// ---------------------------------------------------------------------------
+
+/**
+ * 同一函数内两处同名 `$标签` 的体检。
+ *
+ * 为什么归**结构**而不是语义：`$标签` 的作用域是函数局部——引擎按当前被调函数查标签表，
+ * 同名标签跨函数 / 跨文件永不互串（引擎出处见 `label-targets.ts` 头注）。所以"重名"这件事
+ * 只需一次单文件扫描就能证明，不依赖项目索引：它和配对三类同属"这一份文本自己的事"。
+ *
+ * 为什么值得报：跳转系语句（`GOTO` / `TRYGOTO` / `TRYCGOTO`）的目标是**名字**，引擎按名字
+ * 取一处；两处同名标签里必有一处再也跳不到。它不影响加载、运行期也不报错，作者只会在
+ * "我明明写了这个标签却没执行"的那一刻才发现——那是最难查的一类缺陷。
+ *
+ * ## 只报能证明的（与配对三类同一条精度纪律）
+ * - **函数边界重置**：每个 `@` 定义行开一个新作用域（不按函数名合并——同名函数由约定校验
+ *   另报，这里不替它判）；函数体外的 `$标签` 作用域不可证 ⇒ **不判**（安全方向）；
+ * - **停用区不算**：`[SKIPSTART]`…`[SKIPEND]` 之间的行引擎不编译（与另两趟同口径）；
+ * - **名字尺单源**：`parseLabelDefinition`（`scanner.ts`）——与定义侧补全、跳转目标腿
+ *   同一把尺，本模块不另写一份 `$` 解析；
+ * - **大小写不敏感**（引擎 `IgnoreCase` 默认档）：`$Foo` 与 `$FOO` 算重名；
+ * - 报在**后出现**的那一处：前一处是引擎会取到的那一个，改后一处更可能保住原意。
+ */
+function scanDuplicateLabels(text: string): IssueScan {
+  const issues: ErbStructureIssue[] = [];
+  let dropped = 0;
+  const lines = splitEolLines(text);
+  /** 当前函数内已定义的标签（大写名 → 首次定义行，1 基）；`null` = 还在函数体外 */
+  let seen: Map<string, number> | null = null;
+  let inSkipBlock = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = erbCodeBodyOf((lines[i] ?? '').trim());
+    if (inSkipBlock) {
+      if (trimmed === ERB_SKIP_MARKERS.end) inSkipBlock = false;
+      continue;
+    }
+    if (trimmed === ERB_SKIP_MARKERS.start) {
+      inSkipBlock = true;
+      continue;
+    }
+    if (trimmed.startsWith('@')) {
+      // 真函数定义 ⇒ 作用域重置；`@"…"` 这类跨行 CALL 续行不是边界（判据同
+      // `isFunctionBoundary`），作用域原样延续——误重置会放过真重名，误判边界则相反。
+      if (isFunctionBoundary(trimmed)) seen = new Map();
+      continue;
+    }
+    if (!trimmed.startsWith('$')) continue;
+    const name = parseLabelDefinition(trimmed);
+    if (name === undefined) continue;
+    if (seen === null) continue; // 函数体外：作用域边界不可证，不判
+    const key = name.toUpperCase();
+    const first = seen.get(key);
+    if (first === undefined) {
+      seen.set(key, i + 1);
+      continue;
+    }
+    if (issues.length >= MAX_STRUCTURE_ISSUES) {
+      dropped++; // 到顶：判据照跑，条目不再成形（只数不建对象）
+      continue;
+    }
+    issues.push({
+      kind: 'duplicate-label',
+      line: i + 1,
+      statement: `$${name}`,
+      severity: 'warning',
+      message: `「${name}」在第 ${first} 行已经定义过；跳转语句按标签名找目标，这一处不会再被跳到——删掉它，或给它换个名字。`,
+    });
+  }
+  return { issues, dropped };
+}
+
+/** 各趟发现按行号归并（同源稳定：控制流 → 预处理器 → 标签重名），超出上限一并截断 */
 function mergeByLine(a: ErbStructureIssue[], b: ErbStructureIssue[]): ErbStructureIssue[] {
   if (b.length === 0) return a;
   if (a.length === 0) return b;
@@ -619,18 +700,18 @@ function mergeByLine(a: ErbStructureIssue[], b: ErbStructureIssue[]): ErbStructu
 }
 
 /**
- * 编辑器 `checkStructure` 服务的**全量入口**：配对三类 + 预处理块 + 声明面两类，
+ * 编辑器 `checkStructure` 服务的**全量入口**：配对三类 + 预处理块 + 标签重名 + 声明面两类，
  * 拿到路径且是 `.ERH` 时再加头文件形态一趟（2026-10-26 A4）。
  *
  * 为什么在这里合成而不是让宿主分别调：宿主只认一个"这一份文本有什么问题"的答案，
- * 三条判据各自有序、合并后仍要按行升序（波浪线列表与 💡 菜单都按行读）。
- * 上限 `MAX_STRUCTURE_ISSUES` 只在合并后截一次，避免"各趟都截 50 条"变成 150 条。
+ * 四条判据各自有序、合并后仍要按行升序（波浪线列表与 💡 菜单都按行读）。
+ * 上限 `MAX_STRUCTURE_ISSUES` 只在合并后截一次，避免"各趟都截 50 条"变成 200 条。
  *
  * **`path` 是 additive 可选第二参**：单参调用（旧宿主 / 测试替身 / 消费方）语义逐字不变，
- * 只跑前两趟；传了路径才按文件种类分派——这是契约层 `checkStructure?` 的同一口径，
+ * 只跑前三趟；传了路径才按文件种类分派——这是契约层 `checkStructure?` 的同一口径，
  * 判据本身住在 `erh.ts`（出处与行可见性口径都写在那个文件头上）。
  *
- * 头文件一趟与另外两趟**按行去重**：同一行既被配对/声明面点过名、又是"头文件不许写"的，
+ * 头文件一趟与另外三趟**按行去重**：同一行既被配对/声明面点过名、又是"头文件不许写"的，
  * 只留前一条（更具体的那条）。`.ERH` 里出现 `IF` 就是这种形状——两条一起上屏会让作者
  * 以为有两个错，其实删掉那块就都好了。
  */
@@ -646,7 +727,7 @@ export function checkStructure(text: string, path?: string): ErbStructureIssue[]
  * 是**真实计数**：每趟体检到顶后不再成形条目，但判据照跑、只累加一个整数
  * （`IssueScan.dropped`），所以病态文件上也只多走一遍扫描。
  *
- * 合成顺序与 `checkStructure` 逐字同形（先控制流+预处理合一趟并截到上限，再与
+ * 合成顺序与 `checkStructure` 逐字同形（先控制流+预处理+标签重名合一趟并截到上限，再与
  * 声明面 / 头文件合并后再截一次）——`checkStructure` 只是取 `.issues`，两条路不可能分叉。
  *
  * 已知上界（说清楚，不假装无限）：声明面 / 头文件两趟各自带 200 条的内存护栏
@@ -656,12 +737,20 @@ export function checkStructure(text: string, path?: string): ErbStructureIssue[]
 export function checkStructureReport(text: string, path?: string): StructureCheckReport {
   const flow = scanControlFlowIssues(text);
   const preproc = scanPreprocStructure(text);
-  // 与既有路径同序：控制流 + 预处理先合成一趟（≤ 上限），再与声明面合成
-  const flowMerged = mergeByLine(flow.issues, preproc.issues);
+  const labels = scanDuplicateLabels(text);
+  // 与既有路径同序：控制流 + 预处理 + 标签重名先合成一趟（≤ 上限），再与声明面合成
+  const flowMerged = mergeByLine(mergeByLine(flow.issues, preproc.issues), labels.issues);
   const declarations = checkDeclarationIssues(text);
   const base = mergeByLine(flowMerged.slice(0, MAX_STRUCTURE_ISSUES), declarations);
-  // 真实总数：两趟的"上屏 + 压掉"再补上声明面（它自己那一趟不截在 50 上）
-  let total = flow.issues.length + flow.dropped + preproc.issues.length + preproc.dropped + declarations.length;
+  // 真实总数：三趟的"上屏 + 压掉"再补上声明面（它自己那一趟不截在 50 上）
+  let total =
+    flow.issues.length +
+    flow.dropped +
+    preproc.issues.length +
+    preproc.dropped +
+    labels.issues.length +
+    labels.dropped +
+    declarations.length;
   let merged = base;
   if (path !== undefined && isErbDeclarationPath(path)) {
     // 同一行已经被配对 / 声明面点过名，就不再叠一条"这行不是头文件能写的"：

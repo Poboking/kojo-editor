@@ -50,6 +50,12 @@ interface Harness {
   readonly folderRef: RefLike<FolderSession | null>;
   /** 会话写根（`Kernel.setSessionWriteRoots` 的落地账） */
   readonly writeRoots: string[];
+  /** 会话现场根（`Kernel.setSessionScanRoots` 的落地账，2026-12-06） */
+  readonly scanRoots: string[];
+  /** 索引构建被踢了几脚（`erb.parser.ensureIndex` 的调用次数） */
+  readonly indexKicks: number;
+  /** 索引错误通道（`setIndexError` 的落地账） */
+  readonly indexErrors: Array<string | null>;
 }
 
 function makeHarness(
@@ -70,6 +76,9 @@ function makeHarness(
   const pending: unknown[] = [];
   const groupStates: EditorGroupsState[] = [];
   const writeRoots: string[] = [];
+  const scanRoots: string[] = [];
+  const indexErrors: Array<string | null> = [];
+  let indexKicks = 0;
   let groupState = initialEditorGroups();
   const folderRef = ref<FolderSession | null>(null);
   const projectOpen = vi.fn(async (): Promise<GameProject> => {
@@ -90,11 +99,27 @@ function makeHarness(
   const kernel = {
     workspaces: { projectDirs: () => [], list: () => [] },
     bus: { on: () => noop, emit: noop },
-    services: { get: () => ({ ensureIndex: async () => null }) },
+    services: {
+      get: () => ({ ensureIndex: async () => null }),
+      tryGet: (key: string) =>
+        key === 'erb.parser'
+          ? {
+              ensureIndex: async () => {
+                indexKicks++;
+                return null;
+              },
+            }
+          : undefined,
+    },
     storage: { global: () => ({ get: async () => null, set: async () => {} }) },
     io,
     // EDW-P0-AUTH：文件夹会话的写根入口（真内核 = io.setWritableRoots 的窄口）
     setSessionWriteRoots: (roots: readonly string[]) => io.setWritableRoots([...roots]),
+    // 2026-12-06：会话现场根（只喂索引扫描面，与写根是两张表）
+    setSessionScanRoots: (roots: readonly string[]) => {
+      scanRoots.length = 0;
+      scanRoots.push(...roots);
+    },
     fileWatch: { start: noop, stop: noop },
     project: {
       current: () => null,
@@ -133,7 +158,7 @@ function makeHarness(
     setWorkspaceSession: noop,
     setIndex: noop,
     setIndexing: noop,
-    setIndexError: noop,
+    setIndexError: (message) => indexErrors.push(message),
     setWritable: (value) => writable.push(value),
     setRecent: noop,
     setPendingApproval: noop,
@@ -148,7 +173,29 @@ function makeHarness(
     setReveal: noop,
     pendingApproval: null,
   };
-  return { host, phases, writable, notices, errors, opened, pending, groupStates, projectOpen, approveWritablePaths, folderRef, writeRoots };
+  return {
+    host,
+    phases,
+    writable,
+    notices,
+    errors,
+    opened,
+    pending,
+    groupStates,
+    projectOpen,
+    approveWritablePaths,
+    folderRef,
+    writeRoots,
+    get scanRoots() {
+      return scanRoots;
+    },
+    get indexKicks() {
+      return indexKicks;
+    },
+    get indexErrors() {
+      return indexErrors;
+    },
+  };
 }
 
 describe('普通文件夹会话（Lane A：适配器识别只是增强）', () => {
@@ -195,6 +242,62 @@ describe('普通文件夹会话（Lane A：适配器识别只是增强）', () =
     expect(hs.folderRef.current).toEqual({ dir: DIR, name: 'notes' });
     expect(hs.phases).toContain('project');
     expect(hs.writable.at(-1)).toBe(false);
+  });
+
+  it('会话现场根进索引扫描面：登记该目录并立刻排一次构建（2026-12-06）', async () => {
+    const hs = makeHarness({ writable: false });
+    const session = await mount(hs);
+    await act(async () => {
+      expect(await session.openFolderSession({ dir: DIR, name: 'notes' })).toBe(true);
+    });
+    // 没有游戏项目 ⇒ 索引的扫描面只能靠这一条；不踢这一脚语言服务要等第一次 F12 才懒建
+    expect(hs.scanRoots).toEqual([DIR]);
+    expect(hs.indexKicks).toBe(1);
+  });
+
+  it('现场根随会话换根 / 关闭撤回：不把上一棵树的索引留给下一个会话', async () => {
+    const hs = makeHarness({ writable: false });
+    const session = await mount(hs);
+    await act(async () => {
+      await session.openFolderSession({ dir: DIR, name: 'notes' });
+    });
+    expect(hs.scanRoots).toEqual([DIR]);
+
+    await act(async () => {
+      await session.openFolderSession({ dir: 'C:/other', name: 'other' });
+    });
+    expect(hs.scanRoots).toEqual(['C:/other']);
+
+    await act(async () => {
+      await session.closeProject();
+    });
+    expect(hs.scanRoots).toEqual([]);
+  });
+
+  it('索引构建失败 ⇒ 进状态栏的索引读数（不静默）', async () => {
+    const hs = makeHarness({ writable: false });
+    const session = await mount(hs);
+    // 让 ensureIndex 抛：索引建不出来是作者该知道的事实
+    const kernel = hs.host.kernel as unknown as {
+      services: { tryGet: (key: string) => unknown };
+    };
+    kernel.services.tryGet = (key: string) =>
+      key === 'erb.parser'
+        ? {
+            ensureIndex: async () => {
+              throw new Error('walkDir 读不到这个目录');
+            },
+          }
+        : undefined;
+    await act(async () => {
+      await session.openFolderSession({ dir: DIR, name: 'notes' });
+      // 构建 promise 的 rejection 在微任务里落地，等一拍再断言
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(hs.errors).toEqual([]);
+    expect(hs.notices.some((n) => n.message.includes('walkDir'))).toBe(false);
+    // 失败落在 indexError 通道（状态栏那枚索引胶囊），不是 error toast
+    expect(hs.indexErrors.some((e) => e?.includes('walkDir'))).toBe(true);
   });
 
   it('有根崩溃恢复：Untitled 虚拟路径不探盘、不误报缺失，仍装回标签组', async () => {

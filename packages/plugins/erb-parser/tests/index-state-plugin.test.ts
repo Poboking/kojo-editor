@@ -394,7 +394,10 @@ describe('erb-parser · 工作区降级读得出"少了哪一类位置"（不断
     await h.parser().ensureIndex();
 
     const s = h.state();
-    expect(s.sources.map((f) => f.source)).toEqual(['project', 'workspace']);
+    // 2026-12-06：来源多了一类 `session`（会话现场根）。它恒在陈述面上——"这一会话没有
+    // 现场根"是事实而不是缺席，所以这里固定三条、按同一顺序。
+    expect(s.sources.map((f) => f.source)).toEqual(['project', 'workspace', 'session']);
+
     expect(projectFact(s)).toEqual({ source: 'project', offered: 1, available: true });
     expect(wsFact(s).available).toBe(false);
     expect(wsFact(s).offered).toBe(0);

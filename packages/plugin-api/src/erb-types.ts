@@ -192,7 +192,15 @@ export interface ControlFlowStatement {
  * 未知变量名、未知函数名、表达式语法**不在这一层**（要全项目语义或表达式解析器）。
  */
 export interface ErbStructureIssue {
-  readonly kind: 'orphan-close' | 'unclosed-open' | 'orphan-branch' | 'dim-invalid' | 'return-form' | 'erh-invalid';
+  readonly kind:
+    | 'orphan-close'
+    | 'unclosed-open'
+    | 'orphan-branch'
+    | 'dim-invalid'
+    | 'return-form'
+    | 'erh-invalid'
+    /** 同一函数内两处同名 `$标签`（A-3，2026-12）：跳转按名字解析，必有一处跳不到 */
+    | 'duplicate-label';
   /** 1 基行号（与 `ControlFlowStatement.line` 同一坐标系） */
   readonly line: number;
   /** 出问题的语句原词（`ENDIF` / `IF` / `ELSE`…）；未闭合类给的是那个**开块**的原词 */
@@ -203,6 +211,7 @@ export interface ErbStructureIssue {
    * 波浪线严重级（additive，2026-10-25）：缺省 `'error'`（配对错误都是硬错）。
    * 声明面两类要分档——`#DIM` 违反硬规则 = `'error'`（文件加载失败），
    * `#FUNCTION` 收尾形态 = `'warning'`（能跑，但返回值静默丢失）。
+   * `duplicate-label` 同为 `'warning'`：引擎不因此加载失败，只是有一处标签再也跳不到。
    */
   readonly severity?: 'error' | 'warning';
   /**
@@ -641,10 +650,16 @@ export interface ErbDimReferenceIndex {
 /* ---------------- 索引状态事实（IDX-STATE 2026-10-19，全部 additive） ---------------- */
 
 /**
- * 扫描根的**来源种类**（契约层只有这两个泛型词，零游戏名词）。
+ * 扫描根的**来源种类**（契约层只有这三个泛型词，零游戏名词）。
  * 事实面按来源逐条陈述 ⇒ "少扫了哪一类位置"是读出来的，不是猜出来的。
+ *
+ * `session`（2026-12-06，additive）= **会话现场根**：没有游戏项目的会话（打开文件夹 /
+ * 打开单个文件）里作者直接打开的那棵树。它与 `workspace`（作者工作区落点根）分开陈述，
+ * 因为两者的"读不到"是两件事：前者是"这一会话没有现场根"（正常态），
+ * 后者是"工作区服务读不到"（降级）。
  */
-export type ErbScanSourceKind = 'project' | 'workspace';
+export type ErbScanSourceKind = 'project' | 'workspace' | 'session';
+
 
 /** 一类来源本轮的事实（提供方读到什么就写什么，读不到也**把"读不到"写成事实**） */
 export interface ErbScanSourceFact {

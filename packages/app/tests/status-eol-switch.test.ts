@@ -397,10 +397,12 @@ describe('瞬时态自动回落：一条通道收口五个写点，且不碰错�
     expect(SOURCE).toContain('已合并磁盘改动与你的未保存改动（还没写入磁盘）');
   });
 
-  it('错误复位仍只有两条腿：保存成功、换文件（自动回落不是第三条）', () => {
-    expect(SOURCE.match(/setError\(null\);/g)?.length).toBe(3);
+  it('错误复位仍只有两类腿：落盘成功（含转 UTF-8 出口）、换文件（自动回落不是）', () => {
+    expect(SOURCE.match(/setError\(null\);/g)?.length).toBe(4);
     // 保存成功那一腿：清了错误才给瞬时态让位（顺序颠倒 = 回执把错误盖掉）
     expect(SOURCE).toMatch(/setError\(null\);\s*\n\s*setStatus\(`已保存 /);
+    // C-1 转 UTF-8 也是一次真正的落盘成功：同一语义、同一顺序（先清错误再报喜）
+    expect(SOURCE).toMatch(/setError\(null\);\s*\n\s*setStatus\('已转为 UTF-8 保存'\);/);
     // 换文件那一腿：错误与上一份文件的瞬时态**一道**清，元信息位落回空档
     expect(SOURCE).toMatch(/setError\(null\);\s*\n\s*\/\/ 换文件才作废未决的保存告警/);
     expect(SOURCE).toMatch(/setStatus\(''\);\s*\n\s*setFirstFileShown\(true\)/);
