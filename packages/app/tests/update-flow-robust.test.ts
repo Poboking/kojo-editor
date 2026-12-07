@@ -39,7 +39,11 @@ const { checkMock, invokeMock } = vi.hoisted(() => ({ checkMock: vi.fn(), invoke
 
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: checkMock }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('../src/bridge/invoke', () => ({ isTauri: () => true }));
+// PERF-START：绑定的 invoke 改从桥里取（桥内部动态 import core），桩里补上这枚才不假红
+vi.mock('../src/bridge/invoke', () => ({
+  isTauri: () => true,
+  invoke: (cmd: string, args?: Record<string, unknown>) => invokeMock(cmd, args),
+}));
 
 type DownloadEventLike =
   | { event: 'Started'; data: { contentLength?: number } }

@@ -85,6 +85,7 @@ import {
   captureBootNetwork,
   resolveA2,
   fmtBoot,
+  BOOT_BG_THEMES,
 } from './boot-probe.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -231,12 +232,12 @@ function killPortOwners(ports) {
 }
 
 /**
- * 断言①的**底色真源**在起壳之前先过一遍（三档各现读一次 `--bg`）：真源塌了必须在这里响——
+ * 断言①的**底色真源**在起壳之前先过一遍（六档各现读一次 `--bg`）：真源塌了必须在这里响——
  * 抛在采样循环里会被当成「boot 采样重试」，抛在后面又会把已起的壳和 vite/CDP 端口留成孤儿。
  * 这一趟只读三个小文件，比白烧一轮 ~100s 桌面预算便宜得多（前置条件由工具自己把关，同上面的端口检查）。
  */
 try {
-  for (const t of ['dark', 'light', 'mint-dark']) expectedBootBg(t);
+  for (const t of BOOT_BG_THEMES) expectedBootBg(t);
 } catch (e) {
   console.log(`[smoke] 断言①底色真源塌了：${String(e && e.message ? e.message : e)}`);
   dev.cleanup();

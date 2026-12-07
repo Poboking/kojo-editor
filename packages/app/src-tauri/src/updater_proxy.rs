@@ -69,6 +69,7 @@ fn is_http_proxy_url(value: &str) -> bool {
 
 /// 前端在调 `check()` 前取一次：`Some` 透传给 `check({ proxy })`，`None` 与现状同参。
 #[tauri::command]
+#[specta::specta]
 pub fn updater_env_proxy() -> Option<String> {
     read_env_proxy(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))
 }

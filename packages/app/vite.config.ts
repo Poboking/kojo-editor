@@ -242,7 +242,7 @@ function createManualChunks(): (id: string, api: ChunkGraphApi) => string | unde
       // `kojo2/surface-map`），真被用到时三枚同一拍全要，各自成块就是三枚 4–7 kB 的碎请求
       // （实测未合并：产物件数 99 → 102）。并成一块既是"一次悬停只多一个请求"，也守住件数闸。
       if (LAZY_SURFACE_SUFFIXES.some((suffix) => p.endsWith(suffix))) return 'lazy-surface';
-      // `@tauri-apps/api` 的四枚（core / dpi / event / window）是同一拍：`window.js` 自己
+      // `@tauri-apps/api` 的五枚（core / dpi / event / window / app）是同一拍：`window.js` 自己
       // **静态**引另外三枚，所以任何一次 window / event 调用都会把四枚一起取回来
       // （实测：四块合计 17.7 kB，合并后打开窗口标题这条路少三个请求）。
       if (p.includes('/node_modules/@tauri-apps/api/')) return 'lazy-vendor-tauri';

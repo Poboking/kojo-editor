@@ -34,7 +34,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { collectBoot, judgeBoot, expectedBootBg, bootMarkLines, captureBootNetwork, resolveA2, CdpSession } from './boot-probe.mjs';
+import { collectBoot, judgeBoot, expectedBootBg, bootMarkLines, captureBootNetwork, resolveA2, CdpSession, BOOT_BG_THEMES } from './boot-probe.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -116,10 +116,10 @@ if (!fs.existsSync(EXE)) {
   );
   process.exit(2);
 }
-// 断言①的底色真源也在起壳前过一遍（三档各现读一次）：塌了要在这里响——抛进下面的采样循环
+// 断言①的底色真源也在起壳前过一遍（六档各现读一次）：塌了要在这里响——抛进下面的采样循环
 // 只会被那个静默 catch 当成「页面/WS 未就绪」，一直转到超时才报个假诊断。
 try {
-  for (const t of ['dark', 'light', 'mint-dark']) expectedBootBg(t);
+  for (const t of BOOT_BG_THEMES) expectedBootBg(t);
 } catch (e) {
   console.log(`[boot-marks] 断言①底色真源塌了：${String(e && e.message ? e.message : e)}`);
   process.exit(2);

@@ -1,6 +1,9 @@
 [package]
 name = "kojo-editor"
 version = "0.1.0"
+# 本 crate 有两个 bin（桌面壳 + export-bindings）。tauri dev 走的是裸 `cargo run`，
+# 不钉 default-run 会报「could not determine which binary to run」直接起不来。
+default-run = "kojo-editor"
 description = "kojo-editor desktop shell (Tauri host)"
 authors = ["Poboking"]
 edition = "2021"
@@ -20,6 +23,12 @@ indexmap = { version = "1.9.3", features = ["std"] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# 前后端契约的类型源（PERF-START 试点）：Rust 命令 → TS 绑定由 `specta` 生成，
+# tauri-specta 只包一层 Tauri 适配。beta 期版本必须逐字钉住（`=`），否则 RC 升级会
+# 悄悄改生成代码形态。当前只接三条简单命令；全量 100+ 命令的 derive 迁移另立卡。
+specta = { version = "=2.0.0-rc.28" }
+specta-typescript = "0.0.15"
+tauri-specta = { version = "=2.0.0-rc.28", features = ["derive", "typescript"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 encoding_rs = "0.8"

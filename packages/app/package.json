@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "bindings:gen": "node ../../tools/gen-bindings.mjs"
   },
   "dependencies": {
     "@kojo/kernel": "workspace:*",

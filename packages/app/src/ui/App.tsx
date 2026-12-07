@@ -826,9 +826,21 @@ export function App(): ReactElement {
     };
   }, []);
 
-  // L1-A：React 首次提交后移除 index.html 的内联引导层。用布局副作用（先于本次绘制）：
-  // 撤罩与真实界面的首帧同拍完成——既不闪"内容未绘先撤罩"的空窗，也不多挂一帧罩子。
+  // L1-A / 启动可见性：React 首次提交后显示窗口并移除 index.html 的内联引导层。
+  // 用布局副作用（先于本次绘制）：撤罩与真实界面的首帧同拍完成——既不闪"内容未绘先撤罩"
+  // 的空窗，也不多挂一帧罩子。窗口在 tauri.conf.json 里 `visible:false`，所以 WebView
+  // 从白底到首帧的整段都发生在用户看不见的时候；这里再 show 出来，杜绝白窗闪烁。
+  // show 走动态 import：只在 Tauri 壳里付这一份 IPC 代价，浏览器调试页零影响。
+  // 失败不静默卡死：Rust setup 里的 5s 兜底定时器会在窗口仍隐藏时强行显示。
   useLayoutEffect(() => {
+    if (isTauri()) {
+      void import('@tauri-apps/api/window')
+        .then(({ getCurrentWindow }) => getCurrentWindow().show())
+        .then(() => perf.record('boot.windowShown', performance.now(), 'React 首提交后窗口显形：自导航起点 ms'))
+        .catch(() => {
+          /* 显示失败留给 Rust 兜底；启动不该因窗口 IPC 失败而中断 */
+        });
+    }
     document.getElementById('boot-splash')?.remove();
   }, []);
 

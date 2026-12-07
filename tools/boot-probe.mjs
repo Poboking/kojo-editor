@@ -184,10 +184,21 @@ const BOOT_BG_SOURCE_FILES = {
   dark: 'packages/app/src/tokens.css',
   light: 'packages/app/src/themes/light.css',
   'mint-dark': 'packages/app/src/themes/mint-dark.css',
+  // 2026-10-27 经典编辑器色三套：过去这里只认前三档，theme-pref 存了后三档时
+  // 真壳冒烟把它们折成 dark ⇒ 内联底色（该档真值）对不上 dark 的 --bg，假红。
+  'one-dark': 'packages/app/src/themes/one-dark.css',
+  'rose-pine': 'packages/app/src/themes/rose-pine.css',
+  synthwave84: 'packages/app/src/themes/synthwave84.css',
 };
 
-/** 档位归一：读不到 / 非法 ⇒ dark（同 `index.html` 早应用脚本与 `ui/theme-pref.ts`，不造第四种归一） */
-const normalizeBgTheme = (theme) => (theme === 'light' || theme === 'mint-dark' ? theme : 'dark');
+/** 工具侧自检清单：与 `THEME_IDS` 同步，新增档位漏登记时这里跟着红 */
+export const BOOT_BG_THEMES = Object.keys(BOOT_BG_SOURCE_FILES);
+
+/** 档位归一：读不到 / 非法（含 'system'）⇒ dark（同 `index.html` 早应用脚本与 `ui/theme-pref.ts`） */
+const normalizeBgTheme = (theme) =>
+  typeof theme === 'string' && Object.prototype.hasOwnProperty.call(BOOT_BG_SOURCE_FILES, theme)
+    ? theme
+    : 'dark';
 
 /**
  * 断言①的**第三方真源**：该 `data-theme` 档源码里 `--bg` 的字面量原文。

@@ -4996,6 +4996,23 @@ fn cancel_search(state: tauri::State<'_, SearchState>, search_id: u64) -> Result
     Ok(())
 }
 
+/* ----------------------- TS 契约生成（specta 试点） ----------------------- */
+
+/// 生成前端 TS 绑定的命令清单（PERF-START）。
+///
+/// 这里只收已经打过 `#[specta::specta]` 的三条**简单出入参**命令：更新代理与两条
+/// 系统外壳动作。它们都是低频边，最适合先把「Rust → TS」的生成链跑通并钉住；
+/// `generate_handler!` 里其余 100+ 条命令仍走原来的 `invoke<T>`，不受本试点影响。
+/// 新命令接入前必须先确认它的出入参类型能 derive `specta::Type`，否则生成会红——
+/// 这是刻意的闸：宁可不覆盖，也不生成一份「看起来有类型、其实对不上」的绑定。
+pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
+    tauri_specta::Builder::<tauri::Wry>::new().commands(tauri_specta::collect_commands![
+        updater_proxy::updater_env_proxy,
+        shell::open_url_external,
+        shell::show_in_folder,
+    ])
+}
+
 /* ------------------------------- 入口 ------------------------------- */
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -5063,6 +5080,21 @@ pub fn run() {
         })
         .setup(|app| {
             use tauri::Manager;
+            // 启动窗可见性兜底：主窗在 tauri.conf.json 里 `visible:false`，正常路径由前端
+            // React 首提交后 `getCurrentWindow().show()` 显示（连内联启动屏撤罩同拍）。
+            // 若 JS 在挂载前就崩了 / IPC 没建起来，窗口会永远隐形 ⇒ 作者只看到进程在跑。
+            // 这里 5 秒后只查一次，仍隐藏才显示；正常路径完全不干预。
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    if let Some(window) = handle.get_webview_window("main") {
+                        if !window.is_visible().unwrap_or(false) {
+                            let _ = window.show();
+                        }
+                    }
+                });
+            }
             // EDW-OS-GIT：冷启动 argv（`kojo-editor <path>` / 拖到 exe 上）先入单，
             // 前端挂载时经 `cli_take_open_paths` 领；这里不判路径类型（那是前端的活）。
             {

@@ -12,12 +12,14 @@
  *   缺省同口径。
  */
 
-import { invoke, isTauri } from '../bridge/invoke';
+import { isTauri } from '../bridge/invoke';
 
 /** 在系统资源管理器中显示并选中 `path`（文件或目录都有效） */
 export async function revealInExplorer(path: string): Promise<void> {
   try {
-    await invoke('show_in_folder', { path });
+    // 命令签名由 Rust 生成（specta）：命令名 / 参数形状不再靠手写字符串对齐。
+    const { commands } = await import('../bridge/ipc-bindings.generated');
+    await commands.showInFolder(path);
   } catch (err) {
     if (!isTauri()) {
       // 浏览器壳：invoke 的"Tauri IPC 不可用"错误原样透出，调用方据此隐藏菜单项

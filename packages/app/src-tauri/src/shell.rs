@@ -157,6 +157,7 @@ pub(crate) fn reveal_in_folder(path: &Path) -> Result<(), String> {
 /// `async` + `spawn_blocking`：`path.exists()` 是可能触盘的阻塞调用，主线程（WebView IPC 线程）
 /// 上跑它——即便已拒 UNC，一个慢/离线卷仍会冻住界面 ⇒ 挪到阻塞线程池，形态照 `search_text`。
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn show_in_folder(path: String) -> Result<(), String> {
     if let Some(problem) = unc_path_problem(&path) {
         return Err(problem);
@@ -224,6 +225,7 @@ pub(crate) fn spawn_external_url(raw: &str) -> Result<(), String> {
 /// 天然只读、无写盘副作用 ⇒ 不取 `WriteDomainState`、不做允许域检查（见模块头）；
 /// 出网面的闸（https + 主机白名单）即在本函数链路内，插件侧与 JS 桥都不复述。
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn open_url_external(url: String) -> Result<(), String> {
     spawn_external_url(&url)
 }

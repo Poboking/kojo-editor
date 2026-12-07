@@ -390,5 +390,8 @@ export const tauriBridge: PlatformBridge = {
  * （插件侧只有总线意图，插件伪造不了"绕过闸"的直达调用）。
  */
 export async function openExternal(url: string): Promise<void> {
-  await invoke('open_url_external', { url });
+  // 命令名与参数由 Rust 侧生成（specta），不再手写字符串；动态 import 让绑定只落在
+  // 这条低频边的分块里，不进欢迎页首屏图。
+  const { commands } = await import('./ipc-bindings.generated');
+  await commands.openUrlExternal(url);
 }

@@ -6,8 +6,10 @@ import {
   type ReactElement,
 } from 'react';
 import { check, type Update } from '@tauri-apps/plugin-updater';
-import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../bridge/invoke';
+// 本模块自己就是懒边（欢迎页经 LazyUpdateFlowHost 才装），静态引**生成绑定**不会
+// 把 Tauri API 拖进首屏图：绑定里的 invoke 来自桥（内部动态 import）。
+import { commands } from '../bridge/ipc-bindings.generated';
 import {
   createProgressFlusher,
   raceWithTimeout,
@@ -170,7 +172,9 @@ export function useUpdateFlow(options?: UseUpdateFlowOptions): UpdateFlow {
       setPhase((p) => reduceUpdatePhase(p, { type: 'checkStart' }));
       try {
         // 更新检查跟随环境代理：Rust 侧读标准环境变量，取不到（含非 Tauri）= 不传参。
-        const envProxy = await invoke<string | null>('updater_env_proxy').catch(() => null);
+        // 更新检查跟随环境代理：命令名与返回类型由 Rust 生成（specta），
+        // 不再手写 `'updater_env_proxy'` 字符串；取不到照旧当无代理。
+        const envProxy = await commands.updaterEnvProxy().catch(() => null);
         // 看门狗（UPD-A）：黑洞代理会把 check() 挂死到永不返回 ⇒ 设置页永远「正在检查更新…」
         // 且 busy 禁两颗按钮。20s 没回就按 checkFailed 落态；真结果晚到的处置见 timeout 分支。
         const checkPromise = check(envProxy === null ? undefined : { proxy: envProxy });

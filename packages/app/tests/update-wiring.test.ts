@@ -33,7 +33,10 @@ describe('更新流程只有一处真源（内联那套必须拆干净）', () =
 
   it('宿主 API 本体只住 `update-flow.tsx`（check / 代理 / 资源释放一份）', () => {
     expect(updateFlow).toContain("import { check, type Update } from '@tauri-apps/plugin-updater'");
-    expect(updateFlow).toContain("invoke<string | null>('updater_env_proxy')");
+    // PERF-START：代理命令改走 Rust 生成的类型化 accessor（判据跟改名，不放水）
+    expect(updateFlow).toContain("import { commands } from '../bridge/ipc-bindings.generated'");
+    expect(updateFlow).toContain('commands.updaterEnvProxy()');
+    expect(updateFlow).not.toMatch(/invoke<string \| null>\('updater_env_proxy'\)/);
     expect(updateFlow).toContain('downloadAndInstall(');
   });
 

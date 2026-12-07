@@ -12,8 +12,10 @@
  * - 页内采样函数里的正则必须与导出的 `MONACO_HINT_RE` 逐字一致（页内那份不能用 import，
  *   两处漂了就等于两条口径）。
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  BOOT_BG_THEMES,
   MONACO_HINT_RE,
   ROOT_SAMPLE_GRACE_MS,
   assignRelTimes,
@@ -117,6 +119,9 @@ describe('断言①：≤500ms 内底色落到该档真源 --bg + 三方底色�
       ['dark', DARK_HEX, DARK_RGB],
       ['light', '#f6f8fa', 'rgb(246, 248, 250)'],
       ['mint-dark', '#0f1713', 'rgb(15, 23, 19)'],
+      ['one-dark', '#282c34', 'rgb(40, 44, 52)'],
+      ['rose-pine', '#191724', 'rgb(25, 23, 36)'],
+      ['synthwave84', '#262335', 'rgb(38, 35, 53)'],
     ];
     for (const [theme, hex, rgb] of cases) {
       const expected = expectedBootBg(theme);
@@ -147,10 +152,24 @@ describe('断言①：≤500ms 内底色落到该档真源 --bg + 三方底色�
     expect(j.a1).toBe(false);
   });
 
-  it('expectedBootBg：三档各读自己源文件里的 --bg 字面量原文', () => {
+  it('expectedBootBg：六档各读自己源文件里的 --bg 字面量原文', () => {
     expect(expectedBootBg('dark')).toBe(DARK_HEX);
     expect(expectedBootBg('light')).toBe('#f6f8fa');
     expect(expectedBootBg('mint-dark')).toBe('#0f1713');
+    expect(expectedBootBg('one-dark')).toBe('#282c34');
+    expect(expectedBootBg('rose-pine')).toBe('#191724');
+    expect(expectedBootBg('synthwave84')).toBe('#262335');
+  });
+
+  it('BOOT_BG_THEMES 与 THEME_IDS 同步：加档漏登记就红（rose-pine 假红批补）', () => {
+    const src = readFileSync(
+      new URL('../../packages/app/src/ui/theme-pref.ts', import.meta.url),
+      'utf8',
+    );
+    const block = /export const THEME_IDS[^=]*=\s*\[([\s\S]*?)\]/.exec(src)?.[1];
+    expect(block, 'theme-pref.ts 里找不到 THEME_IDS').toBeDefined();
+    const ids = [...(block ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+    expect([...BOOT_BG_THEMES].sort()).toEqual(ids.sort());
   });
 
   it('expectedBootBg：未知/缺失档折到 dark（照 index.html 早应用脚本与 ui/theme-pref.ts 的归一口径）', () => {

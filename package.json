@@ -21,6 +21,7 @@
     "audit:language": "node tools/audit-language.mjs",
     "audit:board": "node tools/board-audit.mjs",
     "audit:bytes": "node tools/scan-bytes.mjs",
+    "bindings:gen": "node tools/gen-bindings.mjs",
     "verify": "node tools/verify.mjs"
   },
   "devDependencies": {

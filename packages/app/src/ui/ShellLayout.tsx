@@ -33,8 +33,6 @@ import { kojo2AdapterForProject } from '../bootstrap';
 import { setIdentityBandFilled, useIdentityBandSlot } from './identity-band';
 import type { EditorCommandContext, EditorCommandContribution, EditorWorkspaceSymbol, ErbParserService, FileEncoding, MarketService, RecentProject, UIPanelContribution } from '@kojo/plugin-api';
 import {errorText,  MARKET_SERVICE_KEY } from '@kojo/plugin-api';
-import { getVersion } from '@tauri-apps/api/app';
-import { invoke } from '@tauri-apps/api/core';
 import {
   beginDockCellResize,
   beginLiveResize,
@@ -1729,7 +1727,9 @@ export function ShellLayout(props: Props): ReactElement {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    getVersion()
+    // 版本号只在设置页那一格用得着：动态取，别让 `@tauri-apps/api/app` 进首屏图。
+    void import('@tauri-apps/api/app')
+      .then(({ getVersion }) => getVersion())
       .then((v) => {
         if (!cancelled) setAppVersion(v);
       })
