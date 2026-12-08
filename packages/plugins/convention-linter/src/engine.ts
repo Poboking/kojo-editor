@@ -366,17 +366,41 @@ export class ConventionEngine implements ConventionLinterService {
 
     // 一次运行内的文件读取记忆化：多条规则共享同一份文本（避免重复读 2k+ 文件）
     const textCache = new Map<string, Promise<string>>();
+    const readFileCached = (path: string): Promise<string> => {
+      let p = textCache.get(path);
+      if (!p) {
+        p = this.deps.readFile(path);
+        textCache.set(path, p);
+      }
+      return p;
+    };
     const checkCtx: ConventionCheckContext = {
       project,
       index,
-      readFile: (path: string): Promise<string> => {
-        let p = textCache.get(path);
-        if (!p) {
-          p = this.deps.readFile(path);
-          textCache.set(path, p);
-        }
-        return p;
-      },
+      readFile: readFileCached,
+      // 批量读（2026-12-08）：跨文件规则要读全库正文，逐文件 `await` 在宿主侧是 N 趟 IPC。
+      // 走同一条 `deps.readFiles`（与预取同一批通道），并把结果回填进同一份 `textCache`
+      // ⇒ 之后逐文件 `readFile` 照样命中。宿主没给批量通道就不挂这个字段（规则自会退回）。
+      ...(this.deps.readFiles
+        ? {
+            readFiles: async (paths: readonly string[]): Promise<Array<string | null>> => {
+              const missing = paths.filter((p) => !textCache.has(p));
+              if (missing.length > 0) {
+                const got = await this.deps.readFiles!(missing);
+                for (let i = 0; i < missing.length; i++) {
+                  const t = got[i];
+                  if (typeof t === 'string') textCache.set(missing[i]!, Promise.resolve(t));
+                }
+              }
+              return Promise.all(
+                paths.map((p) => {
+                  const hit = textCache.get(p);
+                  return hit === undefined ? null : hit.catch(() => null);
+                }),
+              );
+            },
+          }
+        : {}),
       log: this.deps.log,
       policy: this.deps.getAdapterPolicy(),
     };

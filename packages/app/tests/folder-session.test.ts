@@ -409,8 +409,15 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
    * 授权编排是**懒加载**的（`folder-session-auth.ts`，理由见其文件头 PS-10 一节）：
    * 单靠 microtask 冲刷等不到动态 import 落地，这里给真定时器几拍（最多 ~300ms）。
    */
-  async function settle(): Promise<void> {
-    for (let i = 0; i < 30; i++) {
+  /**
+   * 等到 reauth 的异步链真正走完再断言。固定 300ms 在全量并行下偶发不够
+   * （宿主 confirm IPC 还没回就断言 ⇒ 假红），故给每个用例一个"完成态"判据；
+   * 3s 上限只兜底，正常命中即退，不拖慢单跑。
+   */
+  async function settle(until?: () => boolean): Promise<void> {
+    const deadline = Date.now() + 3000;
+    for (let i = 0; i < 300; i++) {
+      if (until?.()) return;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
@@ -473,7 +480,7 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
     await act(async () => {
       page.session().requestReauth();
-      await settle();
+      await settle(() => hs.writeRoots.length === 1);
     });
 
     expect(invokeMock).toHaveBeenCalledWith('confirm_write_domain', { root: DIR });
@@ -494,7 +501,7 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? false : null));
     await act(async () => {
       page.session().requestReauth();
-      await settle();
+      await settle(() => invokeMock.mock.calls.some(([cmd]) => cmd === 'confirm_write_domain'));
     });
     expect(invokeMock).toHaveBeenCalledWith('confirm_write_domain', { root: DIR });
     expect(invokeMock).not.toHaveBeenCalledWith('register_write_domain', expect.anything());
@@ -513,7 +520,7 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
       await page.refresh();
       await act(async () => {
         page.session().requestReauth();
-        await settle();
+        await settle(() => hs.notices.some((n) => n.message.includes('游戏目录')));
       });
       expect(invokeMock, `${dir} 不该弹确认框`).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
       expect(hs.writeRoots).toEqual([]);
@@ -537,7 +544,7 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     await page.refresh();
     await act(async () => {
       page.session().requestReauth();
-      await settle();
+      await settle(() => hs.notices.some((n) => n.message.includes('编辑器自己的数据目录')));
     });
     expect(invokeMock).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
     expect(hs.writeRoots).toEqual([]);
@@ -553,7 +560,7 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     await page.refresh();
     await act(async () => {
       page.session().requestReauth();
-      await settle();
+      await settle(() => hs.notices.some((n) => n.message.includes('附加文件夹')));
     });
     expect(invokeMock).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
     expect(hs.writeRoots).toEqual([]);
@@ -573,7 +580,7 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     });
     await act(async () => {
       page.session().requestReauth();
-      await settle();
+      await settle(() => hs.notices.some((n) => n.kind === 'error' && n.message.includes('还没确认过')));
     });
     expect(hs.writeRoots).toEqual([]);
     expect(hs.writable.at(-1)).toBe(false);
@@ -590,7 +597,7 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
     await act(async () => {
       page.session().requestReauth();
-      await settle();
+      await settle(() => hs.writeRoots.length === 1);
     });
     expect(hs.writeRoots).toEqual([DIR]);
 

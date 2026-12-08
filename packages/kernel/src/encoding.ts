@@ -1,6 +1,6 @@
 import type { DecodeBomRule, FileEncoding } from '@kojo/plugin-api';
 import { DECODE_LABEL, DECODE_PROBE_POLICY } from '@kojo/plugin-api';
-import { normalizeEol as normalizeEolContract } from '@kojo/plugin-api/eol';
+import { normalizeEol as normalizeEolContract, splitEolLines } from '@kojo/plugin-api/eol';
 
 /**
  * 编码探测与换行处理。
@@ -272,9 +272,19 @@ export function joinPreserveEol(map: EolMap): string {
  * 其余（改动行两侧、新增行）用 `defaultEol`。零改动时逐字节还原为原文。
  *
  * 内部结构（{@link EolMap}）只活在 encoding/io 之间，不改 readText/writeText 对外签名。
+ *
+ * `lines` 可选（2026-12-08 冷路径批）：调用方若已把 `newText` 切成行数组（`writeText`
+ * 的零改动判据就要切一次），传进来可省掉**第二次全文切行**。20 MB / 50 万行文件实测
+ * 一次 `splitEolLines` ≈ 110 ms 且产出 50 万个一次性行串——改前每次"改过再保存"
+ * 都在同一份正文上切两遍。
  */
-export function reconstructEol(orig: EolMap, newText: string, defaultEol: EolStyle): string {
-  const nLines = normalizeEol(newText).split('\n');
+export function reconstructEol(
+  orig: EolMap,
+  newText: string,
+  defaultEol: EolStyle,
+  lines?: readonly string[],
+): string {
+  const nLines = lines ?? splitEolLines(newText);
   const n = nLines.length;
   const o = orig.parts.length;
   const defTerm = defaultEol === 'crlf' ? '\r\n' : '\n';

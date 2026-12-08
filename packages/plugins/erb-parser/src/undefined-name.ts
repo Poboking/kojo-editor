@@ -496,14 +496,87 @@ function declaredBaseName(raw: string): string {
 }
 
 /** 往已知集里并入一批名字（大小写归一；保留首个原形供 did-you-mean 展示） */
-function addNames(target: Map<string, string>, names: readonly string[] | undefined): void {
+function addNames(
+  target: Map<string, string>,
+  names: readonly string[] | undefined,
+  skip?: ReadonlyMap<string, string>,
+): void {
   if (names === undefined) return;
   for (const raw of names) {
     const name = declaredBaseName(raw);
     if (name.length === 0) continue;
     const upper = name.toUpperCase();
-    if (!target.has(upper)) target.set(upper, name);
+    if (target.has(upper)) continue;
+    if (skip !== undefined && skip.has(upper)) continue;
+    target.set(upper, name);
   }
+}
+
+/**
+ * 项目级名录的**跨文件共享基座**（2026-12-08 冷路径批）。
+ *
+ * 病根：六份名录（语言标识符 / 内建 / 引擎 global / 外部已知 / 局部声明 / 项目 `#DIM`）
+ * 在一个 run 里**每个文件都是同一批数组**，而旧写法每文件都重跑一遍
+ * `declaredBaseName`（两条正则 + trim）与 `toUpperCase` ⇒ **O(文件数 × 声明数)**。
+ * 77 MB 合成工程（2,285 文件 / 91k `#DIM`）实测这一处独占 **4.9 s**，是整条诊断链的
+ * 第一名热点，比第二名大四倍。
+ *
+ * 缓存键 = `dimNames` 数组**身份**（`projectDeclaredNames` 按索引记忆化，同一索引恒同一数组）；
+ * 另外四份按引用逐项复核，任一换过就重建——宁可多算一次，不可给出过期判据。
+ * 值是**只读基座**：调用方一律不得写，文件自身的声明进 `localDisplay` 覆盖层。
+ */
+interface SharedBaseEntry {
+  readonly builtin: readonly string[] | undefined;
+  readonly engine: readonly string[] | undefined;
+  readonly known: readonly string[] | undefined;
+  readonly local: readonly string[] | undefined;
+  readonly map: Map<string, string>;
+}
+
+const SHARED_BASE = new WeakMap<readonly string[], SharedBaseEntry>();
+
+function sharedBaseDisplay(input: UndefinedNameDiagnosticsInput): ReadonlyMap<string, string> {
+  const key = input.dimNames;
+  if (key !== undefined) {
+    const hit = SHARED_BASE.get(key);
+    if (
+      hit !== undefined &&
+      hit.builtin === input.builtinNames &&
+      hit.engine === input.engineGlobalNames &&
+      hit.known === input.knownNames &&
+      hit.local === input.localNames
+    ) {
+      return hit.map;
+    }
+  }
+  const map = new Map<string, string>();
+  addNames(map, ERB_LANGUAGE_IDENTIFIERS);
+  addNames(map, input.builtinNames);
+  addNames(map, input.engineGlobalNames);
+  addNames(map, input.knownNames);
+  addNames(map, input.localNames);
+  addNames(map, input.dimNames);
+  if (key !== undefined) {
+    SHARED_BASE.set(key, {
+      builtin: input.builtinNames,
+      engine: input.engineGlobalNames,
+      known: input.knownNames,
+      local: input.localNames,
+      map,
+    });
+  }
+  return map;
+}
+
+/** 基座 + 覆盖层的候选池（顺序 = 先基座后覆盖，与旧写法"先六份名录、后文件自身"逐位一致） */
+function mergeCandidates(
+  base: ReadonlyMap<string, string>,
+  local: ReadonlyMap<string, string>,
+): string[] {
+  const out = [...base.values()];
+  if (local.size === 0) return out;
+  for (const [upper, display] of local) if (!base.has(upper)) out.push(display);
+  return out;
 }
 
 /** 一个作用域的已知集：判定 + did-you-mean 候选池 */
@@ -533,15 +606,12 @@ export function collectUndefinedNameDiagnostics(input: UndefinedNameDiagnosticsI
   const parsed = parseErbText(text, '<undefined-name>', rawLines);
 
   // ---- 文件级已知名（#DIM + 四类外部名录）----
-  const baseDisplay = new Map<string, string>();
-  addNames(baseDisplay, ERB_LANGUAGE_IDENTIFIERS);
-  addNames(baseDisplay, input.builtinNames);
-  addNames(baseDisplay, input.engineGlobalNames);
-  addNames(baseDisplay, input.knownNames);
-  addNames(baseDisplay, input.localNames);
-  addNames(baseDisplay, input.dimNames);
+  // 六份名录跨文件不变 ⇒ 走共享基座（见 `sharedBaseDisplay`），**只读**；
+  // 文件自身的声明（`#DIM` / FOR 变量 / 赋值目标）进 `localDisplay` 覆盖层。
+  const baseDisplay = sharedBaseDisplay(input);
+  const localDisplay = new Map<string, string>();
   // 文本自身的 #DIM 族声明始终并入（与 parseErbText 同一份判据）
-  addNames(baseDisplay, parsed.dims.map((dim) => dim.name));
+  addNames(localDisplay, parsed.dims.map((dim) => dim.name), baseDisplay);
 
   // ---- 字符串型声明（赋值右侧可能是无引号文本，整行不扫）----
   const stringVars = new Set<string>(STRING_LANGUAGE_IDENTIFIERS);
@@ -564,7 +634,7 @@ export function collectUndefinedNameDiagnostics(input: UndefinedNameDiagnosticsI
     const name = declaredBaseName(head[1]);
     if (name.length === 0) continue;
     const upper = name.toUpperCase();
-    if (!baseDisplay.has(upper)) baseDisplay.set(upper, name);
+    if (!baseDisplay.has(upper) && !localDisplay.has(upper)) localDisplay.set(upper, name);
   }
 
   // ---- 赋值目标：Emuera 允许隐式变量，写位置就是声明位（语料大量 `A = 0`）----
@@ -583,13 +653,13 @@ export function collectUndefinedNameDiagnostics(input: UndefinedNameDiagnosticsI
     const name = declaredBaseName(lhs);
     if (name.length === 0) continue;
     const upper = name.toUpperCase();
-    if (!baseDisplay.has(upper)) baseDisplay.set(upper, name);
+    if (!baseDisplay.has(upper) && !localDisplay.has(upper)) localDisplay.set(upper, name);
   }
 
   let baseCandidates: readonly string[] | undefined;
   const baseScope: KnownScope = {
-    has: (upper) => baseDisplay.has(upper),
-    candidates: () => (baseCandidates ??= [...baseDisplay.values()]),
+    has: (upper) => baseDisplay.has(upper) || localDisplay.has(upper),
+    candidates: () => (baseCandidates ??= mergeCandidates(baseDisplay, localDisplay)),
   };
 
   // ---- 函数作用域（形参）：按函数起始行缓存 ----
@@ -611,12 +681,14 @@ export function collectUndefinedNameDiagnostics(input: UndefinedNameDiagnosticsI
     const params = paramDisplayByStart.get(startLine);
     if (params === undefined || params.size === 0) return baseScope;
     return {
-      has: (upper) => baseDisplay.has(upper) || params.has(upper),
+      has: (upper) => baseDisplay.has(upper) || localDisplay.has(upper) || params.has(upper),
       candidates: () => {
         const cached = paramCandidates.get(startLine);
         if (cached !== undefined) return cached;
-        const merged = [...baseDisplay.values()];
-        for (const [upper, display] of params) if (!baseDisplay.has(upper)) merged.push(display);
+        const merged = mergeCandidates(baseDisplay, localDisplay);
+        for (const [upper, display] of params) {
+          if (!baseDisplay.has(upper) && !localDisplay.has(upper)) merged.push(display);
+        }
         paramCandidates.set(startLine, merged);
         return merged;
       },

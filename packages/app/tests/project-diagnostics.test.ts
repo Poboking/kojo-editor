@@ -187,9 +187,11 @@ describe('批量通道 · 一块只派一次，逐文件上账照旧', () => {
       },
     });
     const out = await h.scanner.run();
-    // 129 / 4（缺省在飞宽度）= 33 ⇒ 33/33/33/30。**不是** 128 + 1：尾巴块只装 1 份时，
-    // 另外三块各背 128 份，并行墙钟就由最慢那块决定（真语料实测差 3.05× vs 3.74×）
-    expect(sizes).toEqual([33, 33, 33, 30]);
+    // 缺省在飞宽度 = 计算池槽数（bootstrap 的 MAX_COMPUTE_SLOTS），4→8 后不得再退回 4
+    expect(SCAN_BULK_INFLIGHT).toBe(8);
+    // 129 / 8 = 17 ⇒ 17×7 + 10。**不是** 128 + 1：尾巴块只装 1 份时，
+    // 另外几块各背 128 份，并行墙钟就由最慢那块决定。
+    expect(sizes).toEqual([17, 17, 17, 17, 17, 17, 17, 10]);
     expect(out).toMatchObject({ status: 'complete', scanned: 129, published: 129 });
     expect(h.published.get(order[0]!)!.map((p) => p.line)).toEqual([1]);
     expect(h.published.get(order[128]!)!.map((p) => p.line)).toEqual([129]);
@@ -647,6 +649,7 @@ describe('并行派发 · 多块同时在飞，上账仍按文件序', () => {
     const h = harness({
       files: manyFiles('H', 80),
       perBatch: 80,
+      bulkInflight: 4, // 固定旧宽度，钉住"四块同时在飞"这条调度语义（缺省已随池顶抬到 8）
       contributors: [bulkContrib('bulk-a', () => [])],
       offload: (_kind, payload) => {
         sizes.push((payload as { files: unknown[] }).files.length);
@@ -671,7 +674,7 @@ describe('并行派发 · 多块同时在飞，上账仍按文件序', () => {
     await tick();
     // 四块都派出去了，而且一块都还没回 —— 串行派发在这里只会看到 1
     expect(sizes, '80 / 4 = 20 份一块，四块').toEqual([20, 20, 20, 20]);
-    expect(maxLive, '同时在飞 = 池的宽度（R4b 的缺口正是这里只有 1）').toBe(SCAN_BULK_INFLIGHT);
+    expect(maxLive, '同时在飞 = 注入的宽度（R4b 的缺口正是这里只有 1）').toBe(4);
     expect(h.published.size, '一个都没回话，一份都不许上账').toBe(0);
     for (const g of gates) g.resolve({ perFile: Array.from({ length: 20 }, () => []) });
     const out = await p;
@@ -685,6 +688,7 @@ describe('并行派发 · 多块同时在飞，上账仍按文件序', () => {
     const h = harness({
       files,
       perBatch: 80,
+      bulkInflight: 4,
       contributors: [bulkContrib('bulk-a', () => [])],
       offload: () => {
         const g = gate();
@@ -751,6 +755,7 @@ describe('并行派发 · 多块同时在飞，上账仍按文件序', () => {
     const h = harness({
       files,
       perBatch: 80,
+      bulkInflight: 4,
       contributors: [
         // 就地那一路（回退时走它）
         contrib('seen-inline', () => [deco({ line: 5, code: 'inline' })]),

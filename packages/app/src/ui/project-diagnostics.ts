@@ -115,11 +115,15 @@ export const SCAN_BULK_CHUNK_MIN = 16;
  * 而 `createWorkerTransport` 是**严格轮转 + 不排队**（`cursor = (slot + 1) % size`）：
  * 调用方不并发 `invoke`，槽就永远只有一个在干活。
  *
- * 此处仍取 4（**刻意不跟到池顶 8**）：一块载荷是 `SCAN_BULK_CHUNK` 份正文，同时在飞
- * 8 块会把峰值驻留抬一倍，而结构扫描的收益（约 1.6s → 0.8s）尚无真语料读数支撑。
- * 留作下一刀，改前先量峰值内存。
+ * 2026-12-08 冷路径批：池顶已抬到 8，这里**跟到 8**。此前的 4 是"池顶 4 时代的余留"，
+ * 宽度 4 时后四枚槽从头闲到尾，`createWorkerTransport` 又不排队，吞吐直接砍半。
+ *
+ * 峰值的账也一并算过：`bulkChunkSize` 按 `planned/width` 切，宽度 4/8 时**在飞正文总量
+ * 相同**（宽度 × 块大小 ≈ planned），只有 `SCAN_BULK_CHUNK=128` 的硬上限会让人数超过
+ * planned（2285 文件：4×128=512 份 → 8×128=1024 份，约 16MB→32MB 驻留）。64 逻辑核 /
+ * 大内存宿主上这笔账用墙钟换值得；窄宿主可显式注入 `bulkInflight` 收窄，语义不变。
  */
-export const SCAN_BULK_INFLIGHT = 4;
+export const SCAN_BULK_INFLIGHT = 8;
 
 /**
  * 这一轮每块装几份（见 {@link SCAN_BULK_CHUNK}：128 是上界，不是定值）。

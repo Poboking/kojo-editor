@@ -22,6 +22,7 @@
  */
 import type { ConventionCheckContext, ConventionIssue } from '@kojo/plugin-api';
 import { erbCodeBodyOf, formatEngineErrorText, isErbCommentLine } from '@kojo/plugin-api';
+import { splitEolLines } from '@kojo/plugin-api/eol';
 import { ERB_VARIABLE_SIZES, type ErbVariableSizeEntry } from './data/variable-sizes';
 
 export const VARIABLE_BOUNDS_RULE_ID = 'erb.variable-bounds';
@@ -63,7 +64,10 @@ export interface VisibleLine {
 export function visibleLines(text: string): readonly VisibleLine[] {
   const out: VisibleLine[] = [];
   let inSkip = false;
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // 切行走契约层单一实现（2026-12-08）：`replace(/\r\n?/g,'\n').split('\n')` 在 CRLF 文件上
+  // 是一趟整文替换（ConsString 绳索）+ 一趟切分；`splitEolLines` 直接按分隔符集切一次，
+  // 元素逐位相等（`plugin-api/tests/eol.test.ts` 钉死），无 `\r` 时两者同为零拷贝。
+  const lines = splitEolLines(text);
   for (let i = 0; i < lines.length; i++) {
     // 与 erb-parser::visibleCodeLines 共用 plugin-api 的代码前缀尺（`;!;` / `;#;` 后是真代码）
     const raw = lines[i]!.trim();
@@ -79,8 +83,11 @@ export function visibleLines(text: string): readonly VisibleLine[] {
     if (!trimmed || isErbCommentLine(trimmed) || trimmed.startsWith('#') || trimmed.startsWith('$')) continue;
     // 整行 @FUNC 定义不判；注释尾巴与双引号字符串内容不判
     if (trimmed.startsWith('@')) continue;
-    const rawCode = trimmed.replace(/;.*$/, '');
-    const code = rawCode.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    // 两条 `replace` 都只在真含目标字符时才会改动字符串（`String.prototype.replace` 无命中
+    // 时返回入参本身），故先探一次 `indexOf` 再决定要不要跑正则——110 万行里绝大多数
+    // 行既没有 `;` 也没有 `"`，这两枚正则的逐行执行就是白烧（2026-12-08 冷路径批）。
+    const rawCode = trimmed.indexOf(';') < 0 ? trimmed : trimmed.replace(/;.*$/, '');
+    const code = rawCode.indexOf('"') < 0 ? rawCode : rawCode.replace(/"(?:[^"\\]|\\.)*"/g, '""');
     if (code) out.push({ line: i + 1, code, rawCode });
   }
   return out;
@@ -109,7 +116,7 @@ function collectUserDims(
   for (const [filePath, text] of texts) {
     const file = ctx.index.files.get(filePath);
     const fns = file?.functions ?? [];
-    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const lines = splitEolLines(text);
     for (let i = 0; i < lines.length; i++) {
       const ln = lines[i]!.replace(/\s*;.*$/, '').trim();
       if (!/^#DIM/i.test(ln)) continue;
@@ -134,7 +141,18 @@ function collectUserDims(
   return out;
 }
 
-function buildRegex(entries: readonly ErbVariableSizeEntry[], userDims: ReadonlyMap<string, UserDim>) {
+/**
+ * 两条判据正则（**保留为对拍基准**，见 {@link scanBounds}）。
+ *
+ * 生产路径已换成手写扫描器：这两条交替正则各有 160+ 个名字分支，V8 要在每一行上
+ * 跑一次大 DFA；合成 45.6 MB / 110 万行实测两条正则独占 1.7 s（`variable-bounds`
+ * 整条规则的 56%）。扫描器只做"找冒号 → 向前取极大单词段 → 查表"，等价性由
+ * `variable-bounds.scan.test.ts` 以这两条正则为参照实现钉死。
+ */
+export function buildBoundsRegex(
+  entries: readonly ErbVariableSizeEntry[],
+  userDims: ReadonlyMap<string, UserDim>,
+) {
   const globals: string[] = [];
   const charas: string[] = [];
   const user1: string[] = [];
@@ -146,6 +164,155 @@ function buildRegex(entries: readonly ErbVariableSizeEntry[], userDims: Readonly
     global: new RegExp(`(?<![:\\w])(${alt([...globals, ...user1])}):(\\d+|-\\d+)(?![:\\d])`, 'gi'),
     chara: new RegExp(`(?<![:\\w])(${alt([...charas, ...user2])}):(\\d+):(\\d+)(?![:\\d])`, 'gi'),
   };
+}
+
+/** 一行里的可证常量下标命中（{@link scanBounds} 的产出） */
+export interface BoundsHit {
+  /** 0 = 角色数组（判第 2 参）· 1 = 全局数组（判第 1 参） */
+  readonly kind: 0 | 1;
+  readonly name: string;
+  readonly value: number;
+}
+
+const CH_COLON = 0x3a;
+const CH_MINUS = 0x2d;
+
+/** JS 正则 `\w` 同集（ASCII 字母 / 数字 / 下划线）——名字尺必须与判据正则逐字对齐 */
+function isWordCode(c: number): boolean {
+  return (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x5f;
+}
+function isDigitCode(c: number): boolean {
+  return c >= 0x30 && c <= 0x39;
+}
+
+/**
+ * 手写扫描：一行里所有「已知变量名 + 字面下标」形态（2026-12-08 冷路径批）。
+ *
+ * 与 {@link buildBoundsRegex} 的两条正则**逐位等价**（`variable-bounds.scan.test.ts`
+ * 以那两条正则为参照实现随机对拍）：
+ *
+ * - 名字 = 冒号前的**极大**单词段（`\w` 同集）——正则的 `(?<![:\w])` 恰好要求名字起点
+ *   左侧不是单词字符，极大段天然满足；左侧是 `:` 时正则拒绝，这里显式同判；
+ * - 全局形态 `NAME:-?\d+`，其后一位不得是 `:`（正则 `(?![: \d])` 的另一半由"数字段极大"
+ *   保证，不必再判数字）；
+ * - 角色形态 `NAME:\d+:\d+`（首参无负号，与正则的 `(\d+)` 一致），末位同样不得是 `:`；
+ * - 名字在 `sizes` 里的 `dim` 决定它属于哪一族：`dim === 1` 只走全局形态，其余只走
+ *   角色形态——与 `buildRegex` 的 `e.dim === 1 ? globals : charas` 同一分族；
+ * - 产出顺序：先该行的全部角色命中、后全部全局命中（与 `check` 先跑 `re.chara`
+ *   再跑 `re.global` 同序）。
+ *
+ * 无冒号 ⇒ 返回 `null`（调用方直接跳过整行，不再分配数组）。
+ */
+export function scanBounds(code: string, sizes: ReadonlyMap<string, UserDim>): BoundsHit[] | null {
+  let at = code.indexOf(':');
+  if (at < 0) return null;
+  const len = code.length;
+  let charaHits: BoundsHit[] | null = null;
+  let globalHits: BoundsHit[] | null = null;
+  while (at >= 0) {
+    // 名字：从冒号往前取极大单词段
+    let ns = at;
+    while (ns > 0 && isWordCode(code.charCodeAt(ns - 1))) ns--;
+    if (ns === at || (ns > 0 && code.charCodeAt(ns - 1) === CH_COLON)) {
+      at = code.indexOf(':', at + 1);
+      continue;
+    }
+    const dim = sizes.get(code.slice(ns, at).toUpperCase());
+    if (dim === undefined) {
+      at = code.indexOf(':', at + 1);
+      continue;
+    }
+    const name = code.slice(ns, at);
+
+    if (dim.dim === 1) {
+      // 全局形态：NAME:-?\d+，后一位不得是 `:`
+      let ds = at + 1;
+      if (ds < len && code.charCodeAt(ds) === CH_MINUS) ds++;
+      let de = ds;
+      while (de < len && isDigitCode(code.charCodeAt(de))) de++;
+      if (de > ds && (de === len || code.charCodeAt(de) !== CH_COLON)) {
+        (globalHits ??= []).push({ kind: 1, name, value: Number(code.slice(at + 1, de)) });
+      }
+    } else {
+      // 角色形态：NAME:\d+:\d+（首参无负号），末位不得是 `:`
+      let c1e = at + 1;
+      while (c1e < len && isDigitCode(code.charCodeAt(c1e))) c1e++;
+      if (c1e > at + 1 && c1e < len && code.charCodeAt(c1e) === CH_COLON) {
+        const c2s = c1e + 1;
+        let c2e = c2s;
+        while (c2e < len && isDigitCode(code.charCodeAt(c2e))) c2e++;
+        if (c2e > c2s && (c2e === len || code.charCodeAt(c2e) !== CH_COLON)) {
+          (charaHits ??= []).push({ kind: 0, name, value: Number(code.slice(c2s, c2e)) });
+        }
+      }
+    }
+    at = code.indexOf(':', at + 1);
+  }
+  if (charaHits === null) return globalHits;
+  if (globalHits === null) return charaHits;
+  for (const h of globalHits) charaHits.push(h);
+  return charaHits;
+}
+
+/**
+ * 一次性取回一批 ERB 正文（**跨文件规则**共用；顺序 = 入参顺序）。
+ *
+ * 宿主给了 `ctx.readFiles`（批量通道，一趟 IPC / 一次 `readFilesRaw`）就走它；没给就退回
+ * 限并发的逐文件 `readFile`（32 路——比串行 2,285 趟快一个数量级，又不至于把宿主打爆）。
+ * 读失败的路径**不出现在结果里**（与旧写法 `try { texts.set(...) } catch {}` 同语义：
+ * 索引里有、此刻读不到 ⇒ 跳过该文件，不拿猜测补位）。
+ *
+ * 返回 `Map` 的插入顺序 = `paths` 顺序（并行填充后按序装桶）——`collectUserDims`
+ * 的"同名声明首个生效"与 `source` 归属都依赖这个顺序，不能因为并行而漂。
+ */
+export async function readTextsInOrder(
+  ctx: ConventionCheckContext,
+  paths: readonly string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (paths.length === 0) return out;
+  const slots: Array<string | null> = new Array(paths.length).fill(null);
+  if (ctx.readFiles) {
+    const got = await ctx.readFiles(paths).catch(() => null);
+    if (got !== null) {
+      for (let i = 0; i < paths.length; i++) {
+        const t = got[i];
+        if (typeof t === 'string') slots[i] = t;
+      }
+    } else {
+      // 批量通道整体失败 ⇒ 退回逐文件（旧行为），不把一次 IO 故障编造成"全库读不到"
+      await readEachConcurrently(ctx, paths, slots);
+    }
+  } else {
+    await readEachConcurrently(ctx, paths, slots);
+  }
+  for (let i = 0; i < paths.length; i++) {
+    const t = slots[i];
+    if (t !== null && t !== undefined) out.set(paths[i]!, t);
+  }
+  return out;
+}
+
+/** 逐文件读的限并发兜底（32 路；`slots` 就地填充） */
+async function readEachConcurrently(
+  ctx: ConventionCheckContext,
+  paths: readonly string[],
+  slots: Array<string | null>,
+): Promise<void> {
+  const CONCURRENCY = 32;
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const i = cursor++;
+      if (i >= paths.length) return;
+      try {
+        slots[i] = await ctx.readFile(paths[i]!);
+      } catch {
+        // 读不到 ⇒ 留 null（调用方跳过），与旧写法同语义
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, paths.length) }, worker));
 }
 
 function oor(key: 'OoRVarArg' | 'OoRCharaVar', name: string, argIndex: number, value: number, limit: number, source: string): string {
@@ -165,16 +332,11 @@ export async function checkVariableBounds(ctx: ConventionCheckContext): Promise<
       // 游戏没有这张表 ⇒ 全用出厂值（引擎同口径）。读不到不是错误，不产诊断。
     }
 
-    const texts = new Map<string, string>();
+    const erbPaths: string[] = [];
     for (const filePath of ctx.index.files.keys()) {
-      if (/\.(erb|erh)$/i.test(filePath)) {
-        try {
-          texts.set(filePath, await ctx.readFile(filePath));
-        } catch {
-          // 索引里有、此刻读不到 ⇒ 跳过该文件，不拿猜测补位
-        }
-      }
+      if (/\.(erb|erh)$/i.test(filePath)) erbPaths.push(filePath);
     }
+    const texts = await readTextsInOrder(ctx, erbPaths);
     const userDims = collectUserDims(ctx, texts);
     const sizes = new Map<string, UserDim>();
     for (const e of ERB_VARIABLE_SIZES) {
@@ -186,44 +348,45 @@ export async function checkVariableBounds(ctx: ConventionCheckContext): Promise<
       });
     }
     for (const [name, d] of userDims) sizes.set(name, d);
-    const re = buildRegex(ERB_VARIABLE_SIZES, userDims);
 
     const issues: ConventionIssue[] = [];
     for (const [filePath, text] of texts) {
       for (const { line, code } of visibleLines(text)) {
-        // 角色数组：第 1 参是角色号（运行期，不判），第 2 参才是槽
-        for (const m of code.matchAll(re.chara)) {
-          const d = sizes.get(m[1]!.toUpperCase());
+        // 手写扫描（2026-12-08 冷路径批）：替代两条 160+ 分支的交替正则。
+        // 行内无冒号直接返回 null（43% 的行走到这里就结束，不分配任何数组）。
+        const hits = scanBounds(code, sizes);
+        if (hits === null) continue;
+        for (const hit of hits) {
+          const d = sizes.get(hit.name.toUpperCase());
           if (!d) continue;
-          const n = Number(m[3]);
-          if (d.sizes.length !== 1) continue;
-          const limit = d.sizes[0]!;
-          if (n < limit) continue;
-          issues.push({
-            ruleId: VARIABLE_BOUNDS_RULE_ID,
-            severity: 'warning',
-            message: oor('OoRCharaVar', m[1]!, 2, n, limit, d.source),
-            filePath,
-            line,
-            key: `${VARIABLE_BOUNDS_RULE_ID}|${filePath}|${line}|${m[1]}|2|${n}`,
-          });
-        }
-        for (const m of code.matchAll(re.global)) {
-          const d = sizes.get(m[1]!.toUpperCase());
-          if (!d) continue;
-          const n = Number(m[2]);
+          const n = hit.value;
+          if (hit.kind === 0) {
+            // 角色数组：第 1 参是角色号（运行期，不判），第 2 参才是槽
+            if (d.sizes.length !== 1) continue;
+            const limit = d.sizes[0]!;
+            if (n < limit) continue;
+            issues.push({
+              ruleId: VARIABLE_BOUNDS_RULE_ID,
+              severity: 'warning',
+              message: oor('OoRCharaVar', hit.name, 2, n, limit, d.source),
+              filePath,
+              line,
+              key: `${VARIABLE_BOUNDS_RULE_ID}|${filePath}|${line}|${hit.name}|2|${n}`,
+            });
+            continue;
+          }
           const negative = n < 0;
           if (!negative && (d.sizes.length !== 1 || n < d.sizes[0]!)) continue;
           issues.push({
             ruleId: VARIABLE_BOUNDS_RULE_ID,
             severity: 'warning',
             message: negative
-              ? formatEngineErrorText('OoRVarArg', [m[1]!, '1', String(n)]) +
+              ? formatEngineErrorText('OoRVarArg', [hit.name, '1', String(n)]) +
                 '——负下标必然越界（数组下标从 0 起；CB-033 病灶形态：调用方把哨兵值 -1 存进变量后动态用不在此判，字面 -1 才报）。'
-              : oor('OoRVarArg', m[1]!, 1, n, d.sizes[0]!, d.source),
+              : oor('OoRVarArg', hit.name, 1, n, d.sizes[0]!, d.source),
             filePath,
             line,
-            key: `${VARIABLE_BOUNDS_RULE_ID}|${filePath}|${line}|${m[1]}|1|${n}`,
+            key: `${VARIABLE_BOUNDS_RULE_ID}|${filePath}|${line}|${hit.name}|1|${n}`,
           });
         }
       }

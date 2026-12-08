@@ -27,13 +27,43 @@ import { normalizeEol } from '@kojo/plugin-api/eol';
 
 /* ------------------------------ 工具 ------------------------------ */
 
-const EOL_SPLIT = /\n/;
+const EOL_SPLIT_LINE = '\n';
 
-/** 取文件行数组；读取失败返回 null（调用方跳过，不伪造结果） */
-async function readLines(ctx: ConventionCheckContext, path: string): Promise<string[] | null> {
+/**
+ * 只切出指定行号区间内的正文行（2026-12-08 冷路径批）。
+ *
+ * 旧写法 `readLines` 把整篇 `split(/\n/)` 成字符串数组：MESSAGECHECK 只占函数表里
+ * 少数几段，却要为全文件的每一行付一次切段分配。现在按换行偏移单遍走，只为落在
+ * 区间内的行切一段；走到最大结束行就收工。缺行（函数表越界）返回 undefined，
+ * 调用方按空串处理，与旧 `split` 数组越界取 `''` 逐字同义。
+ */
+async function readLineSlices(
+  ctx: ConventionCheckContext,
+  path: string,
+  ranges: readonly (readonly [number, number])[],
+): Promise<Map<number, string> | null> {
   try {
     const text = await ctx.readFile(path);
-    return text.split(EOL_SPLIT);
+    const out = new Map<number, string>();
+    if (ranges.length === 0) return out;
+    let maxLine = 0;
+    for (const [, end] of ranges) if (end > maxLine) maxLine = end;
+    let line = 1;
+    let start = 0;
+    for (;;) {
+      const nl = text.indexOf(EOL_SPLIT_LINE, start);
+      const end = nl < 0 ? text.length : nl;
+      for (const [from, to] of ranges) {
+        if (line >= from && line <= to) {
+          out.set(line, text.slice(start, end));
+          break;
+        }
+      }
+      if (nl < 0 || line >= maxLine) break;
+      start = nl + 1;
+      line++;
+    }
+    return out;
   } catch (err) {
     ctx.log.warn(`convention: failed to read ${path}: ${String(err)}`);
     return null;
@@ -447,13 +477,17 @@ export const messageCheckStructureRule: ConventionRule = {
   async checkFile(ctx, file): Promise<ConventionIssue[]> {
     const targets = file.functions.filter((f) => parseKojoFamily(f.name)?.isMessageCheck);
     if (targets.length === 0) return []; // 没有 MESSAGECHECK 函数：判过了，结论就是"无问题"（可以留桶）
-    const lines = await readLines(ctx, file.path);
+    const lines = await readLineSlices(
+      ctx,
+      file.path,
+      targets.map((f) => [f.startLine, f.endLine] as const),
+    );
     if (!lines) throw new Error(`读取失败：${file.path}`); // 同上：IO 故障不能编造成"干净"
     const issues: ConventionIssue[] = [];
     for (const fn of targets) {
       let sawReturn = false;
-      for (let i = fn.startLine; i <= fn.endLine && i <= lines.length; i++) {
-        const trimmed = (lines[i - 1] ?? '').trim();
+      for (let i = fn.startLine; i <= fn.endLine; i++) {
+        const trimmed = (lines.get(i) ?? '').trim();
         if (isCommentOrBlank(trimmed) || trimmed.startsWith('#')) continue;
         const m = RETURN_LINE.exec(trimmed);
         if (!m) continue;

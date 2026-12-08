@@ -88,6 +88,17 @@ export interface ConventionCheckContext {
   readonly index: ErbIndex;
   /** 读文件文本（UTF-8 内部表示、换行归一化）；引擎在一次运行内记忆化，规则可放心重复调用 */
   readFile(path: string): Promise<string>;
+  /**
+   * **批量**读文件文本（additive，2026-12-08 冷路径批；与 `readFile` 同一份记忆化）。
+   *
+   * 返回值与入参一一对应，失败位为 `null`（与 `readFile` 抛错同语义：调用方跳过该文件，
+   * 不拿猜测补位）。存在的意义是**跨进程边界**：宿主把一批读合成一趟 IPC / 一次
+   * `readFilesRaw`，而逐文件 `await readFile` 是 N 趟——跨文件规则（`scope:'project'`）
+   * 要读全库正文时，这个差别是"一趟"与"两千趟"。
+   *
+   * 缺省（宿主未提供）⇒ 规则退回逐文件 `readFile`，判据与产出逐字不变。
+   */
+  readFiles?(paths: readonly string[]): Promise<Array<string | null>>;
   readonly log: Logger;
   /** 当前适配器声明的静默策略（通用数据，不含适配器对象；缺省 = 不静默） */
   readonly policy?: ConventionPolicy;

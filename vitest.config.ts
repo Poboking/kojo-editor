@@ -173,7 +173,11 @@ export const config = defineConfig({
     // vitest 里显式写 exclude 会覆盖默认值，所以默认那三项由 mainExclude() 自己列全。
     exclude: [...mainExclude(rootDir)],
     environment: 'node',
-    testTimeout: 20000,
+    // 20s 在 1121 文件 / 19k 用例的并行池里不够：mcp-health 这类要 spawn 子进程 +
+    // buildInventory 的用例单跑 ~3–22s，满载时 GC/调度抖动会把它顶过 20s（2026-12-08
+    // 两次全量各随机红 3–4 条，单跑全绿）。提到 60s：正常用例命中即退，不拖慢任何
+    // 绿灯；只是把"假红"的随机性收掉，断言本身一格不放宽。
+    testTimeout: 60000,
   },
 });
 

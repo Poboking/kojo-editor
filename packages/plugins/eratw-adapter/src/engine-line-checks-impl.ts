@@ -51,7 +51,7 @@ import { erbCodeBodyOf, formatEngineErrorText } from '@kojo/plugin-api';
 import { ERB_ENGINE_PROFILES } from '../../../plugin-api/src/erb-engine-profiles';
 import { ERB_ENGINE_NAMES } from '../../../plugin-api/src/erb';
 import { RAND_DIALECT_NOTE, snakeRandMethodClampMessage, snakeRandTokenClampMessage } from './rng-facts';
-import { visibleLines } from './variable-bounds-impl';
+import { readTextsInOrder, visibleLines } from './variable-bounds-impl';
 
 export const ENGINE_LINE_CHECKS_RULE_ID = 'erb.engine-line-checks';
 
@@ -62,9 +62,33 @@ const INSTRUCTION_WORDS: ReadonlySet<string> = (() => {
   return new Set(snake.commands.filter((n) => !(n in snake.conditionalCommands)));
 })();
 
+/**
+ * 行首 ASCII 单词的**大写形**（`[A-Za-z0-9_]*` 的最长前缀）。
+ *
+ * 逐行判据里有三条锚定在行首关键字上（`PRINT` 全族 / `ARRAYCOPY`），而它们的原正则
+ * 是大小写不敏感的。这里一次扫出词、只把那一小段（几个字符）大写，替掉
+ * `/^(PRINT[A-Z0-9_]*)\b/i` 这类每行一次的正则执行。词后必是非单词字符或串尾，
+ * 与 `\b` 边界同义；词为空（行首是符号）时返回空串，前缀判据自然全不命中。
+ */
+function headWordOf(code: string): string {
+  let i = 0;
+  const n = code.length;
+  while (i < n) {
+    const c = code.charCodeAt(i);
+    const word = (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x5f;
+    if (!word) break;
+    i++;
+  }
+  return i === 0 ? '' : code.slice(0, i).toUpperCase();
+}
+
+/** `RAND` 族三条正则的共用超集门（`/rand/i`）——行内无此子串时三条都不可能命中 */
+const RAND_ANY_RE = /rand/i;
+/** 位域四判的共用超集门——行内无这四个名字之一时该正则不可能命中 */
+const BIT_ANY_RE = /getbit|setbit|clearbit|bitxor/i;
+
 /** 顶层逗号切分（括号深度感知；双引号字符串已被 visibleLines 剥成 ""，无逗号逃逸） */
-function splitTopArgs(code: string): readonly string[] {
-  const out: string[] = [];
+function splitTopArgs(code: string): readonly string[] {  const out: string[] = [];
   let depth = 0;
   let start = 0;
   for (let i = 0; i < code.length; i++) {
@@ -91,14 +115,9 @@ function parseLiteral(token: string): number | null {
 
 export async function checkEngineLineChecks(ctx: ConventionCheckContext): Promise<ConventionIssue[]> {
   const issues: ConventionIssue[] = [];
-  const texts = new Map<string, string>();
-  for (const filePath of ctx.index.files.keys()) {
-    try {
-      texts.set(filePath, await ctx.readFile(filePath));
-    } catch {
-      continue; // 读不到的文件不是稿子的错，不产诊断
-    }
-  }
+  // 批量取正文（2026-12-08）：宿主有批量通道就一趟拿全，否则 32 路限并发兜底。
+  // 读不到的路径不进 Map（旧写法同语义：跳过该文件，不产诊断）。
+  const texts = await readTextsInOrder(ctx, [...ctx.index.files.keys()]);
   const userVars = collectUserVars(ctx, texts);
   const push = (
     filePath: string,
@@ -140,26 +159,41 @@ export async function checkEngineLineChecks(ctx: ConventionCheckContext): Promis
     for (let i = 0; i < lines.length; i++) {
       const { line, code, rawCode } = lines[i]!;
 
+      /**
+       * 逐行预筛（2026-12-08 冷路径批）：此前这段对**每一可见行**无条件跑 8 条正则
+       * （其中 4 条 `matchAll` 还带 `[...]` 展开），合成 45.6 MB / 110 万行实测 3.9 s。
+       * 这 8 条判据全部锚定在**行首关键字**或**行内含某子串**上 ⇒ 先用零分配的原生
+       * `startsWith` / `indexOf` 挡一道，命中面逐位不变（下面每条都是对应正则的**超集**：
+       * 行首词对不上时正则必不匹配，行内没有该子串时正则必不匹配）。
+       */
+      const headWord = headWordOf(code);
+
       // (a) 赋值位 ==（info）
-      const m = /^([A-Za-z_][A-Za-z_0-9]*(?::\d+)*)\s*==/.exec(code);
-      if (m && !INSTRUCTION_WORDS.has(m[1]!.split(':')[0]!.toUpperCase())) {
-        const prevTail = i > 0 ? lines[i - 1]!.code.trimEnd().at(-1) : undefined;
-        if (prevTail !== ',' && prevTail !== '(') {
-          issues.push({
-            ruleId: ENGINE_LINE_CHECKS_RULE_ID,
-            severity: 'info',
-            message:
-              formatEngineErrorText('Use2EqualToAssign') +
-              '——引擎按 = 执行并只给提示；确要赋值请写 =，要比较请放进 IF/SIF 等条件位。',
-            filePath,
-            line,
-            key: `${ENGINE_LINE_CHECKS_RULE_ID}|${filePath}|${line}|eqeq`,
-          });
+      if (code.indexOf('==') >= 0) {
+        const m = /^([A-Za-z_][A-Za-z_0-9]*(?::\d+)*)\s*==/.exec(code);
+        if (m && !INSTRUCTION_WORDS.has(m[1]!.split(':')[0]!.toUpperCase())) {
+          const prevTail = i > 0 ? lines[i - 1]!.code.trimEnd().at(-1) : undefined;
+          if (prevTail !== ',' && prevTail !== '(') {
+            issues.push({
+              ruleId: ENGINE_LINE_CHECKS_RULE_ID,
+              severity: 'info',
+              message:
+                formatEngineErrorText('Use2EqualToAssign') +
+                '——引擎按 = 执行并只给提示；确要赋值请写 =，要比较请放进 IF/SIF 等条件位。',
+              filePath,
+              line,
+              key: `${ENGINE_LINE_CHECKS_RULE_ID}|${filePath}|${line}|eqeq`,
+            });
+          }
         }
       }
 
       // (b) SETCOLOR / SETBGCOLOR 字面分量（error）——只判恰好 3 参形态
-      const sm = /^(SETCOLOR|SETBGCOLOR)\s+(.+)$/.exec(code);
+      // 判据本身大小写敏感（原正则无 `i`）⇒ 预筛也保持逐字前缀比较，不改命中面
+      const sm =
+        code.startsWith('SETCOLOR') || code.startsWith('SETBGCOLOR')
+          ? /^(SETCOLOR|SETBGCOLOR)\s+(.+)$/.exec(code)
+          : null;
       if (sm) {
         const args = splitTopArgs(sm[2]!);
         if (args.length === 3) {
@@ -185,7 +219,7 @@ export async function checkEngineLineChecks(ctx: ConventionCheckContext): Promis
       }
 
       // (c) ASSERT 字面量 0（error）
-      const am = /^ASSERT\s+(.+)$/.exec(code);
+      const am = code.startsWith('ASSERT') ? /^ASSERT\s+(.+)$/.exec(code) : null;
       if (am) {
         const args = splitTopArgs(am[1]!);
         if (args.length === 1) {
@@ -207,7 +241,8 @@ export async function checkEngineLineChecks(ctx: ConventionCheckContext): Promis
 
       // (f) 0 维变量带下标（error）——VariableParser.cs:177-179 求值前就抛 CodeEE；
       // 函数体 #DIM 遮蔽同名 0 维的形态不建模（localNames 集合里 fail-open）
-      if (ZERO_DIM_SUBSCRIPT_RE && code.length > 0) {
+      // 预筛：该正则的命中形态必含 `:` 或 `[`（`NAME:` / `NAME[数字]`）
+      if (ZERO_DIM_SUBSCRIPT_RE && (code.indexOf(':') >= 0 || code.indexOf('[') >= 0)) {
         for (const [idx, m] of [...code.matchAll(ZERO_DIM_SUBSCRIPT_RE)].entries()) {
           const name = m[1]!.toUpperCase();
           if (userVars.localNames.has(name)) continue;
@@ -223,73 +258,78 @@ export async function checkEngineLineChecks(ctx: ConventionCheckContext): Promis
 
       // (g) RAND 族字面越界（warning）——snake 钳制告警 / 1.824 抛错，两代分歧注明；
       // PRINT 系输出文本位豁免（未引号文本不求值）；CompatiRAND 开启时合法，按缺省口径判
-      const head = /^(PRINT[A-Z0-9_]*)\b/i.exec(code);
-      const isPrintText = !!head && INSTRUCTION_WORDS.has(head[1]!.toUpperCase());
+      const isPrintText = headWord.startsWith('PRINT') && INSTRUCTION_WORDS.has(headWord);
       if (!isPrintText) {
-        for (const [idx, m] of [...code.matchAll(/\bRAND\s*:\s*(-?\d+)\b/gi)].entries()) {
-          const n = Number(m[1]!);
-          if (n > 0) continue;
-          push(
-            filePath,
-            line,
-            snakeRandTokenClampMessage(n) + RAND_DIALECT_NOTE,
-            `rand|tok|${n}|${idx}`,
-            'warning',
-          );
-        }
-        for (const [idx, m] of [...code.matchAll(/\bRAND\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)/gi)].entries()) {
-          const a = Number(m[1]!);
-          const b = Number(m[2]!);
-          if (b > a) continue;
-          push(
-            filePath,
-            line,
-            snakeRandMethodClampMessage(b) + RAND_DIALECT_NOTE,
-            `rand|mm|${a},${b}|${idx}`,
-            'warning',
-          );
-        }
-        for (const [idx, m] of [...code.matchAll(/\bRAND\s*\(\s*(-?\d+)\s*\)/gi)].entries()) {
-          const n = Number(m[1]!);
-          if (n > 0) continue;
-          push(
-            filePath,
-            line,
-            snakeRandMethodClampMessage(n) + RAND_DIALECT_NOTE,
-            `rand|one|${n}|${idx}`,
-            'warning',
-          );
+        // 预筛：三条 RAND 正则都要求行内含 `RAND`（大小写不敏感）；`/rand/i` 是它们的超集
+        if (RAND_ANY_RE.test(code)) {
+          for (const [idx, m] of [...code.matchAll(/\bRAND\s*:\s*(-?\d+)\b/gi)].entries()) {
+            const n = Number(m[1]!);
+            if (n > 0) continue;
+            push(
+              filePath,
+              line,
+              snakeRandTokenClampMessage(n) + RAND_DIALECT_NOTE,
+              `rand|tok|${n}|${idx}`,
+              'warning',
+            );
+          }
+          for (const [idx, m] of [...code.matchAll(/\bRAND\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)/gi)].entries()) {
+            const a = Number(m[1]!);
+            const b = Number(m[2]!);
+            if (b > a) continue;
+            push(
+              filePath,
+              line,
+              snakeRandMethodClampMessage(b) + RAND_DIALECT_NOTE,
+              `rand|mm|${a},${b}|${idx}`,
+              'warning',
+            );
+          }
+          for (const [idx, m] of [...code.matchAll(/\bRAND\s*\(\s*(-?\d+)\s*\)/gi)].entries()) {
+            const n = Number(m[1]!);
+            if (n > 0) continue;
+            push(
+              filePath,
+              line,
+              snakeRandMethodClampMessage(n) + RAND_DIALECT_NOTE,
+              `rand|one|${n}|${idx}`,
+              'warning',
+            );
+          }
         }
 
         // (h) 位域字面 0..63（error）——CB-004/013 病灶形态；bit 恒为第 2 参。
         // GETBIT 是表达式函数（必带括号）；SETBIT/CLEARBIT/BITXOR 是语句位指令（空格+逗号形，
         // eratw `StatementExecutor.kt execBitFlat` 即语句位），两种形都判
-        for (const [idx, m] of [...code.matchAll(/\b(GETBIT|SETBIT|CLEARBIT|BITXOR)\b\s*(\(?)/gi)].entries()) {
-          const name = m[1]!.toUpperCase();
-          const openParen = m[2] === '(';
-          if (openParen && !m[0]!.endsWith('(')) continue;
-          let parts: readonly string[] | null = null;
-          if (openParen) {
-            const args = extractCallArgs(code, m.index! + m[0].length - 1);
-            if (args) parts = splitTopArgs(args);
-          } else if (!openParen && name !== 'GETBIT') {
-            parts = splitTopArgs(code.slice((m.index ?? 0) + m[0].length));
+        // 预筛：该正则要求行内含这四个名字之一（大小写不敏感）
+        if (BIT_ANY_RE.test(code)) {
+          for (const [idx, m] of [...code.matchAll(/\b(GETBIT|SETBIT|CLEARBIT|BITXOR)\b\s*(\(?)/gi)].entries()) {
+            const name = m[1]!.toUpperCase();
+            const openParen = m[2] === '(';
+            if (openParen && !m[0]!.endsWith('(')) continue;
+            let parts: readonly string[] | null = null;
+            if (openParen) {
+              const args = extractCallArgs(code, m.index! + m[0].length - 1);
+              if (args) parts = splitTopArgs(args);
+            } else if (!openParen && name !== 'GETBIT') {
+              parts = splitTopArgs(code.slice((m.index ?? 0) + m[0].length));
+            }
+            if (!parts || parts.length < 2) continue; // 括号不闭合/跨行/实参不足 → fail-open
+            const bit = parseLiteral(parts[1]!);
+            if (bit === null || (bit >= 0 && bit <= 63)) continue;
+            push(
+              filePath,
+              line,
+              formatEngineErrorText('ArgIsOoRBit', ['2', String(bit)]) +
+                '——位域是 0..63（CB-004/013 病灶形态：把菜单键/按钮值当 bit 传入会抛错中断）。',
+              `bit|${name}|${bit}|${idx}`,
+            );
           }
-          if (!parts || parts.length < 2) continue; // 括号不闭合/跨行/实参不足 → fail-open
-          const bit = parseLiteral(parts[1]!);
-          if (bit === null || (bit >= 0 && bit <= 63)) continue;
-          push(
-            filePath,
-            line,
-            formatEngineErrorText('ArgIsOoRBit', ['2', String(bit)]) +
-              '——位域是 0..63（CB-004/013 病灶形态：把菜单键/按钮值当 bit 传入会抛错中断）。',
-            `bit|${name}|${bit}|${idx}`,
-          );
         }
       }
 
       // (d) ARRAYCOPY 双名实参四判（error）——两实参都是引号字面名才判
-      const arr = /^ARRAYCOPY\s+(.+)$/i.exec(rawCode);
+      const arr = headWord === 'ARRAYCOPY' ? /^ARRAYCOPY\s+(.+)$/i.exec(rawCode) : null;
       if (arr) {
         const names = parseArraycopyNames(arr[1]!);
         if (names) {

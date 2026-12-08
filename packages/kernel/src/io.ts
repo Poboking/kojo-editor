@@ -32,6 +32,7 @@ import {
   type EolMap,
 } from './encoding';
 import { basename, isPathUnder, join, pathKey } from '@kojo/plugin-api';
+import { splitEolLines } from '@kojo/plugin-api/eol';
 import { TrashManager } from './trash';
 
 /**
@@ -683,22 +684,30 @@ export class FileIOServiceImpl implements FileIO {
     // 零改动快道：保编码 + 模型文本逐行全等于原文 ⇒ 直接落回当初读到的原始字节，
     // 彻底绕开"解码→重编码"。这是 GBK/Big5 等编码表尚未覆盖的文件在
     // "零次编辑却毁字节"这一最坏形状下的唯一在范围内的防线（编码标签缺失需改契约，见回执）。
-    const origBytes = eolMap && preserveEncoding ? this.rawBytesCache.get(key) : undefined;
-    if (eolMap && origBytes && this.isUnmodifiedAgainst(eolMap, text)) {
-      await this.bridge.writeFileBytes(path, origBytes);
-      this.setMeta(this.encodingCache, key, encoding);
-      this.setMeta(this.eolCache, key, eol);
-      // 先按"盘上已变"清三类缓存，再用同一份原文回填指纹/快照（局部引用仍有效）；
-      // 文本缓存判据 mtime 过期，留空待批量读重读——刚写完再批量读必须看到新内容。
-      this.invalidateTextCache(path);
-      // 零改动 ⇒ joinPreserveEol(eolMap) 逐字节等于存底 rawEol，直接回存底（免一次拼接）
-      this.putEolMap(key, rawEol!);
-      this.putRawBytes(key, origBytes);
-      return;
+    //
+    // 切行只做一次（2026-12-08 冷路径批）：零改动判据与逐行还原都要这份行数组，
+    // 改前是"判据切一遍、还原再切一遍"——20 MB / 50 万行文件白烧一次全文切行。
+    let body: string;
+    if (eolMap === undefined) {
+      body = applyEol(normalizeEol(text), eol);
+    } else {
+      const lines = splitEolLines(text);
+      const origBytes = preserveEncoding ? this.rawBytesCache.get(key) : undefined;
+      if (origBytes && this.isUnmodifiedAgainst(eolMap, lines)) {
+        await this.bridge.writeFileBytes(path, origBytes);
+        this.setMeta(this.encodingCache, key, encoding);
+        this.setMeta(this.eolCache, key, eol);
+        // 先按"盘上已变"清三类缓存，再用同一份原文回填指纹/快照（局部引用仍有效）；
+        // 文本缓存判据 mtime 过期，留空待批量读重读——刚写完再批量读必须看到新内容。
+        this.invalidateTextCache(path);
+        // 零改动 ⇒ joinPreserveEol(eolMap) 逐字节等于存底 rawEol，直接回存底（免一次拼接）
+        this.putEolMap(key, rawEol!);
+        this.putRawBytes(key, origBytes);
+        return;
+      }
+      // 逐行还原：未改动行保留原换行，改动/新增行采用多数派 `eol`。
+      body = reconstructEol(eolMap, text, eol, lines);
     }
-
-    // 逐行还原：未改动行保留原换行，改动/新增行采用多数派 `eol`。
-    const body = eolMap ? reconstructEol(eolMap, text, eol) : applyEol(normalizeEol(text), eol);
     // UTF-16：解码剥了 BOM、桥的 encode 产出无 BOM ⇒ 写回前补回，保字节往返。
     const bytes = await this.bridge.encode(withUtf16Bom(body, encoding), encoding);
     await this.bridge.writeFileBytes(path, bytes);
@@ -711,9 +720,13 @@ export class FileIOServiceImpl implements FileIO {
     this.putRawBytes(key, bytes);
   }
 
-  /** 模型文本（按 `\n` 规范化）是否与原文指纹的各行**逐行全等**（零改动判据） */
-  private isUnmodifiedAgainst(map: EolMap, text: string): boolean {
-    const lines = normalizeEol(text).split('\n');
+  /**
+   * 模型文本的行数组是否与原文指纹的各行**逐行全等**（零改动判据）。
+   *
+   * 行数组由调用方切好传入（2026-12-08 冷路径批）：同一份正文的切行结果
+   * `reconstructEol` 也要用，改前两条路径各切一遍。
+   */
+  private isUnmodifiedAgainst(map: EolMap, lines: readonly string[]): boolean {
     if (lines.length !== map.parts.length) return false;
     for (let i = 0; i < lines.length; i++) if (lines[i] !== map.parts[i]) return false;
     return true;
