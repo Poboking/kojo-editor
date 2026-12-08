@@ -725,6 +725,21 @@ export function createErbParserPlugin(): Plugin {
         // 耗时拆分（内核优化 L0）：索引是"开项目级联"的第一段，必须在日志里可见。
         // 每段单独计时——上一轮"热启动 stat 872ms"的疑点就是因为快照读盘被并进了 stat 区间。
         const buildStartedAt = Date.now();
+        /**
+         * 快照读与目录遍历**并行**（PERF-SNAPSHOT-BIN）：当前键的 raw 不依赖 allFiles，
+         * 只有 salvage 候选键才需要 `knownPaths`。真语料 walk 1.3–1.9s，而快照 get
+         * 281ms — 串行付两段，并行后 get 整段藏进 walk。读失败在这里就地留档而不是
+         * 抛裸 Promise（walk 期间没人 await 它会成 unhandled rejection）。
+         */
+        const prefetchKey = useSnapshot && currentRoot ? snapshotKeyFor(currentRoot) : null;
+        const prefetchedRaw =
+          prefetchKey === null
+            ? null
+            : storage.get<unknown>(prefetchKey).then(
+                (value) => ({ ok: true as const, value }),
+                (error: unknown) => ({ ok: false as const, error }),
+              );
+        if (prefetchKey !== null) sessionSnapshotKeys.add(prefetchKey);
         const allFiles: string[] = [];
         // 失败面（IDX-SILENT）从这一轮的**零**起算：进度/收尾每一笔都带它，绝不继承上一轮
         const failures: ErbIndexFileFailure[] = [];
@@ -803,9 +818,15 @@ export function createErbParserPlugin(): Plugin {
           // 登记先于落盘就位 ⇒ 交替开项目时不会被别的项目的 prune 竞态误删）
           sessionSnapshotKeys.add(key);
           try {
-            // get 内含「读盘 + decode + JSON.parse」——体积过大时这一项就是热启动的主要成本
+            // get 内含「读盘 + decode + JSON.parse」；这一趟已在 walk 期间起跑，
+            // 热轮到这里 await 基本立即返回（get 段读数因此≈0，不是省掉了读盘）。
             const getStartedAt = Date.now();
-            const raw = await storage.get<unknown>(key);
+            const result =
+              prefetchedRaw !== null && prefetchKey === key
+                ? await prefetchedRaw
+                : { ok: true as const, value: await storage.get<unknown>(key) };
+            if (!result.ok) throw result.error;
+            const raw = result.value;
             snapGetMs = Date.now() - getStartedAt;
             if (raw !== undefined) {
               const coerceStartedAt = Date.now();
