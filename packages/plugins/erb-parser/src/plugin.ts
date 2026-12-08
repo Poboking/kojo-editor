@@ -893,11 +893,16 @@ export function createErbParserPlugin(): Plugin {
           paths: readonly string[],
           process: (chunk: readonly string[], texts: BatchTexts) => Promise<void>,
         ): Promise<void> {
+          // 协作式取消（真壳取证批）：构建被新一代取代（`generation++`）后，余批读盘
+          // **不再发出**。收尾守卫原本就会丢结果，这里省的是读盘/解析本身——真语料实测
+          // 被取代的那轮要白付 24s 全量解析（还占着 16 个 worker 槽与级联抢 CPU）。
+          if (gen !== generation) return;
           let pending: Promise<BatchTexts> | null =
             paths.length > 0 ? io.readTexts(paths.slice(0, READ_BATCH)) : null;
           // 首发批同样必须有同步订阅者：兜住"循环首轮前即退出"的理论面（同下：只接孤儿、不改传播）。
           void pending?.catch(() => undefined);
           for (let base = 0; base < paths.length; base += READ_BATCH) {
+            if (gen !== generation) return; // 取代即弃：在途批的拒绝已有兜订阅（下方），余批停发
             const chunk = paths.slice(base, base + READ_BATCH);
             const texts = await pending!; // eslint 无关：循环结构保证首轮已置
             const nextBase = base + READ_BATCH;
@@ -927,6 +932,8 @@ export function createErbParserPlugin(): Plugin {
             chunk,
             { concurrency: PARSE_CONCURRENCY, sliceMs: SLICE_MS, priority: 'background', label: 'index.parse' },
             async (path, k) => {
+              // 协作式取消：取代即弃，不再把这一片推上 worker（真语料单片 ≈ 1.1s，停发越早省越多）
+              if (gen !== generation) return;
               const tf = texts[k];
               if (!tf) {
                 // 事实面同步记一笔（IDX-SILENT）：只发一声 warn 的话，作者侧读起来与"盘上没这个文件"
@@ -1145,6 +1152,8 @@ export function createErbParserPlugin(): Plugin {
         const refsOffloadStat = { offload: 0, inline: 0, fallback: 0, files: 0 };
         const refsInFlight: Promise<void>[] = [];
         const dispatchRefsChunk = async (chunk: readonly string[], texts: BatchTexts): Promise<void> => {
+          // 协作式取消：取代即弃，worker 块不再派发（refs 块在途窗有 REFS_WINDOW 个，停得越早省越多）
+          if (gen !== generation) return;
           const paths: string[] = [];
           const bodies: string[] = [];
           for (let k = 0; k < chunk.length; k++) {
@@ -1311,6 +1320,17 @@ export function createErbParserPlugin(): Plugin {
           Object.defineProperty(idx, 'dimReferences', { get: dimReferencesBuild, enumerable: true, configurable: true });
           return idx;
         };
+
+        // 协作式取消（真壳取证批）：已被新一代取代 ⇒ 结果注定被收尾守卫丢弃，
+        // 这里**提前收场**——不再打印"Indexed ..."（那会让日志看起来像这轮真的产出了索引），
+        // 不排快照落盘（下方 gen 守卫同判），只留一笔"省了多少"的账。
+        if (gen !== generation) {
+          ctx.log.info(
+            `Index build superseded before settle (walked ${allFiles.length}, parsed ${fresh.size}, ` +
+              `parse ${parseMs}ms, refs scan ${refsScanMs}ms); discarding`,
+          );
+          return makeIndex();
+        }
 
         ctx.log.info(
           `Indexed ${files.size} ERB files, ${byName.size} distinct functions from ${rootsToScan.length} root(s) ` +

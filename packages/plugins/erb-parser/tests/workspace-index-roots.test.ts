@@ -68,7 +68,12 @@ function makeGate(): Gate {
   return gate;
 }
 
-function makeIO(files: Record<string, string>, walks: string[], gate: Gate): FileIO {
+function makeIO(
+  files: Record<string, string>,
+  walks: string[],
+  gate: Gate,
+  reads: Array<readonly string[]>,
+): FileIO {
   return {
     async readText(path: string) {
       const text = files[path];
@@ -76,6 +81,8 @@ function makeIO(files: Record<string, string>, walks: string[], gate: Gate): Fil
       return { path, text, encoding: 'utf-8', eol: 'lf', mtimeMs: 1 };
     },
     async readTexts(paths: readonly string[]) {
+      // 批量读记账：协作式取消的判据面（被取代的构建必须零读盘，见协作取消用例）
+      reads.push(paths);
       return paths.map((path) => {
         const text = files[path];
         return text === undefined
@@ -120,6 +127,8 @@ interface WorkspaceFake {
 interface Harness {
   logs: string[];
   walks: string[];
+  /** 每趟批量读的路径清单（协作取消用例的判据面：被取代的构建必须零读盘） */
+  reads: Array<readonly string[]>;
   changed: Array<{ projectRoot: string; files: string[] }>;
   slots: Array<{ kind: string; contribution: Record<string, unknown> }>;
   ws: WorkspaceFake;
@@ -133,6 +142,7 @@ function activateWith(files: Record<string, string>, workspaceRoots: string[]): 
   const services = new Map<string, unknown>();
   const logs: string[] = [];
   const walks: string[] = [];
+  const reads: Array<readonly string[]> = [];
   const changed: Harness['changed'] = [];
   const slots: Harness['slots'] = [];
   const disposers: Array<() => void> = [];
@@ -162,7 +172,7 @@ function activateWith(files: Record<string, string>, workspaceRoots: string[]): 
     },
     bus,
     inject: <T,>(key: string): T => {
-      if (key === 'kernel.io') return makeIO(files, walks, gate) as unknown as T;
+      if (key === 'kernel.io') return makeIO(files, walks, gate, reads) as unknown as T;
       if (key === 'kernel.compute') return makeComputeStub() as unknown as T;
       if (key === KernelServices.Workspaces) {
         if (ws.fail === 'inject') throw new Error(`Service '${key}' is not available (required by 'erb-parser')`);
@@ -210,6 +220,7 @@ function activateWith(files: Record<string, string>, workspaceRoots: string[]): 
   return {
     logs,
     walks,
+    reads,
     changed,
     slots,
     ws,
@@ -533,6 +544,35 @@ describe('erb-parser · 扫描根变更 ⇒ 作废在途构建并重扫', () => 
     // 而且它带着新根里那份文件（旧构建若抢着收尾就会是四条名、且绝无 FRESH_FOO）
     expect(h.changed).toHaveLength(1);
     expect(h.changed[0]!.files).toContain('/ws/new/fresh.ERB');
+    h.dispose();
+  });
+
+  it('协作式取消：被取代的构建在解析段入口停手，**一次读盘都不发**（真壳取证批）', async () => {
+    // 真壳实测背景：目录对话框应答 → 工作区根登记 → 无项目根的响应式整扫起跑（4835 文件
+    // 全量解析 24s）→ project.opened 再 generation++ ⇒ 旧轮收尾守卫丢结果——但解析段
+    // 会一路跑完。本刀让被取代的构建在解析段**入口**（首趟 readTexts 之前）就停手。
+    const files = baseFiles();
+    const h = activateWith(files, ['/ws/default', '/ws/extra']);
+    h.gate.hold();
+    openProject(h, '/game', ['/game/kojo']); // 第一轮卡在 walk 闸上（尚未进解析段）
+
+    // 作者授权新落点 ⇒ generation++，第一轮作废
+    h.ws.roots.push('/ws/new');
+    files['/ws/new/fresh.ERB'] = '@FRESH_FOO\n\tRETURN 1\n';
+    h.emit('file.changed', { kind: 'add', path: '/ws/new/fresh.ERB' });
+
+    h.gate.release();
+    await h.parser().ensureIndex();
+
+    // 旧构建：walk 已完成，但解析段入口的取消判据**先于首趟 readTexts** ⇒ 零读盘
+    expect(h.logs.some((l) => l.includes('Index build superseded before settle'))).toBe(true);
+    // 全部读盘来自第二轮：4 个方言文件 = 解析批 1 趟 + refs 批 1 趟（旧构建一趟都不加）
+    expect(h.reads).toHaveLength(2);
+    expect(h.reads.every((r) => r.length === 4)).toBe(true);
+    // generation 语义原样：旧轮不广播、不落 index
+    expect(h.changed).toHaveLength(1);
+    const idx = h.parser().currentIndex()!;
+    expect([...idx.byName.keys()].sort()).toEqual(['EXTRA_FOO', 'FRESH_FOO', 'GAME_FOO', 'WS_FOO']);
     h.dispose();
   });
 

@@ -764,11 +764,18 @@ async function cmdShell(args, flags) {
   };
   const shellCmd = ['pnpm --filter @kojo/app tauri dev', ...dev.tauriArgs.map((a) => `"${a}"`)].join(' ');
   console.log(`[shell] 起真桌面壳：${shellCmd}（CDP :${cdpPort}；冷 cargo 构建首次会久，预算 ${Math.round(bootMs / 1000)}s）`);
+  // `--no-sandbox` 只进这条 agent 取证通道（env 只在 debug-cli 里设，用户正常开壳不经过这里）：
+  // 沙箱化宿主（WorkBuddy agent / 受控终端）里 WebView2 的 browser/gpu/utility 都能起，唯独
+  // AppContainer 渲染器进程被进程准入拦死——症状是 CDP 页面目标 URL 恒空、Page.navigate 超时、
+  // 前端日志一个字都不落（2026-12-08 真壳取证批实测定位）。禁掉渲染器沙箱后导航立即正常。
+  // 另注：`--user-data-dir` 不受 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 支持，UDF 由
+  // WEBVIEW2_USER_DATA_FOLDER 或 identifier 常规决定，本命令不碰。
+  const webviewArgs = `--remote-debugging-port=${cdpPort} --no-sandbox`;
   const child = spawn(shellCmd, {
       windowsHide: true,
     shell: true,
     cwd: REPO,
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${cdpPort}` },
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: webviewArgs },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   session.shellPid = child.pid;
