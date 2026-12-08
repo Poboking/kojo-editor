@@ -521,8 +521,18 @@ async function mapPool(items, limit, fn) {
   return out;
 }
 
-/** 单次批量读的帧体上限：JSON 信封 + base64 会再放大 ~1.33×，超限 fail-loud 保护两端 */
-const READ_BATCH_MAX_BYTES = 32 * 1024 * 1024;
+/**
+ * 单次批量读的帧体上限：JSON 信封 + base64 会再放大 ~1.33×，超限 fail-loud 保护两端。
+ *
+ * 2026-12-08（PERF-SNAPSHOT-HIT）：32 MiB 在真语料上把浏览器端热快照**整条打死**——
+ * erb-parser 的 index 快照 33.5 MiB，经 `storage.get` → `readFilesRaw([path])` 单文件读
+ * 被拒（`单次批量读 33.5 MiB 超上限 32 MiB`），于是每轮都从零重建 4258 文件，
+ * 浏览器端根本复现不了桌面壳的热路径（lint 9/9、condition 4258/4258 本来都命中）。
+ * 真壳侧 `read_files_raw` 走 `ipc::Response` 二进制帧、无 base64 膨胀也没有这道闸，
+ * 调试宿必须忠实复现而不是拿自己的保护改写产品行为。提到 128 MiB：足够容纳
+ * 当前 33.5 MiB 快照并留 3.8× 余量；仍保留 fail-loud，真失控时照样出声。
+ */
+const READ_BATCH_MAX_BYTES = 128 * 1024 * 1024;
 
 /* ---------------- 排除模式（WS-10）的 Node 镜像腿 ----------------
  *
@@ -1404,7 +1414,7 @@ export async function createDebugServer(options) {
       const total = files.reduce((acc, f) => acc + (f.data?.length ?? 0), 0);
       if (total > READ_BATCH_MAX_BYTES) {
         throw new HostError(
-          `单次批量读 ${(total / 1048576).toFixed(1)} MiB 超上限 32 MiB（base64 信封会再放大）——拆小批`,
+          `单次批量读 ${(total / 1048576).toFixed(1)} MiB 超上限 ${(READ_BATCH_MAX_BYTES / 1048576).toFixed(0)} MiB（base64 信封会再放大）——拆小批`,
         );
       }
       // 返回帧 Buffer：JSON 应答装信封；二进制直传原样送回（省 base64 1.33× 与页面 atob）
