@@ -36,10 +36,15 @@ export type StorageEntryState<T = unknown> =
 
 export interface StorageBackend {
   read(scope: string, key: string): Promise<StorageReadResult>;
+  /** 可选批量读：一趟 IPC 带回多个 scope/key 的原文（PERF-SNAPSHOT-BIN 热开批） */
+  readBatch?(entries: readonly { scope: string; key: string }[]): Promise<Map<string, StorageReadResult>>;
   write(scope: string, key: string, data: string): Promise<void>;
   remove(scope: string, key: string): Promise<void>;
   list(scope: string): Promise<string[]>;
 }
+
+/** 预取缓存的复合键（`scope/key`；scope 与 key 都已被 assertSafeSegment 限定，不含 `/`） */
+export const storageEntryId = (scope: string, key: string): string => `${scope}/${key}`;
 
 const SAFE_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/;
 
@@ -76,26 +81,70 @@ export class FileStorageBackend implements StorageBackend {
     return join(await this.baseDir(), scope);
   }
 
-  async read(scope: string, key: string): Promise<StorageReadResult> {
-    assertSafeSegment('key', key);
-    const path = join(await this.scopeDir(scope), `${key}.json`);
-    // PERF-14：一趟 `readFilesRaw` 顶替旧的 `exists` + `readFileBytes` 两趟 IPC
-    // （级联一轮要付 ~7 次这样的读，每次两趟排队）。三态直接来自契约：
-    // not-found = missing（首启语义，绝不等于"坏了"）；read-error = unreadable（出声、可区分）。
-    const [r] = await this.bridge.readFilesRaw([path]);
+  /** 把一趟 readFilesRaw 的单条结果还原成三态 + 原文（read / readBatch 共用一条口径） */
+  private async materialize(
+    r: Awaited<ReturnType<PlatformBridge['readFilesRaw']>>[number] | undefined,
+    label: string,
+    ipcMs: number,
+  ): Promise<StorageReadResult> {
     if (!r) {
-      console.warn(`[storage] bridge returned no entry for ${scope}/${key}`);
+      console.warn(`[storage] bridge returned no entry for ${label}`);
       return { kind: 'unreadable' };
     }
     if (r.status === 'not-found') return { kind: 'missing' };
     if (r.status !== 'ok') return { kind: 'unreadable' };
     // 大载荷先让路再解码：解码是纯 CPU，而这一拍是 IPC 响应的续体（见 YIELD_MIN_PAYLOAD_BYTES）。
     if (r.data.byteLength >= YIELD_MIN_PAYLOAD_BYTES) await yieldToMain();
-    // 单源解码（W12 ENC-SRC）：旧写法是旁路 `bridge.decode(bytes, 'utf-8')`——当年在对照的是
-    // "客户端 TextDecoder vs Rust encoding_rs"逐字等价性（§5.90 实机复测后 Rust 侧对照命令
-    // `decode_bytes` 已删）。判序/替换策略合一进 DECODE_PROBE_POLICY 后，KV 与编辑器走同
-    // 一个 `decodeWithProbe`，对照物不复存在，旁路随之取消。
-    return { kind: 'ok', data: decodeWithProbe(r.data).text };
+    const yieldAt = Date.now();
+    // 单源解码（W12 ENC-SRC）：判序/替换策略只有 DECODE_PROBE_POLICY 一份，
+    // 与编辑器正文同源；实测 35 MB 快照解码 85ms，不在这里另开旁路。
+    const text = decodeWithProbe(r.data).text;
+    if (r.data.byteLength >= YIELD_MIN_PAYLOAD_BYTES) {
+      console.info(
+        `[storage] ${label} backend: ${r.data.byteLength} bytes · ipc ${ipcMs}ms · decode ${Date.now() - yieldAt}ms`,
+      );
+    }
+    return { kind: 'ok', data: text };
+  }
+
+  async read(scope: string, key: string): Promise<StorageReadResult> {
+    assertSafeSegment('key', key);
+    const path = join(await this.scopeDir(scope), `${key}.json`);
+    // PERF-14：一趟 `readFilesRaw` 顶替旧的 `exists` + `readFileBytes` 两趟 IPC
+    // （级联一轮要付 ~7 次这样的读，每次两趟排队）。三态直接来自契约：
+    // not-found = missing（首启语义，绝不等于"坏了"）；read-error = unreadable（出声、可区分）。
+    const readAt = Date.now();
+    const [r] = await this.bridge.readFilesRaw([path]);
+    return this.materialize(r, storageEntryId(scope, key), Date.now() - readAt);
+  }
+
+  /**
+   * 热开批（PERF-SNAPSHOT-BIN）：多个插件的固定键快照**一趟** readFilesRaw 带回。
+   *
+   * 真语料实测三次独立读的 IPC 分别是 index 256ms / lint 802ms / condition 921ms
+   * （解帧各 0–1ms，钱全在往返与排队上）；lint 只有 1.7 MB 却比 35 MB 的 index 慢 3 倍，
+   * 说明这是**每趟固定开销**而不是带宽。固定键的两套在此并成一趟，且发起于 walk 期间，
+   * 等索引要走完 1.3–1.9s 时它们早已在缓存里。
+   */
+  async readBatch(entries: readonly { scope: string; key: string }[]): Promise<Map<string, StorageReadResult>> {
+    const out = new Map<string, StorageReadResult>();
+    if (entries.length === 0) return out;
+    const dirs = await Promise.all(entries.map((e) => this.scopeDir(e.scope)));
+    const paths = entries.map((e, i) => {
+      assertSafeSegment('key', e.key);
+      return join(dirs[i]!, `${e.key}.json`);
+    });
+    const readAt = Date.now();
+    const reads = await this.bridge.readFilesRaw(paths);
+    const ipcMs = Date.now() - readAt;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]!;
+      out.set(
+        storageEntryId(e.scope, e.key),
+        await this.materialize(reads[i], storageEntryId(e.scope, e.key), ipcMs),
+      );
+    }
+    return out;
   }
 
   async write(scope: string, key: string, data: string): Promise<void> {
@@ -142,8 +191,14 @@ export class ScopedStorageImpl implements ScopedStorage {
   constructor(
     private readonly scope: string,
     private readonly backend: StorageBackend,
-    /** 在途写登记处（StorageServiceImpl）；单独构造（测试 / 独立域）时为 undefined，flush 无从等起 */
-    private readonly owner?: { track<T>(p: Promise<T>): Promise<T> },
+    /**
+     * 在途写登记处（StorageServiceImpl）；单独构造（测试 / 独立域）时为 undefined，flush 无从等起。
+     * `prefetched` 是热开批的一趟读缓存：命中即不再付第二趟 IPC（未实现者自动走旧路径）。
+     */
+    private readonly owner?: {
+      track<T>(p: Promise<T>): Promise<T>;
+      readonly prefetched?: Map<string, Promise<StorageReadResult>>;
+    },
   ) {}
 
   /**
@@ -154,7 +209,11 @@ export class ScopedStorageImpl implements ScopedStorage {
    */
   async entry<T = unknown>(key: string): Promise<StorageEntryState<T>> {
     assertSafeSegment('key', key);
-    const r = await this.backend.read(this.scope, key);
+    const readAt = Date.now();
+    const cacheKey = storageEntryId(this.scope, key);
+    const pending = this.owner?.prefetched?.get(cacheKey);
+    const r = pending !== undefined ? await pending : await this.backend.read(this.scope, key);
+    const backendAt = Date.now();
     if (r.kind === 'missing') return { state: 'missing' };
     if (r.kind === 'unreadable') {
       const msg = `[storage] unreadable ${this.scope}/${key}（读失败 ≠ 不存在，按重建处理）`;
@@ -164,7 +223,15 @@ export class ScopedStorageImpl implements ScopedStorage {
     try {
       // 同上：`JSON.parse` 也是同步纯 CPU（18 MB 实测 163ms），别压在调用方那条任务上。
       if (r.data.length >= YIELD_MIN_PAYLOAD_BYTES) await yieldToMain();
-      return { state: 'ok', value: JSON.parse(r.data) as T };
+      const yieldAt = Date.now();
+      const value = JSON.parse(r.data) as T;
+      if (r.data.length >= YIELD_MIN_PAYLOAD_BYTES) {
+        console.info(
+          `[storage] ${this.scope}/${key} entry: backend ${backendAt - readAt}ms · ` +
+            `yield ${yieldAt - backendAt}ms · parse ${Date.now() - yieldAt}ms`,
+        );
+      }
+      return { state: 'ok', value };
     } catch (e: unknown) {
       // 损坏的存储文件不致命：记日志 + 视为缺失（审阅 L1 修复；
       // recent 列表等非关键数据不该让整个存储域不可用）——但状态必须**可区分**，见上。
@@ -181,6 +248,7 @@ export class ScopedStorageImpl implements ScopedStorage {
 
   async set<T = unknown>(key: string, value: T): Promise<void> {
     assertSafeSegment('key', key);
+    this.owner?.prefetched?.delete(storageEntryId(this.scope, key)); // 写入后旧预取即失效
     // 序列化**不在调用方的任务里做**：`JSON.stringify` 是同步的，写成
     // `backend.write(..., JSON.stringify(value))` 时它在 set() 被调用那一拍就烧完全部时间
     // （索引快照 18 MB ≈ 200ms，正好压在"索引收尾"那帧的尾巴上）。写盘本身就是异步的。
@@ -194,6 +262,7 @@ export class ScopedStorageImpl implements ScopedStorage {
 
   async delete(key: string): Promise<void> {
     assertSafeSegment('key', key);
+    this.owner?.prefetched?.delete(storageEntryId(this.scope, key));
     await this.backend.remove(this.scope, key);
   }
 
@@ -214,7 +283,30 @@ export class StorageServiceImpl implements StorageService {
    */
   private readonly inFlight = new Set<Promise<unknown>>();
 
+  /**
+   * 热开批预取的每键 Promise（PERF-SNAPSHOT-BIN）。与 inFlight 分开：那是**写**的落地屏障，
+   * 这是**读**的往返合并；两者混在一张表里会让 flush 把读也算进去。
+   */
+  readonly prefetched = new Map<string, Promise<StorageReadResult>>();
+
   constructor(private readonly backend: StorageBackend) {}
+
+  /**
+   * 提前一趟读回多个固定键。后端没实现 readBatch 时**静默无效**（老后端行为逐字不变）；
+   * 读失败不缓存：Promise reject 后即从表里摘掉，下一次 `entry()` 照旧走单读、照旧出声。
+   */
+  prefetch(entries: readonly { scope: string; key: string }[]): void {
+    if (entries.length === 0 || this.backend.readBatch === undefined) return;
+    // 每轮 project.opened 都重取：固定键里可能躺着**上一个项目**的快照（插件自己会按
+    // projectRoot/inputDigest fail-closed 判死），留着旧 Promise 只会把那次白读带进新会话。
+    const batch = this.backend.readBatch(entries);
+    for (const e of entries) {
+      const id = storageEntryId(e.scope, e.key);
+      const one = batch.then((m) => m.get(id) ?? ({ kind: 'missing' } as const));
+      void one.catch(() => this.prefetched.delete(id));
+      this.prefetched.set(id, one);
+    }
+  }
 
   /** 返回窄类型：内核侧（与未来的契约扩展）可经 `entry()` 拿到显式三态；契约消费者不受影响 */
   scope(pluginId: string): ScopedStorageImpl {

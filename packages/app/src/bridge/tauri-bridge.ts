@@ -48,8 +48,17 @@ export const tauriBridge: PlatformBridge = {
   async readFilesRaw(paths: readonly string[]) {
     // 批量读：一次 IPC 带回 N 个文件的字节+元数据（二进制帧，无 base64 膨胀）。
     // 解帧是纯 DataView 函数（可单测）；帧与 Rust 侧 read_files_frame 成对演进。
+    const ipcAt = Date.now();
     const buf = await invoke<ArrayBuffer>('read_files_raw', { paths: [...paths] });
-    return decodeReadFilesFrame(buf);
+    const frameAt = Date.now();
+    const out = decodeReadFilesFrame(buf);
+    if (buf.byteLength >= (1 << 20)) {
+      console.info(
+        `[bridge] read_files_raw ${paths.length} file(s) · ${buf.byteLength} bytes · ` +
+          `ipc ${frameAt - ipcAt}ms · frame ${Date.now() - frameAt}ms`,
+      );
+    }
+    return out;
   },
 
   async statFiles(paths: readonly string[]) {

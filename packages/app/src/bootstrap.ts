@@ -610,6 +610,23 @@ function installPerfProbe(kernel: Kernel): void {
 
   kernel.bus.on('project.opened', () => water.projectOpened());
   kernel.bus.on('kojo.functionChanged', () => water.mark('index', 'cascade.projectOpened→index可用'));
+
+  /**
+   * 热开批（PERF-SNAPSHOT-BIN）：lint / condition 两套快照的键固定，且都在 index 的
+   * walk（真语料 1.3–1.9s）之后才被取——那就把两趟 IPC 并成一趟、在 walk 期间发出去。
+   * 键名与两个插件 `snapshot.ts` 的 `LINT_STORE_KEY` / `EXTRACT_STORE_KEY` 对拍；
+   * projectRoot / inputDigest 的 fail-closed 校验仍在插件侧，预取只省往返、不绕过判据。
+   * 老后端没有 prefetch 时整段静默无效（行为逐字不变）。
+   */
+  const prefetchStorage = kernel.storage as typeof kernel.storage & {
+    prefetch?: (entries: readonly { scope: string; key: string }[]) => void;
+  };
+  kernel.bus.on('project.opened', () => {
+    prefetchStorage.prefetch?.([
+      { scope: 'convention-linter', key: 'lint-report-v1' },
+      { scope: 'condition-extractor', key: 'extract-snapshot-v1' },
+    ]);
+  });
 }
 
 /**

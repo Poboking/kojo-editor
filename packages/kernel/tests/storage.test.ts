@@ -338,3 +338,63 @@ describe('落盘屏障 flush（E·R6）', () => {
     expect(await storage.flush(500)).toEqual({ pending: 0, drained: true, ms: 0 });
   });
 });
+
+describe('存储域 · 热开批预取（PERF-SNAPSHOT-BIN）', () => {
+  let appData: string;
+  beforeEach(async () => {
+    appData = await fs.mkdtemp(path.join(os.tmpdir(), 'kojo-prefetch-'));
+  });
+
+  const entries = [
+    { scope: 'convention-linter', key: 'lint-report-v1' },
+    { scope: 'condition-extractor', key: 'extract-snapshot-v1' },
+  ] as const;
+
+  it('两套固定键一趟读回：两次 get 只付一趟 IPC', async () => {
+    const facts = newWireFacts();
+    const storage = new StorageServiceImpl(
+      new FileStorageBackend(tauriShapedBridge(new NodeBridge(appData), facts)),
+    );
+    await storage.scope(entries[0].scope).set(entries[0].key, { v: 1 });
+    await storage.scope(entries[1].scope).set(entries[1].key, { v: 2 });
+    const before = facts.batchInvocations.length;
+
+    storage.prefetch(entries);
+    expect(await storage.scope(entries[0].scope).get(entries[0].key)).toEqual({ v: 1 });
+    expect(await storage.scope(entries[1].scope).get(entries[1].key)).toEqual({ v: 2 });
+
+    expect(facts.batchInvocations.length - before).toBe(1); // 一趟带两条
+    expect(facts.batchInvocations.at(-1)?.size).toBe(2);
+  });
+
+  it('预取后写入即失效：下一次 get 读盘拿新值，不吃旧 Promise', async () => {
+    const facts = newWireFacts();
+    const storage = new StorageServiceImpl(
+      new FileStorageBackend(tauriShapedBridge(new NodeBridge(appData), facts)),
+    );
+    await storage.scope(entries[0].scope).set(entries[0].key, { v: 1 });
+    storage.prefetch(entries);
+
+    await storage.scope(entries[0].scope).set(entries[0].key, { v: 2 });
+    expect(await storage.scope(entries[0].scope).get(entries[0].key)).toEqual({ v: 2 });
+  });
+
+  it('后端没有 readBatch 时静默回退，单读行为逐字不变', async () => {
+    const storage = new StorageServiceImpl(new MemoryStorageBackend());
+    await storage.scope('plugin-a').set('cfg', { v: 1 });
+    expect(() => storage.prefetch([{ scope: 'plugin-a', key: 'cfg' }])).not.toThrow();
+    expect(await storage.scope('plugin-a').get('cfg')).toEqual({ v: 1 });
+  });
+
+  it('重复 project.opened 重取而不是抱着上一项目的旧快照', async () => {
+    const facts = newWireFacts();
+    const storage = new StorageServiceImpl(
+      new FileStorageBackend(tauriShapedBridge(new NodeBridge(appData), facts)),
+    );
+    await storage.scope(entries[0].scope).set(entries[0].key, { v: 1 });
+    storage.prefetch(entries);
+    storage.prefetch(entries);
+    expect(await storage.scope(entries[0].scope).get(entries[0].key)).toEqual({ v: 1 });
+    expect(facts.batchInvocations).toHaveLength(2);
+  });
+});

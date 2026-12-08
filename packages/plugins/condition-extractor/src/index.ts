@@ -76,9 +76,15 @@ export function createConditionExtractorPlugin(): Plugin {
         },
         async load(expect: ExtractExpect): Promise<Record<string, FileBucket> | null> {
           try {
+            const getAt = Date.now();
             const raw = await storage.get<unknown>(EXTRACT_STORE_KEY);
+            const decodeAt = Date.now();
+            ctx.log.info(
+              `Condition snapshot load: get ${decodeAt - getAt}ms（读盘 + JSON.parse）`,
+            );
             if (raw === undefined) return null; // 首次 / 从没抽过：正常路径
             const restored = decodeBuckets(raw, expect);
+            ctx.log.info(`Condition snapshot load: decode ${Date.now() - decodeAt}ms`);
             if (restored === null) {
               void storage.delete(EXTRACT_STORE_KEY).catch(() => undefined);
               ctx.log.warn('Condition snapshot unusable (format/root/adapter/inputDigest/structure); extracting from scratch');

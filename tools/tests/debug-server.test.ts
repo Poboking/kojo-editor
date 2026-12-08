@@ -758,14 +758,25 @@ describe('调试宿 · 命令分发与限额的自审加固（2026-10-25 性能�
     expect(String(r.error)).toContain('文件名不合法');
   });
 
-  it('read_files_raw 单批超 32 MiB ⇒ fail-loud（信封放大前拦下）', async () => {
+  it('read_files_raw 33 MiB 可读：真语料 index 快照不再被旧 32 MiB 闸整条打死（PERF-SNAPSHOT-HIT）', async () => {
     const big = path.join(sandbox, 'big-batch.bin');
     await fs.writeFile(big, Buffer.alloc(33 * 1024 * 1024, 0x61));
     const r = await invoke('read_files_raw', { paths: [big] });
-    expect(r.ok).toBe(false);
-    expect(String(r.error)).toContain('超上限');
+    expect(r.ok).toBe(true);
     await fs.rm(big, { force: true });
   }, 60000);
+
+  it('read_files_raw 单批超 128 MiB ⇒ fail-loud（信封放大前拦下）', async () => {
+    const big = path.join(sandbox, 'huge-batch.bin');
+    await fs.writeFile(big, Buffer.alloc(129 * 1024 * 1024, 0x61));
+    try {
+      const r = await invoke('read_files_raw', { paths: [big] });
+      expect(r.ok).toBe(false);
+      expect(String(r.error)).toContain('超上限 128 MiB');
+    } finally {
+      await fs.rm(big, { force: true });
+    }
+  }, 120000);
 });
 
 describe('调试宿 · SSE 事件流（文件监视）', () => {
