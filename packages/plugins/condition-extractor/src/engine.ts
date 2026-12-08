@@ -182,7 +182,7 @@ export interface ConditionEngineDeps {
  * 扫描与谓词抽取在 worker 槽上跑（真实并行度 = 宿主槽数，见 `bootstrap.ts`）。这里的
  * `concurrency` 仍是窗口宽度（保住 IPC 重叠与"窗口间让路"的确定性），不承诺槽数。
  */
-const EXTRACT_CONCURRENCY = 8;
+const EXTRACT_CONCURRENCY = 16;
 const EXTRACT_SLICE_MS = 8;
 
 /**

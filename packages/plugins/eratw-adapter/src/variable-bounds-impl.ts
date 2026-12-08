@@ -61,7 +61,12 @@ export interface VisibleLine {
    *  （ARRAYCOPY 等）；`code` 的字符串已剥成 ""，两字段判据同源不漂移。 */
   readonly rawCode: string;
 }
-export function visibleLines(text: string): readonly VisibleLine[] {
+export function visibleLines(
+  text: string,
+  /** 极便宜的**整行原文**预筛（2026-12-08 真实语料批）：返回 false 的行连 `trim`/前缀尺都不跑。
+   * 调用方必须自己保证 `[SKIPSTART]` / `[SKIPEND]` 这类状态行不会被筛掉，否则跳过区间会错位。 */
+  keepRaw?: (raw: string) => boolean,
+): readonly VisibleLine[] {
   const out: VisibleLine[] = [];
   let inSkip = false;
   // 切行走契约层单一实现（2026-12-08）：`replace(/\r\n?/g,'\n').split('\n')` 在 CRLF 文件上
@@ -69,8 +74,10 @@ export function visibleLines(text: string): readonly VisibleLine[] {
   // 元素逐位相等（`plugin-api/tests/eol.test.ts` 钉死），无 `\r` 时两者同为零拷贝。
   const lines = splitEolLines(text);
   for (let i = 0; i < lines.length; i++) {
+    const original = lines[i]!;
+    if (keepRaw !== undefined && !keepRaw(original)) continue;
     // 与 erb-parser::visibleCodeLines 共用 plugin-api 的代码前缀尺（`;!;` / `;#;` 后是真代码）
-    const raw = lines[i]!.trim();
+    const raw = original.trim();
     const trimmed = erbCodeBodyOf(raw);
     if (inSkip) {
       if (trimmed === '[SKIPEND]') inSkip = false;
@@ -101,42 +108,67 @@ interface UserDim {
   readonly source: string;
 }
 
+interface PendingDim {
+  readonly name: string;
+  readonly dim: number;
+  readonly token: string;
+  readonly source: string;
+}
+
 function collectUserDims(
   ctx: ConventionCheckContext,
   texts: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, UserDim> {
+  // 2026-12-08 真实语料批：改前是**两遍全文**——先 `matchAll(/^#DIM CONST.../gim)` 扫
+  // 176 MB，再 `splitEolLines` 切出 297 万行、每行 `replace` + 正则。真盘实测 2210ms。
+  // 现在只走一遍换行偏移：原文没有 `#DIM` 字样的行连 `trim` 都不做；CONST 先收进表，
+  // 普通声明先攒着（CONST 可能写在声明之后），最后统一解析。语义逐位不变。
   const consts = new Map<string, number>();
-  for (const text of texts.values()) {
-    for (const m of text.matchAll(/^\s*#DIM\s+CONST\s+([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(\d+)\b/gim)) {
-      const n = Number(m[2]);
-      if (n > 0) consts.set(m[1]!.toUpperCase(), n);
+  const pending: PendingDim[] = [];
+  for (const [filePath, text] of texts) {
+    const fns = ctx.index.files.get(filePath)?.functions ?? [];
+    let line = 1;
+    let start = 0;
+    for (;;) {
+      const nl = text.indexOf('\n', start);
+      const end = nl < 0 ? text.length : nl;
+      const original = text.slice(start, end);
+      if (original.indexOf('#DIM') >= 0) {
+        const ln = original.replace(/\s*;.*$/, '').trim();
+        if (/^#DIM/i.test(ln)) {
+          const cm = /^#DIM\s+CONST\s+([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(\d+)\b/i.exec(ln);
+          if (cm !== null) {
+            const n = Number(cm[2]);
+            if (n > 0) consts.set(cm[1]!.toUpperCase(), n);
+          } else if (!fns.some((fn) => line >= fn.startLine && line <= fn.endLine)) {
+            // 函数体内的 #DIM 是局部：跳过（跨函数同名不可共判）
+            const m = /^#DIM\s+(?:CHARADATA\s+|GLOBAL\s+|SAVEDATA\s+|STATIC\s+|DYNAMIC\s+|CONST\s+|REF\s+)*([A-Za-z_][A-Za-z_0-9]*)\s*,\s*([^,\s]+)/i.exec(ln);
+            if (m !== null) {
+              pending.push({
+                name: m[1]!.toUpperCase(),
+                dim: /^#DIM\s+CHARADATA\b/i.test(ln) ? 2 : 1,
+                token: m[2]!,
+                source: `${filePath}:${line}`,
+              });
+            }
+          }
+        }
+      }
+      if (nl < 0) break;
+      start = nl + 1;
+      line++;
     }
   }
   const out = new Map<string, UserDim>();
-  for (const [filePath, text] of texts) {
-    const file = ctx.index.files.get(filePath);
-    const fns = file?.functions ?? [];
-    const lines = splitEolLines(text);
-    for (let i = 0; i < lines.length; i++) {
-      const ln = lines[i]!.replace(/\s*;.*$/, '').trim();
-      if (!/^#DIM/i.test(ln)) continue;
-      // 函数体内的 #DIM 是局部：跳过（跨函数同名不可共判）
-      const line = i + 1;
-      if (fns.some((fn) => line >= fn.startLine && line <= fn.endLine)) continue;
-      const m = /^#DIM\s+(?:CHARADATA\s+|GLOBAL\s+|SAVEDATA\s+|STATIC\s+|DYNAMIC\s+|CONST\s+|REF\s+)*([A-Za-z_][A-Za-z_0-9]*)\s*,\s*([^,\s]+)/i.exec(ln);
-      if (!m) continue;
-      const name = m[1]!.toUpperCase();
-      const token = m[2]!;
-      const direct = /^\d+$/.test(token) ? Number(token) : consts.get(token.toUpperCase());
-      if (direct === undefined || direct <= 0 || out.has(name)) continue;
-      const isChara = /^#DIM\s+CHARADATA\b/i.test(ln);
-      out.set(name, {
-        name,
-        dim: isChara ? 2 : 1,
-        sizes: [direct],
-        source: `${filePath}:${line}`,
-      });
-    }
+  for (const p of pending) {
+    const direct = /^\d+$/.test(p.token) ? Number(p.token) : consts.get(p.token.toUpperCase());
+    if (direct === undefined || direct <= 0 || out.has(p.name)) continue;
+    out.set(p.name, {
+      name: p.name,
+      dim: p.dim,
+      sizes: [direct],
+      source: p.source,
+    });
   }
   return out;
 }
@@ -351,7 +383,9 @@ export async function checkVariableBounds(ctx: ConventionCheckContext): Promise<
 
     const issues: ConventionIssue[] = [];
     for (const [filePath, text] of texts) {
-      for (const { line, code } of visibleLines(text)) {
+      // 两条扫描判据都要求代码体里出现冒号；原文没有冒号的行必零命中。
+      // `[` 一并放过，保证 [SKIPSTART]/[SKIPEND] 的状态机不会因预筛错位。
+      for (const { line, code } of visibleLines(text, (raw) => raw.indexOf(':') >= 0 || raw.indexOf('[') >= 0)) {
         // 手写扫描（2026-12-08 冷路径批）：替代两条 160+ 分支的交替正则。
         // 行内无冒号直接返回 null（43% 的行走到这里就结束，不分配任何数组）。
         const hits = scanBounds(code, sizes);

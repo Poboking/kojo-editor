@@ -187,11 +187,11 @@ describe('批量通道 · 一块只派一次，逐文件上账照旧', () => {
       },
     });
     const out = await h.scanner.run();
-    // 缺省在飞宽度 = 计算池槽数（bootstrap 的 MAX_COMPUTE_SLOTS），4→8 后不得再退回 4
-    expect(SCAN_BULK_INFLIGHT).toBe(8);
-    // 129 / 8 = 17 ⇒ 17×7 + 10。**不是** 128 + 1：尾巴块只装 1 份时，
-    // 另外几块各背 128 份，并行墙钟就由最慢那块决定。
-    expect(sizes).toEqual([17, 17, 17, 17, 17, 17, 17, 10]);
+    // 缺省在飞宽度 = 计算池槽数（bootstrap 的 MAX_COMPUTE_SLOTS），4→8→16 后不得再退回
+    expect(SCAN_BULK_INFLIGHT).toBe(16);
+    // 129 / 16 = 9，但 SCAN_BULK_CHUNK_MIN=16 ⇒ 16×8 + 1。**不是** 128 + 1：
+    // 尾巴块只装 1 份时，另外几块各背 128 份，并行墙钟就由最慢那块决定。
+    expect(sizes).toEqual([16, 16, 16, 16, 16, 16, 16, 16, 1]);
     expect(out).toMatchObject({ status: 'complete', scanned: 129, published: 129 });
     expect(h.published.get(order[0]!)!.map((p) => p.line)).toEqual([1]);
     expect(h.published.get(order[128]!)!.map((p) => p.line)).toEqual([129]);

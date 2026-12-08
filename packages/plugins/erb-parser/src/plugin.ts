@@ -207,14 +207,14 @@ const isDialect = isErbDialectPath;
 /** 索引三段（walk 之外）的窗口并发度：stat 轻、parse 重 */
 const STAT_CONCURRENCY = 32;
 /**
- * 解析窗口的并发度 = **计算池容量上限**（宿主装配 `min(8, cores−1)` 个 worker 槽，
+ * 解析窗口的并发度 = **计算池容量上限**（宿主装配 `min(16, cores−1)` 个 worker 槽，
  * 见 `app/src/bootstrap.ts` 的 `MAX_COMPUTE_SLOTS`）。旧值 12 是池出现前"内联轮转"
- * 时代的数字：对 4 槽池它只是让 8 份载荷提前结构化克隆进队列排着——多付 12×
- * 克隆/驻留、零吞吐增益；内联回退（无通道）时 CPU 在单线程上本来也串。PS-3 对齐到池顶。
- * 2026-12-08 池顶从 4 抬到 8，这里跟着对齐（池小的时候多出来的载荷照样排队，
+ * 时代的数字：对 4 槽池它只是让载荷提前结构化克隆进队列排着——多付克隆/驻留、
+ * 零吞吐增益；内联回退（无通道）时 CPU 在单线程上本来也串。PS-3 对齐到池顶。
+ * 2026-12-08 池顶 4→8→16，这里跟着对齐（池小的时候多出来的载荷照样排队，
  * **总工时不变**，只是提前克隆，故不构成小机器上的回退）。
  */
-const PARSE_CONCURRENCY = 8;
+const PARSE_CONCURRENCY = 16;
 /** 片预算：半个 60fps 帧（与计算池默认一致） */
 const SLICE_MS = 8;
 /**
@@ -234,10 +234,13 @@ const READ_BATCH = 64;
 const REFS_OFFLOAD_MIN_FILES = 16;
 /**
  * 引用段的**在途块数**（同上实测：窗 1＝3,522ms 墙钟＝零提速，窗 2＝1,956ms、窗 4＝1,765ms、
- * 窗 8＝1,441ms）。取 4 = 池容量（与解析段 `PARSE_CONCURRENCY` 同口径）：再开窗只是把在途载荷
- * 翻倍（每块 ≈5MiB 正文 + 5.8MiB 名录），那笔收益归"运输层槽数"这条线，不在本批顺手要内存。
+ * 窗 8＝1,441ms）。2026-12-08 冷路径批：计算池顶已从 4 抬到 16（`MAX_COMPUTE_SLOTS`），
+ * 这里同步抬到 16——严格轮转 + 不排队，窗口太窄时后几枚槽从头闲到尾；真 eraTW 语料
+ * 受控 A/B（8 槽 index 6.3–7.8s → 16 槽 5.4–5.5s）已经量过收益。代价是在途载荷
+ * 随窗口线性涨，在 44 逻辑核 / 大内存宿主上按"性能至上"取这笔账；窄宿主可走既有
+ * offload 开关退回内联。
  */
-const REFS_WINDOW = 4;
+const REFS_WINDOW = 16;
 
 /** 一趟批量读的产出形态（失败位 null，与逐文件 readText 抛错同语义面） */
 type BatchTexts = Awaited<ReturnType<FileIO['readTexts']>>;

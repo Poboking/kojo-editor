@@ -48,6 +48,7 @@
  */
 import type { ConventionCheckContext, ConventionIssue } from '@kojo/plugin-api';
 import { erbCodeBodyOf, formatEngineErrorText } from '@kojo/plugin-api';
+import { splitEolLines } from '@kojo/plugin-api/eol';
 import { ERB_ENGINE_PROFILES } from '../../../plugin-api/src/erb-engine-profiles';
 import { ERB_ENGINE_NAMES } from '../../../plugin-api/src/erb';
 import { RAND_DIALECT_NOTE, snakeRandMethodClampMessage, snakeRandTokenClampMessage } from './rng-facts';
@@ -113,6 +114,16 @@ function parseLiteral(token: string): number | null {
   return token.startsWith('-') ? -v : v;
 }
 
+/**
+ * 逐行判据的**整行原文**预筛（2026-12-08 真实语料批）：下面所有检查都要求代码体
+ * 里出现 `==`/`:`/`[` 或某枚固定指令名；既有 `\b` 词界的正则对大小写不敏感的那些
+ * 也一并按任意大小写放过（超集，绝不收窄命中面）。真盘 100 文件抽样：55561 行里
+ * 只有 15552 行（28%）过这道门，其余连 `trim` / 前缀尺 / 8 条正则都不跑。
+ * `\[` 同时保证 [SKIPSTART]/[SKIPEND] 的状态行不会被筛掉。
+ */
+const ENGINE_LINE_KEEP_RE =
+  /==|:|\[|SETCOLOR|SETBGCOLOR|ASSERT|ARRAYCOPY|RAND|GETBIT|SETBIT|CLEARBIT|BITXOR/i;
+
 export async function checkEngineLineChecks(ctx: ConventionCheckContext): Promise<ConventionIssue[]> {
   const issues: ConventionIssue[] = [];
   // 批量取正文（2026-12-08）：宿主有批量通道就一趟拿全，否则 32 路限并发兜底。
@@ -155,7 +166,7 @@ export async function checkEngineLineChecks(ctx: ConventionCheckContext): Promis
     );
   }
   for (const [filePath, text] of texts) {
-    const lines = visibleLines(text);
+    const lines = visibleLines(text, (raw) => ENGINE_LINE_KEEP_RE.test(raw));
     for (let i = 0; i < lines.length; i++) {
       const { line, code, rawCode } = lines[i]!;
 
@@ -443,6 +454,46 @@ function parseDimDecl(ln: string): UserVarInfo | null {
   };
 }
 
+interface DimScanState {
+  inSkip: boolean;
+}
+
+/** 单行声明扫描；SKIP 状态跨行存在 state 里（与 visibleLines 同一条尺）。 */
+function collectDimLine(
+  original: string,
+  lineNo: number,
+  filePath: string,
+  fns: readonly { startLine: number; endLine: number }[],
+  byName: Map<string, UserVarInfo>,
+  dups: { name: string; filePath: string; line: number }[],
+  digitStarts: { name: string; filePath: string; line: number }[],
+  localNames: Set<string>,
+  state: DimScanState,
+): void {
+  const body = erbCodeBodyOf(original.trim());
+  if (state.inSkip) {
+    if (body === '[SKIPEND]') state.inSkip = false;
+    return;
+  }
+  if (body === '[SKIPSTART]') {
+    state.inSkip = true;
+    return;
+  }
+  const ln = body.replace(/\s*;.*$/, '').trim();
+  if (!/^#DIMS?\b/i.test(ln)) return;
+  const inFn = fns.some((fn) => lineNo >= fn.startLine && lineNo <= fn.endLine);
+  const info = parseDimDecl(ln);
+  if (info === null) return;
+  if (inFn) {
+    // 函数体内的 #DIM 是调用栈局部：同名互不相干（跨函数不可共判）
+    localNames.add(info.name);
+    return;
+  }
+  if (/^[0-9]/.test(info.name)) digitStarts.push({ name: info.name, filePath, line: lineNo });
+  if (byName.has(info.name)) dups.push({ name: info.name, filePath, line: lineNo });
+  else byName.set(info.name, info);
+}
+
 function collectUserVars(
   ctx: ConventionCheckContext,
   texts: ReadonlyMap<string, string>,
@@ -462,35 +513,31 @@ function collectUserVars(
   for (const [filePath, text] of texts) {
     if (!/\.(erb|erh)$/i.test(filePath)) continue;
     const fns = ctx.index.files.get(filePath)?.functions ?? [];
-    const lines = text.replace(/\r\n?/g, '\n').split('\n');
-    // 与 visibleLines 同一条 SKIP 尺：[SKIPSTART]…[SKIPEND] 块是死代码，声明不参与
-    // 重名/数字开头判定（语料实证：COLOR_CLAC.ERB 整文件函数在 SKIP 块内、
-    // TEMP_CHARA_LIST_BY_DT.ERB 的 DISP_MEMO 重名对也在 SKIP 块内）
-    let inSkip = false;
-    for (let i = 0; i < lines.length; i++) {
-      const body = erbCodeBodyOf(lines[i]!.trim());
-      if (inSkip) {
-        if (body === '[SKIPEND]') inSkip = false;
-        continue;
+    // 2026-12-08 真实语料批：改前 `replace(/\r\n?/g,'\n').split('\n')` 在一趟整文替换
+    // （CRLF 上还是 ConsString 绳索）+ 297 万行数组上白烧 2426ms。readFile 契约已
+    // 归一化换行，主路直接按 `\n` 偏移走；原文既无 '['（SKIP 标记）又无 '#DIM'
+    // （声明）的行连 `trim` 都不做。罕见裸 `\r` 才退回契约层 splitEolLines。
+    const hasBareCr = text.indexOf('\r') >= 0;
+    const state: DimScanState = { inSkip: false };
+    if (hasBareCr) {
+      const lines = splitEolLines(text);
+      for (let i = 0; i < lines.length; i++) {
+        collectDimLine(lines[i]!, i + 1, filePath, fns, byName, dups, digitStarts, localNames, state);
       }
-      if (body === '[SKIPSTART]') {
-        inSkip = true;
-        continue;
+    } else {
+      let lineNo = 1;
+      let start = 0;
+      for (;;) {
+        const nl = text.indexOf('\n', start);
+        const end = nl < 0 ? text.length : nl;
+        const original = text.slice(start, end);
+        if (original.indexOf('[') >= 0 || original.indexOf('#DIM') >= 0) {
+          collectDimLine(original, lineNo, filePath, fns, byName, dups, digitStarts, localNames, state);
+        }
+        if (nl < 0) break;
+        start = nl + 1;
+        lineNo++;
       }
-      const ln = body.replace(/\s*;.*$/, '').trim();
-      if (!/^#DIMS?\b/i.test(ln)) continue;
-      const lineNo = i + 1;
-      const inFn = fns.some((fn) => lineNo >= fn.startLine && lineNo <= fn.endLine);
-      const info = parseDimDecl(ln);
-      if (!info) continue;
-      if (inFn) {
-        // 函数体内的 #DIM 是调用栈局部：同名互不相干（跨函数不可共判）
-        localNames.add(info.name);
-        continue;
-      }
-      if (/^[0-9]/.test(info.name)) digitStarts.push({ name: info.name, filePath, line: lineNo });
-      if (byName.has(info.name)) dups.push({ name: info.name, filePath, line: lineNo });
-      else byName.set(info.name, info);
     }
   }
   return { byName, dups, digitStarts, localNames };

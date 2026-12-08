@@ -110,20 +110,20 @@ export const SCAN_BULK_CHUNK_MIN = 16;
  * 同时在飞的块数（C 批遗留，2026-10-29）：R4b 交付时**一次只在飞一块**，
  * 6.2s 全压在一个 worker 上，池子里另外三个从头闲到尾。
  *
- * 计算池的槽数 = `min(hardwareConcurrency - 1, 8)`（`bootstrap.installComputeTransport`
- * 的 `MAX_COMPUTE_SLOTS`；2026-12-08 冷路径批从 4 抬到 8），
+ * 计算池的槽数 = `min(hardwareConcurrency - 1, 16)`（`bootstrap.installComputeTransport`
+ * 的 `MAX_COMPUTE_SLOTS`；2026-12-08 冷路径批 4→8→16），
  * 而 `createWorkerTransport` 是**严格轮转 + 不排队**（`cursor = (slot + 1) % size`）：
  * 调用方不并发 `invoke`，槽就永远只有一个在干活。
  *
- * 2026-12-08 冷路径批：池顶已抬到 8，这里**跟到 8**。此前的 4 是"池顶 4 时代的余留"，
- * 宽度 4 时后四枚槽从头闲到尾，`createWorkerTransport` 又不排队，吞吐直接砍半。
+ * 池顶抬到 16，这里**同步跟到 16**。真 eraTW 语料受控 A/B：8 槽 lint≈6.3–7.8s，
+ * 16 槽≈5.4–5.5s；宽度不足时后几枚槽从头闲到尾，`createWorkerTransport` 又不排队。
  *
- * 峰值的账也一并算过：`bulkChunkSize` 按 `planned/width` 切，宽度 4/8 时**在飞正文总量
+ * 峰值的账也一并算过：`bulkChunkSize` 按 `planned/width` 切，宽度足够时**在飞正文总量
  * 相同**（宽度 × 块大小 ≈ planned），只有 `SCAN_BULK_CHUNK=128` 的硬上限会让人数超过
- * planned（2285 文件：4×128=512 份 → 8×128=1024 份，约 16MB→32MB 驻留）。64 逻辑核 /
- * 大内存宿主上这笔账用墙钟换值得；窄宿主可显式注入 `bulkInflight` 收窄，语义不变。
+ * planned（4258 文件：8×128=1024 份 → 16×128=2048 份）。大内存宿主上这笔账用墙钟换
+ * 值得；窄宿主可显式注入 `bulkInflight` 收窄，语义不变。
  */
-export const SCAN_BULK_INFLIGHT = 8;
+export const SCAN_BULK_INFLIGHT = 16;
 
 /**
  * 这一轮每块装几份（见 {@link SCAN_BULK_CHUNK}：128 是上界，不是定值）。
