@@ -676,7 +676,7 @@ async function cmdServe(args) {
 /** serve --record：挂一条常驻 CDP 连接，把 console / 异常 / 网络失败落到会话目录 console.log */
 async function recordConsole(session) {
   const cdp = await cdpForSession(session);
-  const out = fsp.createWriteStream(path.join(SESS_DIR, 'console.log'), { flags: 'a' });
+  const out = fs.createWriteStream(path.join(SESS_DIR, 'console.log'), { flags: 'a' });
   let dropped = 0;
   const line = (s) => {
     // 背压护栏（自审 2026-10-25）：写不过来时丢行并计数——刷屏会话别把 serve 内存堆爆

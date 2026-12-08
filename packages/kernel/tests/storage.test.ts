@@ -350,6 +350,54 @@ describe('存储域 · 热开批预取（PERF-SNAPSHOT-BIN）', () => {
     { scope: 'condition-extractor', key: 'extract-snapshot-v1' },
   ] as const;
 
+  /** 小键立即兑现、大键卡在门闸后：钉住「小键不许被大键 decode 拖住」 */
+  class StagedBatchBackend implements StorageBackend {
+    private releaseGate!: () => void;
+    readonly gate = new Promise<void>((resolve) => {
+      this.releaseGate = resolve;
+    });
+
+    release(): void {
+      this.releaseGate();
+    }
+
+    async read(): Promise<StorageReadResult> {
+      return { kind: 'missing' };
+    }
+
+    async readBatchPromises(): Promise<Map<string, Promise<StorageReadResult>>> {
+      return new Map([
+        ['plugin-small/key', Promise.resolve({ kind: 'ok', data: '{"v":1}' })],
+        ['plugin-large/key', this.gate.then(() => ({ kind: 'ok', data: '{"v":2}' }))],
+      ]);
+    }
+
+    async write(): Promise<void> {}
+    async remove(): Promise<void> {}
+    async list(): Promise<string[]> {
+      return [];
+    }
+  }
+
+  it('逐键预取：小键先兑现，不被同批大键的 decode/让路拖住', async () => {
+    const backend = new StagedBatchBackend();
+    const storage = new StorageServiceImpl(backend);
+    storage.prefetch([
+      { scope: 'plugin-small', key: 'key' },
+      { scope: 'plugin-large', key: 'key' },
+    ]);
+
+    const timedOut = Symbol('timeout');
+    const verdict = await Promise.race([
+      storage.scope('plugin-small').get('key').then((v) => v ?? timedOut),
+      new Promise<typeof timedOut>((resolve) => setTimeout(() => resolve(timedOut), 100)),
+    ]);
+    expect(verdict).toEqual({ v: 1 });
+
+    backend.release();
+    expect(await storage.scope('plugin-large').get('key')).toEqual({ v: 2 });
+  });
+
   it('两套固定键一趟读回：两次 get 只付一趟 IPC', async () => {
     const facts = newWireFacts();
     const storage = new StorageServiceImpl(
@@ -365,6 +413,23 @@ describe('存储域 · 热开批预取（PERF-SNAPSHOT-BIN）', () => {
 
     expect(facts.batchInvocations.length - before).toBe(1); // 一趟带两条
     expect(facts.batchInvocations.at(-1)?.size).toBe(2);
+  });
+
+  it('预取阶段完成解析：消费方 get 只拿三态，不再付第二遍 JSON.parse', async () => {
+    const facts = newWireFacts();
+    const storage = new StorageServiceImpl(
+      new FileStorageBackend(tauriShapedBridge(new NodeBridge(appData), facts)),
+    );
+    await storage.scope(entries[0].scope).set(entries[0].key, { v: 1 });
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      storage.prefetch([entries[0]]);
+      expect(await storage.scope(entries[0].scope).get(entries[0].key)).toEqual({ v: 1 });
+      const ownCalls = parse.mock.calls.filter(([text]) => String(text).includes('"v":1'));
+      expect(ownCalls).toHaveLength(1); // 一次在 prefetch，消费方零解析
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it('预取后写入即失效：下一次 get 读盘拿新值，不吃旧 Promise', async () => {
