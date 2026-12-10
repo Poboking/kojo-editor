@@ -1307,7 +1307,7 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
               <div className="settings-row static" data-settings-key="about.devnote">
                 <span>
                   开发者的碎碎念
-                  <span className="settings-hint">首次启动时那张纸条：开发进度说明与反馈方式</span>
+                  <span className="settings-hint">开发进度说明与反馈方式</span>
                 </span>
                 <button
                   className="ghost small"

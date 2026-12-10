@@ -106,8 +106,8 @@ export const TabRow = memo(function TabRow({
       data-context-surface="tabs"
       data-tab-path={p}
       onDragStart={dragEnabled ? (e) => onDragStartBase(e, p) : undefined}
-      onDragOver={onDragOverBase}
-      onDrop={onDropBase}
+      onDragOver={(e) => onDragOverBase(e, p)}
+      onDrop={(e) => onDropBase(e, p)}
       onDragEnd={onDragEnd}
       onClick={() => onActivateTab(p)}
       onAuxClick={(e) => {
