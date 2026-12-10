@@ -9268,7 +9268,10 @@ button.resume-session {
   --settings-nav-w: 184px;
   position: relative;
   width: min(var(--settings-host-w), var(--settings-host-max-w));
-  max-height: min(88vh, var(--settings-host-max-h));
+  /* 高度钉死（2026-12-10 体感批）：此前只有 max-height，高度由当前节的内容撑开，
+     在左导航点不同子项时浮层一会高一会矮，整块玻璃面跟着重排。改为定高后，
+     内容多少只决定右面板内部滚不滚，外壳边框 / 页脚 / ✕ 一律不动。 */
+  height: min(88vh, var(--settings-host-max-h));
 }
 /* 抬头之下、页脚之上的两列区：只在这一层分栏，抬头 / 页脚仍通栏、永不滚走。 */
 .settings-nav-split {

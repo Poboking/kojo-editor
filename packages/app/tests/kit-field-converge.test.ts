@@ -252,11 +252,16 @@ describe('设置页（KitField 落地 + 纵向留白，VIS-40 / VIS-73）', () =
     expect(settingsCss).toMatch(/\.settings-host \.settings-group-title::after\s*\{\s*content:\s*none/);
   });
 
-  it('纵向留白：余量上下对分，分栏区不再把宿主的可用高度吃干', () => {
-    expect(settingsCss).toMatch(
+  it('宿主定高：浮层尺寸不随切节变（高度定死，分栏区吃满余量）', () => {
+    // 2026-12-10 体感批：max-height → height。切节只换右面板内容，外壳不许重排。
+    expect(read('../src/styles-project.css')).toMatch(
+      /\.settings-host\s*\{[^}]*height:\s*min\(88vh, var\(--settings-host-max-h\)\)/,
+    );
+    expect(settingsCss).toMatch(/\.settings-host \.settings-nav-split\s*\{[^}]*flex:\s*1 1 auto/);
+    // 短节正文顶对齐（垂直居中会在切节时上下漂）
+    expect(settingsCss).not.toMatch(
       /\.settings-host \.settings-nav-panel > \.settings-body\s*\{[^}]*margin-block:\s*auto/,
     );
-    expect(settingsCss).toMatch(/\.settings-host \.settings-nav-split\s*\{[^}]*flex:\s*0 1 auto/);
   });
 
   it('退场动画的挂载点没被结构改造弄丢（`ov-exiting` 两处：正常壳与防御空壳）', () => {

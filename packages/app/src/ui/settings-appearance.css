@@ -242,23 +242,18 @@
   min-width: 0;
 }
 
-/* ---- C2-d：纵向留白——不留一整片空的底部 ----
-   浮层是「抬头 + 左导航栏 / 右分节面板 + 页脚」三段，中间那行 `align-items` 缺省 stretch：
-   左右两栏谁高跟谁，另一栏被拉成等高。右栏内容只到六成时，余量全**堆在正文底下**，
-   看上去就是"模态还有一屏没用上"。这里不跟它抢高度，改成把余量**上下对分**：
-   `margin-block: auto` 只在有剩余空间时才分配（内容填满或溢出时两枚边距归零，
-   绝不把首行顶出滚动区），于是一行设置也只有一行设置的高度，不再拿空白充场面。 */
+/* ---- C2-d：定高宿主的纵向分配（2026-12-10 体感批：浮层不再随切节缩放） ----
+   旧口径让宿主高度跟内容走（`max-height` + 分栏 `flex: 0 1 auto`）、短内容把余量上下对分，
+   于是「关于」与「编辑器」两节的高度差直接读成整块浮层在跳。现改为宿主定高（见
+   `styles-project.css` 的 `.settings-host`），余量由分栏区吃满、右面板各节自己滚：
+   切节只换内容，边框 / 页脚 / 关闭钮原地不动。正文不再 `margin-block: auto` ——
+   短节垂直居中会让切节时正文位置上下漂，顶对齐才是稳定的读数基线。 */
 .settings-host .settings-nav-panel {
   display: flex;
   flex-direction: column;
 }
-.settings-host .settings-nav-panel > .settings-body {
-  margin-block: auto;
-}
-/* 分栏区不再把宿主的余量吃干（`flex: 1 1 auto` → `0 1 auto`）：宿主本来就只带
-   `max-height`，高度应当由内容决定；留着 1 的那一档，短内容时底部空白永远收不掉。 */
 .settings-host .settings-nav-split {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
 }
 
 /* ---- C2-d：分组标题改小标题，删掉 fieldset 尾线 ----
