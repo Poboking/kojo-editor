@@ -702,3 +702,29 @@
 像改过了。判据：改完立刻 `Select-String` 复核目标行在不在；大段改写一律走 Edit 工具或
 单引号 here-string + 单行锚点，别拼 `\n`。
 359. **纯模型模块被"开机图里的 hook"静态 import 一次，PS-10 就是 +1 文件 / +20 KB 双红；改法是让登记动作走 `await import()` 懒边，而不是抬闸**（2026-12-01 EDW-P7 实拍）：`workspace-overrides.ts`（工作区覆盖模型，17 KB）要一个"活动项目根"登记点，最顺手的落点是 `use-project-session.ts`（开机图成员）——一 import 就 203→**204 文件 / 3,635→3,653 KB**，`ps10-eager-graph` 双双翻闸。改法：把登记包成 `async function syncActiveWorkspaceRoot(root)`，内部 `const { setActiveWorkspaceRoot } = await import('./workspace-overrides')`；开项目 / 关项目本就是 async 流程，`await` 一次拿到的是**同一份模块实例**（动态边与懒 chunk 里的静态引用共享 module record），改后回到 **203 文件 / 3,635 KB**（只 +1,339 B，全是几个入口文件里的注释与调用行）。口径：① 判断"会不会进图"看**引用方在图里**，不看模块自己多小；② 需要"写到同一份模块状态"但调用点在开机图里 ⇒ 一律 `await import()`，别为了少写一个 await 去抬闸；③ 抬闸要有批件（owner 出面授权），能靠懒边解决就别动闸——上一档抬到 3,640 KB 的余量只剩 7 KB，抬一档等于把下次的门也关掉。
+
+## CDP 没有 `keyCode` 这个参数：`debug-cli key` 曾让 Monaco 内快捷键假绿（2026-12-10 组长销账批）
+
+`Input.dispatchKeyEvent` 的参数表里只有 `windowsVirtualKeyCode` / `nativeVirtualKeyCode`，**传 `keyCode` 会被静默丢弃**，页面里 `event.keyCode` 恒 0。Monaco 的 keybinding 服务按 `keyCode` 派发命令，于是 **ctrl+s / ctrl+z / F12 这些编辑器内命令经调试通道从来没生效过**，而顶栏那类应用级快捷键走 `window.keydown` + `event.key`，一直是好的——这个不对称把假绿养了很久（探针实测 `{key:"s",code:"KeyS",keyCode:0,ctrl:true,trusted:true}`）。两条口径：① 判据要看 `event.keyCode` 时，先确认载荷真的落进去了（`tools/debug-cli.mjs` 的 `cdpKeyPayload()` 已修）；② CDP 的 `keyDown` **只要带 `text` 就会自己插一次字**，再发 `char` 帧就是双写（实测 ctrl+s 把 `'s'` 写进正文成 `keepss`、`.tree-filter` 里 `c1` 变 `cc11`）——文本插入只留 `char` 一帧。
+
+## 把 Windows 路径拼进 CSS 属性选择器：`querySelector` 直接不命中（2026-12-10 组长销账批）
+
+`[data-tab-path="D:\DSH\a.ERB"]` 里的 `\D` 是**非法 CSS 转义**：浏览器侧抛 `SyntaxError`（放 rAF 里就被静默吞掉），happy-dom 侧不抛、只是**不命中**（探针实测 `{threw:false,found:false}`）。症状极具欺骗性——方向键确实换了激活标签，只是**焦点留在原地**。口径：按业务路径找 DOM，**不要拼属性选择器**，逐枚比 `dataset`（或 `CSS.escape`）；单测里也要用带反斜杠的路径当主用例，不然这个坑在 happy-dom 下永远是绿的。
+
+## 授权类按钮没有在途闸：连点会叠两枚一模一样的原生确认框（2026-12-10 组长销账批）
+
+普通文件夹「允许编辑此文件夹」走的是原生是/否框（`confirm_write_domain`），连点状态栏徽章、或徽章与「去授权」通知同拍按下，会各走一趟授权编排 ⇒ **两枚一模一样的确认框叠着弹**，Windows 上表现为要连按两次「是」。授权是单向副作用动作，漏斗（`folder-session-auth.ts`）按根做在途闸：同一根在途时第二趟并回第一趟，`finally` 撤闸。同类判据：弹原生框的功能都该有这一闸，单测钉「confirm / register 各一次」。
+
+## 删插件只删了 `package.json`：空目录让「目录数」与「审计数」分叉（2026-12-10 组长销账批）
+
+2026-12-05 那批把五枚糖插件「整包删除」，实际只删了清单：`packages/plugins/` 下留着五个空目录 ⇒ `Get-ChildItem` 数出 33、`audit:decoupling` 数出 28、文档写 31/32，三份事实互不相同。口径：**文件系统层的不变量要按"有 `package.json` 的目录"算**（审计脚本就是这么算的），删插件时连空壳目录一起删；文档里的插件数只认审计读数。
+
+## 把双参回调直接当 React 事件 props 挂：`tsc` 报 TS2322，运行时第二参静默丢（2026-12-10 组长销账批）
+
+基回调签名是 `(e, p) => void`，行里写成 `onDragOver={onDragOverBase}` 看起来"React 会传事件"，
+实际两处塌陷：**①** `tsc` 当场 `TS2322: Target signature provides too few arguments`（`onDragOver` / `onDrop` 各一行）；
+**②** 运行时 `p` 恒 `undefined` ⇒ 落点路径永远为空（本例＝标签拖拽换位的目标格永远算不出来），
+而 SSR 形状判据看不见回调入参 ⇒ 单测全绿、真机拖不动。口径：**认路径/认标识的 handler 一律写
+`(e) => base(e, id)`**；这类接线要有 DOM 判据（挂载后派发真事件、断言第二参），
+不要指望 tsc 兜住语义塌陷（`any` 一进来类型闸就失效）。同族的流程坑：**别复用上一轮的 typecheck 读数**
+——同一个批次里最后一处编辑发生在取数之后，就会得到"rc=0"的假回执（本批 d189007d 正是如此）。
