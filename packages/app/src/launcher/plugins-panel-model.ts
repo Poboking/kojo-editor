@@ -27,7 +27,7 @@
  *    但契约类型里没有。本层只读契约字段（`state` / `publisher` / `signedAt`），
  *    不探测加性字段——避免把实现细节带进界面口径。
  * 3. **`PluginManager` 没有 `trust` / `untrust`**：风险 `unknown` 的插件在 core 侧要求先经
- *    原生确认框批准（`applyInstall` 会以 `LAUNCHER_PLUGIN_UNTRUSTED` 拒）。本层不伪造
+ *    显式风险确认（`acknowledgeRisk` 勾选；`applyInstall` 会以 `LAUNCHER_PLUGIN_UNTRUSTED` 拒）。本层不伪造
  *    这条授权面：界面上用「高风险确认」勾选表达用户已知情，真正能否落盘由 core 裁决，
  *    被拒时按原码原话展示并给出下一步。
  * 4. **`InstalledPlugin` 没有存档影响 / 兼容性判定读数**：已装列表只能看到 `status`
@@ -1017,7 +1017,7 @@ const PLUGIN_ADVICE_BY_CODE: Readonly<Record<string, PluginErrorAdvice>> = {
   LAUNCHER_PLUGIN_UNTRUSTED: {
     heading: '风险无法归类的插件还没获得你的确认',
     explanation:
-      '清单缺字段或落点无法判定时，启动器按最高风险处理：必须先在原生确认框里逐项批准，`applyInstall` 才放行。',
+      '清单缺字段或落点无法判定时，启动器按最高风险处理：必须先在安装页勾选高风险确认，`applyInstall` 才放行。',
     nextStep: '在确认框里逐项确认后重试；不放心就先不要装，把包反馈给开发者补全清单。',
   },
   LAUNCHER_TASK_BUSY: {

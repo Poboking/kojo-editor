@@ -111,8 +111,11 @@ const MIRROR_GAPS: Record<string, string> = {
   launcher_instance_open_folder:
     '在系统文件管理器里打开实例子目录（which 选 open_folder 目标），是 OS 外壳能力，' +
     'web 模式无对应实现。参数：{ instance_id, which }。',
+  launcher_trust_describe:
+    '算实例可执行文件摘要并出确认框正文（读实例布局 + 信任库），web 模式没有实例与信任表。' +
+    '参数：{ instance_id }。',
   launcher_trust_executable:
-    '把实例的可执行文件登记进信任表（安全面），只有桌面壳持这份信任库。参数：{ instance_id }。',
+    '把实例的可执行文件登记进信任表（安全面），只有桌面壳持这份信任库。参数：{ instance_id, expected_sha256? }。',
 
   // ---- 进程控制：Job 对象 / 收尸 / 挂起创建，Node 镜像不具备 ----
   launcher_start:
@@ -197,8 +200,8 @@ const MIRROR_GAPS: Record<string, string> = {
 
   // ---- 附加根逐根授权（第三张表 launcher/approvals.json）：原生对话框 + 落盘，web 模式没有 ----
   confirm_extra_root:
-    '升可写要弹原生目录对话框确认并原子写第三张授权表 approvals.json（对话框与登记同一 Rust 命令）；' +
-    'web 调试宿只按 policy 自动应答，没有那份授权表也不该伪造授权。参数：{ root, forbid_roots? }。',
+    '升可写要原子写第三张授权表 approvals.json（确认框在 App 里，登记腿只在桌面壳）；' +
+    'web 调试宿没有那份授权表也不该伪造授权。参数：{ root, forbid_roots? }。',
   revoke_extra_root:
     '降回只读要改第三张授权表 approvals.json，这份表只由桌面壳持有；web 模式没有，伪造等于说谎。' +
     '参数：{ root }。',

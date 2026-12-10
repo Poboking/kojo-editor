@@ -8,7 +8,7 @@
  * 5. 目录对话框取消：停在原步、只有一句说明、不是错误条；
  * 6. `InstanceCreation.task` 非空：显示复制任务进度，**不是**「就绪」；
  * 7. 未信任 ⇒「信任并启动」，且 `trust` 先于 `start`（调用数组逐字断言）；
- * 8. 原生确认框取消 ⇒ 保持未信任、不调 `start`、不重试；
+ * 8. 确认框取消 ⇒ 保持未信任、不调 `start`、不重试；
  * 9. 四类错误码 → 人话解释 + 下一步（码与原文照旧原样显示）；
  * 10. 读库失败：错误码原样上屏（不翻译成「出错了」）。
  */
@@ -736,7 +736,7 @@ describe('LauncherView 渲染冒烟', () => {
     expect(harness.calls).toEqual(['start']);
   });
 
-  it('原生确认框取消：保持未信任、不调 start、只有一行说明', async () => {
+  it('确认框取消：保持未信任、不调 start、只有一行说明', async () => {
     const harness = fakeService([instance({ executableTrust: null })], {
       trusted: false,
       trust: async () => {
@@ -748,7 +748,7 @@ describe('LauncherView 渲染冒烟', () => {
     await click(buttonByText('信任并启动'));
 
     expect(harness.calls).toEqual(['trust']);
-    expect(text()).toContain('已取消系统确认框');
+    expect(text()).toContain('已取消确认框');
     expect(text()).toContain('不会自动重试');
     // 仍是未信任态：按钮文案没变，也没有错误条
     expect(buttonByText('信任并启动')).toBeTruthy();
@@ -777,7 +777,7 @@ describe('LauncherView 渲染冒烟', () => {
     expect(alert?.textContent).toContain('启动失败');
     expect(alert?.textContent).toContain('目标程序在确认之后被修改');
     expect(alert?.textContent).toContain('目标程序在确认之后被改动过');
-    expect(alert?.textContent).toContain('重新走一次系统确认框');
+    expect(alert?.textContent).toContain('重新走一次确认框');
     expect(alert?.textContent).toContain('sha256 不匹配');
   });
 

@@ -71,7 +71,7 @@ mod git_ops;
 // 允许域 = 项目根目录（project.opened 时经 `register_write_domain` 注册；project.closed 后清除）
 //        + appDataDir（备份 / 配置 / 存储，常驻允许）。
 // 注册本身带**准入门**：`register_write_domain` 只接受宿主亲自交付过的目录（系统目录对话框
-// 选定项 / OS 拖放 / 原生确认框里按下「是」的那个目录），JS 凭空递一个路径不会成为项目根。
+// 选定项 / OS 拖放 / App 内确认框里点「允许写入」的那个目录），JS 凭空递一个路径不会成为项目根。
 // 其余路径一律拒绝并返回明确错误（不静默、fail-closed）。
 //
 // 判定域语义与 kernel writablePaths 一致：项目根目录整体（含游戏目录）。
@@ -87,13 +87,13 @@ mod git_ops;
 ///
 /// `approved_roots` 是 `register_write_domain` 的**准入门**：只有**由宿主亲自交付给 WebView
 /// 的路径**才进得来——即系统目录对话框返回的选定项（`choose_directory` / `choose_workspace_root`）、
-/// OS 文件拖放（`WindowEvent::DragDrop` 的 drop 相位）交来的目录，以及原生是/否确认框里作者按下
-/// 「是」的那个目录（`confirm_write_domain`，2026-10-28 出路批：框里逐字显示落点，登记与对话框
-/// 绑在同一条命令内）。清单同样落盘
+/// OS 文件拖放（`WindowEvent::DragDrop` 的 drop 相位）交来的目录，以及作者在 **App 内确认框**
+/// 里点了「允许写入」的那个目录（2026-12-11 去原生弹窗批：路径先经 `describe_*` 过落点闸，
+/// 确认后 `confirm_*` 再校验一遍并登记）。清单同样落盘
 /// `<appDataDir>/approved_roots.txt`，故"最近项目 / 常驻根"重开时其根早已在册、照常放行。
-/// **没有任何命令仅凭路径参数授予写权限**——接受路径的那一条必须先把这个路径摆进原生对话框，
-/// 作者亲手点一下才算交付；JS 侧递来一个字符串就放行的入口不存在；
-/// `register_write_domain` 只把"确实被宿主交出去过"的目录（或其子目录）认作项目根。
+/// **确认框住在渲染进程**：这是与原生框相比少掉的一层防护（恶意 JS 可绕过弹出直接调确认命令），
+/// 已有代码里的落点闸与准入表仍旧 fail-closed；`register_write_domain` 只把"确实被宿主交出去过"
+/// 的目录（或其子目录）认作项目根。
 /// 这两份清单本身就是凭据 ⇒ 命令侧对它们一律拒写（`is_reserved_state_file`，
 /// 拦写入 / 改名 / 拷贝 / 删除），只有宿主的 `read_*` / `write_*` 私有函数能改。
 #[derive(Default)]
@@ -755,8 +755,8 @@ fn invalidate_canon_roots(state: &WriteDomainState) {
 ///
 /// **准入门**（审阅批：修复"接受任意 JS 路径"的漏洞）：只有 `root`（规范化后）等于或落在
 /// **宿主亲自交付过的某个目录**之内才放行——即系统目录对话框（`choose_directory` /
-/// `choose_workspace_root`）返回项、OS 拖放（`WindowEvent::DragDrop`）交来的目录、原生是/否
-/// 确认框里按下「是」的目录（[`confirm_write_domain`]），或其子目录
+/// `choose_workspace_root`）返回项、OS 拖放（`WindowEvent::DragDrop`）交来的目录、作者在
+/// App 内确认框里点了「允许写入」的目录（[`confirm_write_domain`]，2026-12-11 去原生弹窗批），或其子目录
 /// （新建项目落自选位置下的一层），或 appDataDir 本身。
 /// 恶意 WebView JS 直接 `invoke('register_write_domain',{root:"<任意路径>"})` 会因不在准入清单而拒；
 /// 合法开项目路径（对话框/拖放选定 → 已登记 → 注册）照常放行。注册失败即 fail-closed，
@@ -817,30 +817,53 @@ async fn register_write_domain(
     commit_project_root(&state, PathBuf::from(root), observed)
 }
 
-/// 「允许编辑器写入这个文件夹」——**原生是/否确认框**与登记绑在同一条命令内
-/// （2026-10-28 出路改造批；作者实测反馈原话「我选了一个普通文件夹，为什么还报不能写入」）。
+/// 「允许编辑器写入这个文件夹」的**两段式**：`describe_write_domain` 只校验并交出血给 App 画框，
+/// [`confirm_write_domain`] 在作者确认后登记（2026-12-11 去原生弹窗批）。
 ///
-/// 为什么要有这一条：开项目那一刻的登记只认宿主亲自交付过的目录，而「最近项目 / 恢复会话」
-/// 这两条路是从存储里读回路径、**从不经过对话框**（那份目录可能只在测试沙盒里被工具打开过）。
-/// 于是作者点的是自己上周就批过的文件夹，屏上却回一句机制黑话，唯一出路还是让他把那个深目录
-/// 在选目录框里重新导航一遍。确认框把这一眼就能看完的事缩成一次点击：框里逐字写着落点路径。
+/// 为什么改成两段：原先 `rfd::AsyncMessageDialog` 在 Windows 上是系统 TaskDialog，与编辑器主题
+/// 完全两张皮（作者原话「太丑了」）。原生框不可描边，只能把这一问搬进 App 自己的 `.modal`。
+/// 代价要说清：**授权凭据从"原生框里那一次点击"降级为"渲染进程里那一次点击"**——恶意 JS 理论上
+/// 可以绕过对话框直接调 `confirm_write_domain`。保住的部分照旧：落点闸（存在 / 非整卷根 / 非 UNC）
+/// 在**登记那一刻**再跑一遍，清单只增不减、失败即整趟拒绝；`register_write_domain` 的准入门与
+/// `exportFile` 那条法定写盘通道一个字节未动。
 ///
-/// 形态仍照铁律 6：**授权凭的是原生框里那一次点击，不是 JS 递来的字符串**。按下「是」才
-/// [`record_approved_root`]（与 `choose_directory` 同一张准入表、同一个落盘文件），随后前端
-/// 照常走 `register_write_domain` 才真正落定为项目根；按下「否」/关掉 ⇒ 返回 `false`，
-/// 内存与磁盘清单一个字节都不动。**不存在**"跳过对话框直接登记"的任何通道——登记动作就住在
-/// 本命令内、与对话框同生同灭；JS 侧也没有任何命令能凭空把路径写进准入清单
-/// （那份文件本身被 [`is_reserved_state_file`] 拦在写命令之外）。
-///
-/// 弹框前先过落点闸（[`confirm_target_guard`]）：不存在的目录与整卷根**不弹框**——前者多半是
-/// 被删/移走的旧记录，后者一次点击就把整卷变成可写域，不该用一句「是」糊过去。UNC 同
-/// `register_write_domain`：在解析之前先拒。
+/// 框里逐字写着落点路径：作者点的是"这个文件夹"，不是一个抽象的「允许」。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WriteDomainPromptDto {
+    /// 给人看的落点（剥掉 `\\?\` 判定前缀）
+    path: String,
+    /// 后果说明（小字）：确认后能写什么、什么仍只读
+    description: String,
+}
+
+/// 弹框前的一半：校验落点、算出要给作者看的路径与后果说明（不登记、不写盘）。
+#[tauri::command]
+async fn describe_write_domain(root: String) -> Result<WriteDomainPromptDto, String> {
+    if is_unc_like(&root) {
+        return Err(format!("这个项目文件夹不能是网络路径（{root}）"));
+    }
+    let target = PathBuf::from(&root);
+    run_blocking("describe_write_domain", move || {
+        let canon = canonicalize_deep(&target)
+            .map_err(|e| format!("找不到这个项目文件夹：{}（{e}）", target.display()))?;
+        confirm_target_guard(&canon)?;
+        Ok::<WriteDomainPromptDto, String>(WriteDomainPromptDto {
+            path: human_root_path(&canon),
+            description: confirm_dialog_description(&target, &canon),
+        })
+    })
+    .await
+}
+
+/// 作者在 App 内确认之后：**再跑一次落点闸**（对话框开着时目录可能被删 / 被换成卷根）并登记。
+/// 没有确认这一步就不该被调用——但即使被直接调用，落点闸与准入表仍旧决定它能不能进册。
 #[tauri::command]
 async fn confirm_write_domain(
     app: tauri::AppHandle,
     state: tauri::State<'_, WriteDomainState>,
     root: String,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     use tauri::Manager;
     if is_unc_like(&root) {
         return Err(format!("这个项目文件夹不能是网络路径（{root}）"));
@@ -850,34 +873,19 @@ async fn confirm_write_domain(
         .app_data_dir()
         .map_err(|e| format!("app_data_dir: {e}"))?;
     let target = PathBuf::from(&root);
-    // 解析 + 落点闸在阻塞线程池（`canonicalize` 要开句柄，慢盘上能阻塞——口径同 register）
-    let (canon, description) = run_blocking("confirm_write_domain", move || {
+    let canon = run_blocking("confirm_write_domain", move || {
         let canon = canonicalize_deep(&target)
             .map_err(|e| format!("找不到这个项目文件夹：{}（{e}）", target.display()))?;
         confirm_target_guard(&canon)?;
-        Ok::<(PathBuf, String), String>((canon.clone(), confirm_dialog_description(&target, &canon)))
+        Ok::<PathBuf, String>(canon)
     })
     .await?;
-    // 父窗不接：`rfd::AsyncMessageDialog::set_parent` 要 `raw_window_handle` 的 trait 在 scope
-    // 里，而本 crate 没有直接依赖那一层（tauri 没 re-export）——为一枚确认框加依赖不值得。
-    // Windows 上无父窗的 TaskDialog 仍由本进程模态持有，语义不变。
-    let answer = rfd::AsyncMessageDialog::new()
-        .set_level(rfd::MessageLevel::Info)
-        .set_title("允许编辑器写入这个文件夹？")
-        .set_description(description)
-        .set_buttons(rfd::MessageButtons::YesNo)
-        .show()
-        .await;
-    let allowed = matches!(answer, rfd::MessageDialogResult::Yes);
-    let shown = human_root_path(&canon);
-    if allowed {
-        // 对话框与登记绑在这一个命令内：按下「是」才进准入清单（并落盘，重启后照旧认）
-        record_approved_root(&state, &app_dir, &canon)?;
-        eprintln!("[confirm_write_domain] 经系统确认框授权该目录：{shown}");
-    } else {
-        eprintln!("[confirm_write_domain] 未授权（{answer:?}）：{shown}");
-    }
-    Ok(allowed)
+    record_approved_root(&state, &app_dir, &canon)?;
+    eprintln!(
+        "[confirm_write_domain] 经 App 内确认授权该目录：{}",
+        human_root_path(&canon)
+    );
+    Ok(())
 }
 
 /// `confirm_write_domain` 的**落点闸**（纯函数，可单测）：只有"此刻在盘上确实是一个文件夹、
@@ -923,7 +931,7 @@ fn confirm_dialog_description(raw: &Path, canon: &Path) -> String {
         format!("{raw_shown}\n（登记为：{canon_shown}）")
     };
     format!(
-        "{head}\n\n按下「是」之后，编辑器可以修改这个文件夹里的文件（含它的子目录）。\n\
+        "{head}\n\n确认之后，编辑器可以修改这个文件夹里的文件（含它的子目录）。\n\
          备份、作者工作区与未保存快照仍写在编辑器自己的文件夹里。"
     )
 }
@@ -1993,60 +2001,60 @@ async fn revoke_workspace_root(
     Ok(())
 }
 
-/// 「允许编辑器写入这个附加根」——**原生是/否确认框**与登记绑在同一条命令内
-/// （EDW-WS-MODEL 第三格：多根工作区按根声明能力）。
+/// 「允许编辑器写入这个附加根」的**两段式**（2026-12-11 去原生弹窗批；原先是原生是/否框
+/// 与登记同命令，EDW-WS-MODEL 第三格）。`describe_extra_root` 只校验并交出血，
+/// [`confirm_extra_root`] 在作者于 App 内确认后登记；两道闸（[`confirm_target_guard`] /
+/// [`extra_root_guard`]）在**登记那一刻**都会再跑一遍——对话框开着时目录被删 / 换成卷根 /
+/// 换到受保护目录下，都会 fail-closed。
 ///
-/// 与会话级附加根的关系：附加根默认只是浏览 / 检索 / 监视根（不进写允许域，
-/// 文件树根头那枚「只读」标签就是这条事实）。作者要把其中一根升成可写时，
-/// 仍旧只走铁律 6 的法定形态——**授权凭对话框里那一次点击，不凭 JS 递来的字符串**：
-/// 本命令拿路径只用来"给作者看落在哪"，按下「是」才 `push_extra_root` +
-/// `record_approved_root` 并整表落盘；按下「否」/关掉 ⇒ 内存与磁盘一个字节不动。
-///
-/// 弹框前两道闸（都失败即不弹、不登记）：
-/// 1. [`confirm_target_guard`]：此刻确实是文件夹、且不是一整卷根；
-/// 2. [`extra_root_guard`]：与调用方递来的受保护根（游戏目录 / 口上域 / 存档）
-///    **双向重叠**即拒——游戏目录必须保持只读，附加根也不例外。
+/// 与会话级附加根的关系不变：附加根默认只是浏览 / 检索 / 监视根（不进写允许域，
+/// 文件树根头那枚「只读」标签就是这条事实）；作者把其中一根升成可写时，按下 App 内
+/// 确认框的「允许写入」才 `push_extra_root` + `record_approved_root` 并整表落盘。
+#[tauri::command]
+async fn describe_extra_root(
+    root: String,
+    forbid_roots: Option<Vec<String>>,
+) -> Result<WriteDomainPromptDto, String> {
+    if is_unc_like(&root) {
+        return Err(format!("这个文件夹不能是网络路径（{root}）"));
+    }
+    let forbid = forbid_roots_of(forbid_roots);
+    let target = PathBuf::from(&root);
+    run_blocking("describe_extra_root", move || {
+        let canon = canonicalize_deep(&target)
+            .map_err(|e| format!("找不到这个文件夹：{}（{e}）", target.display()))?;
+        confirm_target_guard(&canon)?;
+        extra_root_guard(&canon, &forbid)?;
+        Ok::<WriteDomainPromptDto, String>(WriteDomainPromptDto {
+            path: human_root_path(&canon),
+            description: confirm_dialog_description(&target, &canon),
+        })
+    })
+    .await
+}
+
+/// 作者在 App 内确认之后的登记半边：复查两道闸 → 两份清单 → 落盘 → 作废规范化备忘录。
 #[tauri::command]
 async fn confirm_extra_root(
     app: tauri::AppHandle,
     state: tauri::State<'_, WriteDomainState>,
     root: String,
     forbid_roots: Option<Vec<String>>,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     use tauri::Manager;
     if is_unc_like(&root) {
         return Err(format!("这个文件夹不能是网络路径（{root}）"));
     }
-    let forbid: Vec<PathBuf> = forbid_roots
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|f| !f.trim().is_empty())
-        .map(PathBuf::from)
-        .collect();
+    let forbid = forbid_roots_of(forbid_roots);
     let target = PathBuf::from(&root);
-    let (canon, description) = run_blocking("confirm_extra_root", move || {
+    let canon = run_blocking("confirm_extra_root", move || {
         let canon = canonicalize_deep(&target)
             .map_err(|e| format!("找不到这个文件夹：{}（{e}）", target.display()))?;
         confirm_target_guard(&canon)?;
         extra_root_guard(&canon, &forbid)?;
-        Ok::<(PathBuf, String), String>((canon.clone(), confirm_dialog_description(&target, &canon)))
+        Ok::<PathBuf, String>(canon)
     })
     .await?;
-    let answer = rfd::AsyncMessageDialog::new()
-        .set_level(rfd::MessageLevel::Info)
-        .set_title("允许编辑器写入这个文件夹？")
-        .set_description(description)
-        .set_buttons(rfd::MessageButtons::YesNo)
-        .show()
-        .await;
-    if !matches!(answer, rfd::MessageDialogResult::Yes) {
-        eprintln!(
-            "[confirm_extra_root] 未授权（{answer:?}）：{}",
-            human_root_path(&canon)
-        );
-        return Ok(false);
-    }
-    // 对话框与登记住在同一条命令内：按「是」才进两份清单并落盘
     let snapshot = {
         let mut guard = state
             .extra_roots
@@ -2063,11 +2071,20 @@ async fn confirm_extra_root(
     record_approved_root(&state, &app_dir, &canon)?;
     invalidate_canon_roots(&state);
     eprintln!(
-        "[confirm_extra_root] 经系统确认框授权附加根：{}（常驻根共 {} 个）",
+        "[confirm_extra_root] 经 App 内确认授权附加根：{}（常驻根共 {} 个）",
         human_root_path(&canon),
         snapshot.len()
     );
-    Ok(true)
+    Ok(())
+}
+
+/// `forbid_roots` 的收口：去空串、转 PathBuf（两侧命令共用，判定口径不变）。
+fn forbid_roots_of(list: Option<Vec<String>>) -> Vec<PathBuf> {
+    list.unwrap_or_default()
+        .into_iter()
+        .filter(|f| !f.trim().is_empty())
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// 附加根的落点闸（纯函数，可单测）：与任一受保护根双向重叠 ⇒ 拒，且**在弹框之前**。
@@ -5174,7 +5191,8 @@ pub fn run() {
             choose_file,
             choose_workspace_root,
             revoke_workspace_root,
-            // 附加根逐根授权（EDW-WS-MODEL 第三格）：升可写走确认框，收窄走幂等撤销
+            // 附加根逐根授权（EDW-WS-MODEL 第三格）：升可写先 describe 出血、App 内确认后登记，收窄走幂等撤销
+            describe_extra_root,
             confirm_extra_root,
             revoke_extra_root,
             pick_directory,
@@ -5187,6 +5205,7 @@ pub fn run() {
             git_ops::git_diff,
         git_ops::clone_repository,
             register_write_domain,
+            describe_write_domain,
             confirm_write_domain,
             clear_write_domain,
             encode_string,
@@ -5203,6 +5222,7 @@ pub fn run() {
             launcher::commands::launcher_instance_remove,
             launcher::commands::launcher_instance_duplicate,
             launcher::commands::launcher_instance_open_folder,
+            launcher::commands::launcher_trust_describe,
             launcher::commands::launcher_trust_executable,
             launcher::commands::launcher_start,
             launcher::commands::launcher_stop,
@@ -5681,7 +5701,7 @@ mod write_domain_tests {
         assert_eq!(list.len(), 2);
     }
 
-    /* -------- 原生确认框那一跳（confirm_write_domain 的纯判定半边，2026-10-28 出路批） -------- */
+    /* -------- 确认框那一跳（confirm_write_domain 的纯判定半边，2026-10-28 出路批） -------- */
 
     /// 落点闸正向：一个此刻在盘上的文件夹才配弹框
     #[test]
@@ -5739,7 +5759,7 @@ mod write_domain_tests {
             !body.contains("登记为"),
             "同一个目录的两种写法不该补第二行：{body}"
         );
-        assert!(body.contains("按下「是」"), "正文要说清点下去会发生什么：{body}");
+        assert!(body.contains("确认之后"), "正文要说清点下去会发生什么：{body}");
         // raw 指向另一个目录 ⇒ 必须把实际登记的那一枚逐字写出来（授权对象看得见）
         let other = mkdir(&temp_root("confirm-desc-other"));
         let body2 = confirm_dialog_description(&other, &canon);

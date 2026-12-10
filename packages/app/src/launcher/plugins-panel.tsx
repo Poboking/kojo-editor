@@ -723,7 +723,7 @@ export function PluginsPanel({ service, instanceId, onPickArchive }: PluginsPane
                 <p className="launcher-plugins-gate-title">来源与信任</p>
                 <p className="launcher-plugins-hint">
                   作者：{install.plan.manifest.author ?? '未声明'} · 外部 ZIP 未验签（首版没有签名验证）。
-                  风险无法归类的插件还会在 core 侧被原生确认框再拦一次（未获确认会被拒）。
+                  风险无法归类的插件还会在 core 侧再拦一次（未勾选高风险确认会被拒）。
                 </p>
               </div>
 

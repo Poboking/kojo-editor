@@ -315,9 +315,39 @@ export const launcherBridge: LauncherHostBridge & ContentHostCommands & SaveHost
 
   /* ---- 信任 ---- */
 
-  /** 哈希与原生确认框都在宿主命令内；本层不传哈希、也没有跳过确认的开关 */
-  trustExecutable: (instanceId: string) =>
-    call<ExecutableTrust>('launcher_trust_executable', { instanceId }),
+  /**
+   * 哈希由宿主算（`launcher_trust_describe`），确认框是 App 自己的 `.modal`（2026-12-11
+   * 去原生弹窗批）——正文里的路径 / 大小 / SHA-256 全部来自宿主；作者点「信任并继续」后
+   * 才走 `launcher_trust_executable`，宿主复算并与对话框里那枚摘要逐字比较。
+   * 取消 = 抛 `LAUNCHER_TRUST_CANCELLED`（UI 照旧停在未信任态，不启动、不自动重试）。
+   */
+  trustExecutable: async (instanceId: string): Promise<ExecutableTrust> => {
+    const prompt = await call<{
+      path: string;
+      text: string;
+      sha256: string;
+      size: number;
+    }>('launcher_trust_describe', { instanceId });
+    const { askConfirm } = await import('../ui/app-confirm');
+    const accepted = await askConfirm({
+      title: '确认信任这个程序',
+      message: prompt.text,
+      confirmLabel: '信任并继续',
+      cancelLabel: '取消',
+    });
+    if (!accepted) {
+      throw new LauncherBridgeError(
+        'LAUNCHER_TRUST_CANCELLED',
+        '已取消信任确认，可执行文件未获信任',
+        prompt.path,
+        false,
+      );
+    }
+    return call<ExecutableTrust>('launcher_trust_executable', {
+      instanceId,
+      expectedSha256: prompt.sha256,
+    });
+  },
 
   /* ---- 进程 ---- */
 

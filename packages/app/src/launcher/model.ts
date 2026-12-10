@@ -202,7 +202,7 @@ export interface StartStopControls {
 /**
  * 详情页在飞的动作。
  *
- * `trust` 是「信任并启动」的第一步（宿主原生确认框）：它算**忙碌**——
+ * `trust` 是「信任并启动」的第一步（App 内确认框）：它算**忙碌**——
  * 确认框开着的时候再点一次启动会开出第二个框，用户会以为第一次没生效。
  */
 export type LauncherPending = 'start' | 'stop' | 'trust' | null;
@@ -251,7 +251,7 @@ const NEXT_STEP_BY_CODE: Readonly<Record<string, string>> = {
   LAUNCHER_INSTANCE_NOT_FOUND: '这个实例可能已被删除；回到列表点「刷新」重新读取实例库。',
   LAUNCHER_INSTANCE_BUSY: '等当前操作结束（状态点变成「运行中」或「未运行」）再点一次。',
   LAUNCHER_INSTANCE_NOT_READY: '看下方的详情：实例可能还在复制，或已被标记为「已损坏」。',
-  LAUNCHER_TRUST_REQUIRED: '按弹出的系统确认框批准这个程序，然后再启动。',
+  LAUNCHER_TRUST_REQUIRED: '在确认框里点「信任并继续」批准这个程序，然后再启动。',
   LAUNCHER_TRUST_CHANGED: '程序在确认之后被改动过；先重新确认，再启动。',
   LAUNCHER_EXECUTABLE_INVALID: '启动目标必须是游戏目录内的可执行文件；到实例设置里换回正确目标。',
   LAUNCHER_RUNTIME_MISSING: '先安装或登记所需的运行时，再启动。',
@@ -512,7 +512,7 @@ export function detailFacts(
   const trust: FactRow[] = [
     {
       label: '确认状态',
-      value: trustRecord === null ? '尚未确认（首次启动会弹系统确认框）' : '已通过系统对话框确认',
+      value: trustRecord === null ? '尚未确认（首次启动会弹确认框）' : '已在确认框里批准',
       tone: trustRecord === null ? 'warn' : 'ok',
     },
     { label: '程序哈希', value: shortHash(trustRecord?.sha256 ?? null) },
@@ -547,7 +547,7 @@ export function detailHeadline(instance: LauncherInstance, status: ProcessStatus
   if (status?.state === 'running') return '游戏正在运行，停止后可以继续编辑。';
   if (instance.state === 'preparing') return '实例正在准备（可能需要复制文件），完成前不能启动。';
   if (instance.state === 'broken') return '实例已损坏：先修复目录或重新创建，再启动。';
-  if (instance.executableTrust === null) return '首次启动前需要确认目标程序（会弹系统确认框）。';
+  if (instance.executableTrust === null) return '首次启动前需要确认目标程序（会弹确认框）。';
   return '可以启动。';
 }
 
@@ -914,9 +914,9 @@ export function launchPlan(
 }
 
 /**
- * 原生确认框被取消 / 信任命令失败时的一行说明。
+ * 确认框被取消 / 信任命令失败时的一行说明。
  *
- * **契约缺口**：取消语义没有专用错误码（宿主在对话框取消时回什么没写死）。
+ * **契约缺口**：取消语义早先没有专用错误码（取消现在由 JS 侧回 `LAUNCHER_TRUST_CANCELLED`；旧路径仍按原文兜底）。
  * 所以这里两条都认：码里带 `CANCEL` 视为取消，其余把原文带出来。
  * 两种情况共同的下一步一样——**不启动、不自动重试**（重试只会再弹一次框）。
  */
@@ -933,7 +933,7 @@ export function describeTrustInterruption(error: unknown): TrustInterruption {
   return {
     cancelled,
     note: cancelled
-      ? '已取消系统确认框：目标程序仍未确认，这次没有启动游戏，也不会自动重试。'
+      ? '已取消确认框：目标程序仍未确认，这次没有启动游戏，也不会自动重试。'
       : `信任没有完成${detail}：目标程序仍未确认，这次没有启动游戏。确认后可以再点一次。`,
   };
 }
@@ -1096,7 +1096,7 @@ const LAUNCH_ADVICE_BY_CODE: Readonly<Record<string, LaunchErrorAdvice>> = {
     heading: '目标程序在确认之后被改动过',
     explanation:
       '系统只信任你确认过的那一份程序：文件一变，旧的确认就作废（这是防替换的第一道闸）。',
-    nextStep: '点「信任并启动」重新走一次系统确认框；确认通过后才会启动。',
+    nextStep: '点「信任并启动」重新走一次确认框；确认通过后才会启动。',
   },
   LAUNCHER_EXECUTABLE_INVALID: {
     heading: '启动目标不合法',

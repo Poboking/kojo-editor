@@ -113,7 +113,7 @@ export interface Props {
   onRemoveExtraRoot?: (dir: string) => void;
   /**
    * 附加根逐根授权（EDW-WS-MODEL 第三格）：根头那枚「可写 / 只读」标签在**附加根**上
-   * 变成按钮——只读 ⇒ 点一下升可写（宿主弹系统确认框，对话框即授权）；可写 ⇒ 点一下
+   * 变成按钮——只读 ⇒ 点一下升可写（App 内确认框里点「允许写入」才生效）；可写 ⇒ 点一下
    * 改回只读。缺省 ⇒ 仍旧只是标签（旧渲染方零改动，不摆点了没反应的按钮）。
    */
   onGrantRootWrite?: (dir: string) => void;

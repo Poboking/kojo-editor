@@ -257,8 +257,8 @@ describe('启动 / 停止按钮', () => {
 /* ------------------------------ 错误：码与原文都不改写 ------------------------------ */
 
 describe('错误码 → 下一步建议（不是话术翻译）', () => {
-  it('信任缺失指向系统确认框', () => {
-    expect(launcherErrorHint('LAUNCHER_TRUST_REQUIRED')).toContain('系统确认框');
+  it('信任缺失指向确认框', () => {
+    expect(launcherErrorHint('LAUNCHER_TRUST_REQUIRED')).toContain('确认框');
     expect(launcherErrorHint('LAUNCHER_TRUST_CHANGED')).toContain('先重新确认');
   });
 

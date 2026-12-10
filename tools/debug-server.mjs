@@ -933,7 +933,7 @@ function isLoopbackOrigin(origin) {
 export const SUPPORTED_COMMANDS = Object.freeze([
   'app_data_dir', 'append_frontend_log', 'cancel_search', 'choose_directory', 'choose_file',
   'choose_workspace_root', 'clear_write_domain', 'confirm_write_domain', 'copy_file', 'create_dir_exclusive',
-  'create_file_exclusive', 'encode_string', 'ensure_dir',
+  'create_file_exclusive', 'describe_extra_root', 'describe_write_domain', 'encode_string', 'ensure_dir',
   'export_file', 'list_dir', 'market_device_token', 'market_download', 'market_extract',
   'market_fetch_text', 'market_publish', 'open_url_external', 'path_exists', 'read_file_bytes_raw',
   'pick_directory', 'pick_save_path', 'read_files_raw', 'register_write_domain', 'remove_dir', 'remove_file', 'rename_path',
@@ -987,6 +987,7 @@ export const MIRROR_GAP_COMMANDS = Object.freeze({
   launcher_instance_remove: '删实例（含 delete_files / keep_backups）是破坏性落盘操作，web 模式连实例都没有',
   launcher_instance_duplicate: '复制实例目录树要真实 launcher 根布局',
   launcher_instance_open_folder: '在系统文件管理器里打开实例目录，是操作系统外壳能力',
+  launcher_trust_describe: '算实例可执行文件摘要并出确认框正文，依赖桌面壳的实例布局与信任表',
   launcher_trust_executable: '把实例可执行文件登记进信任表，这份安全库只存在于桌面壳',
 
   // 启动器 · 进程控制（挂起创建 / Job 收尸 / 日志泵）
@@ -1027,8 +1028,8 @@ export const MIRROR_GAP_COMMANDS = Object.freeze({
   launcher_task_list: '在跑的长任务由 Rust 侧任务表持有（任务由 plan / backup 等命令派生）',
   launcher_task_cancel: '取消长任务要按 task_id 收回桌面壳的任务句柄',
 
-  // 附加根逐根授权（第三张表 launcher/approvals.json）：原生目录对话框 + 磁盘落盘，web 模式没有这套运行时
-  confirm_extra_root: '升可写要弹原生目录对话框并原子写第三张授权表 approvals.json，web 调试宿只按 policy 自动应答、没有那份授权表',
+  // 附加根逐根授权（第三张表 launcher/approvals.json）：授权表与落盘只在桌面壳，web 模式没有
+  confirm_extra_root: '升可写要原子写第三张授权表 approvals.json，web 调试宿没有那份授权表（确认框在 App 里，但登记腿给不出）',
   revoke_extra_root: '降回只读要改第三张授权表 approvals.json（桌面壳持有），web 模式没有那份落盘',
   // 冷启动 CLI 路径接收：真实进程 argv 只在桌面壳里，web 模式没有 CLI 启动面
   cli_take_open_paths: '冷启动从宿主进程 argv 领打开路径，web 调试宿没有 CLI 启动参数这条通道',
@@ -1429,14 +1430,47 @@ export async function createDebugServer(options) {
       }
     },
     /**
-     * 「允许编辑器写入这个文件夹」那枚**原生是/否确认框**的调试宿对应物（2026-10-28 出路批）。
-     * 调试宿没有原生确认框，也不该在这里长出第二条授权腿 ⇒ **恒回 `false`**（等于作者按了「否」）：
-     * 不登记、写域一格都不扩大（安全面不变式见 docs/DEBUG-MODE.md §五.9——对话框只做自动应答
-     * policy，不发放可写许可）。页面拿到 false 后保持只读 + 错误条仍在，与真壳上拒授权同形。
+     * App 内确认框的"描述半边"（2026-12-11 去原生弹窗批）：只校验落点并交回路径 + 后果说明，
+     * 不登记、不扩大写域。页面拿到它才能把框画出来；真正登记仍由页面调 `confirm_write_domain`，
+     * 而 web 调试宿对那一条**恒回 false**（见下）⇒ 框点「允许写入」也不会长出授权腿。
+     */
+    describe_write_domain: async (args) => {
+      const root = norm(args?.root);
+      const st = await fs.stat(root).catch(() => null);
+      if (st === null || !st.isDirectory()) throw new HostError(`找不到这个项目文件夹：${root}`);
+      if (path.parse(root).root === root) {
+        throw new HostError(`写入确认取消：不能把整个磁盘根 ${root} 交给编辑器写入`);
+      }
+      return {
+        path: root,
+        description:
+          '确认之后，编辑器可以修改这个文件夹里的文件（含它的子目录）。\n' +
+          '备份、作者工作区与未保存快照仍写在编辑器自己的文件夹里。',
+      };
+    },
+    describe_extra_root: async (args) => {
+      const root = norm(args?.root);
+      const st = await fs.stat(root).catch(() => null);
+      if (st === null || !st.isDirectory()) throw new HostError(`找不到这个文件夹：${root}`);
+      if (path.parse(root).root === root) {
+        throw new HostError(`写入确认取消：不能把整个磁盘根 ${root} 交给编辑器写入`);
+      }
+      return {
+        path: root,
+        description:
+          '确认之后，编辑器可以修改这个文件夹里的文件（含它的子目录）。\n' +
+          '备份、作者工作区与未保存快照仍写在编辑器自己的文件夹里。',
+      };
+    },
+    /**
+     * 「允许编辑器写入这个文件夹」的调试宿对应物（2026-10-28 出路批；2026-12-11 框搬进 App）。
+     * 调试宿没有授权表，也不该在这里长出第二条授权腿 ⇒ **恒回 `false`**（等于作者按了「取消」）：
+     * 不登记、写域一格都不扩大（安全面不变式见 docs/DEBUG-MODE.md §五.9）。
+     * 页面拿到 false 后保持只读 + 错误条仍在，与真壳上拒授权同形。
      */
     confirm_write_domain: async (args) => {
       log(
-        `[debug-host] confirm_write_domain：无原生确认框可弹 ⇒ 如实拒（写域未扩大）：${norm(args?.root ?? '')}`,
+        `[debug-host] confirm_write_domain：web 调试宿没有写域授权表 ⇒ 如实拒（写域未扩大）：${norm(args?.root ?? '')}`,
       );
       return false;
     },

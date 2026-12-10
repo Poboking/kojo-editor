@@ -19,7 +19,7 @@ import {
  * ⇒ `register_write_domain` 被拒、Rust 写域停在"仅应用数据目录可写"，而旧代码紧接着那行
  * `setWritable(approved !== null && !approvalMismatch)` 仍按 TS 那份把 UI 翻成"能编辑"——
  * 徽章说能写、保存按钮可点，点下去只回一句域外拒绝。**准入门是对的**，本批不放宽写域，
- * 只把 UI 的答复钉回同一个事实，并给出唯一合法出路（原生是/否确认框，2026-10-28 出路批）。
+ * 只把 UI 的答复钉回同一个事实，并给出唯一合法出路（App 内确认框，2026-10-28 出路批 / 2026-12-11 去原生框批）。
  *
  * 测法照 `project-close.test.ts`：假 deps / 假 invoke，零 React、不起壳。
  */
@@ -78,7 +78,7 @@ describe('admitProjectWriteDomain：注册被拒 ⇒ 可写态必须退到只读
     expect(a.error?.message).toContain('这个项目文件夹眼下不能写入');
     expect(a.error?.message).toContain(REFUSED_REASON);
     expect(a.error?.action?.label).toBe(writeDomainRedeliverLabel);
-    expect(a.error?.action?.title).toBe('系统里弹出的确认框会逐字写出这个文件夹的位置；按下「是」编辑器才可以往里写');
+    expect(a.error?.action?.title).toBe('确认框会逐字写出这个文件夹的位置；点「允许写入」之后编辑器才可以往里写');
   });
 
   it('那颗按钮不是死按钮：run 叫得响调用方注入的执行体', async () => {
@@ -141,9 +141,9 @@ describe('isProjectWritableOf：可写态的唯一判定（两份事实必须同
   });
 });
 
-describe('redeliverProjectWriteDomain：错误条上那颗按钮的出路（原生确认框即授权）', () => {
+describe('redeliverProjectWriteDomain：错误条上那颗按钮的出路（App 内确认框即授权）', () => {
   function makeRedeliver(opts: {
-    /** 原生是/否确认框的应答：true = 作者按下「是」 */
+    /** 确认框的应答：true = 作者点「允许写入」 */
     allowed?: boolean;
     dialogThrows?: Error;
     register?: (root: string) => Promise<void>;
@@ -256,15 +256,17 @@ describe('接线面：openProject 必须走这份判定，不许再按单侧记�
   });
 
   /**
-   * 出路那一条腿的形状（2026-10-28 出路批）：被拒后走**原生是/否确认框**（`confirm_write_domain`，
-   * 框里逐字写落点、按下「是」由宿主登记），不再走系统选目录框——作者从「最近项目 / 恢复会话」
-   * 开进来时，选目录框要他把同一个深目录重新导航一遍，等于把出路藏在迷宫里。
-   * 本文件里那条腿仍然只有"宿主确认 + 再登记一次"这一种形态：前端不新造授权路。
+   * 出路那一条腿的形状（2026-10-28 出路批；2026-12-11 框搬进 App）：被拒后走**App 内确认框**
+   * （`describe_write_domain` 交回落点 → 作者点「允许写入」→ `confirm_write_domain` 复查并登记），
+   * 不再走系统选目录框——作者从「最近项目 / 恢复会话」开进来时，选目录框要他把同一个深目录
+   * 重新导航一遍，等于把出路藏在迷宫里。本文件里那条腿仍然只有"确认 + 再登记一次"这一种形态：
+   * 前端不新造授权路，确认编排收在懒加载的 `write-domain-prompt`。
    */
-  it('出路走 confirm_write_domain，不再invoke选目录框', () => {
+  it('出路走 App 内确认 + confirm_write_domain，不再invoke选目录框', () => {
     const src = sessionSrc();
-    expect(src).toContain("invoke<boolean>('confirm_write_domain', { root })");
+    expect(src).toContain("await import('./write-domain-prompt')");
     expect(src).toContain('confirm: confirmWriteDomainGrant');
+    expect(src).not.toContain("invoke<boolean>('confirm_write_domain'");
     expect(src).not.toContain("invoke<string | null>('choose_directory'");
     expect(src).not.toContain('chooseDirectory:');
   });

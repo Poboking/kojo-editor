@@ -13,6 +13,7 @@
 import type { Kernel } from '@kojo/kernel';
 import { invoke } from '../bridge/invoke';
 import { grantFolderWrite, type FolderWriteGrant } from './folder-write-auth';
+import { askWriteDomainGrant } from './write-domain-prompt';
 
 export interface FolderSessionAuthDeps {
   readonly kernel: Kernel;
@@ -35,7 +36,7 @@ function inFlightKey(dir: string): string {
  * 走一次「允许编辑此文件夹」；成功时摇一声可写性门铃（编辑器 readOnly 与标签色轨吃它）。
  *
  * **在途闸**（2026-12-10 真壳实拍）：连点状态栏徽章、或徽章与「去授权」通知同拍按下，
- * 会各走一趟 `grantFolderWrite` ⇒ 两枚一模一样的原生确认框叠着弹（Windows 上要连按两次「是」）。
+ * 会各走一趟 `grantFolderWrite` ⇒ 两枚一模一样的确认框叠着弹（要连点两次「允许写入」）。
  * 授权是单向副作用动作：同一个根在途时第二趟并回第一趟，不排队、不重弹、不补通知。
  *
  * 闸只罩住「弹框 → 登记 → 装写根」这一段（`grantFolderWrite` 全程）：
@@ -65,7 +66,7 @@ function runGrant(deps: FolderSessionAuthDeps): Promise<FolderWriteGrant> {
       // 数据目录问不出 ⇒ 那一条不参与判定（只用于"拒绝授权自己的数据目录"这一句）
       appDataDir: await kernel.io.appDataDir().catch(() => null),
     }),
-    confirm: (root) => invoke<boolean>('confirm_write_domain', { root }),
+    confirm: (root) => askWriteDomainGrant(root),
     register: (root) => invoke<null>('register_write_domain', { root }).then(() => undefined),
     armWritableRoots: (roots) => {
       if (typeof kernel.setSessionWriteRoots !== 'function') {

@@ -392,14 +392,14 @@ describe('启动按钮的形态：未信任 ⇒「信任并启动」', () => {
     expect(launchPlan(instance(), inspection()).blockedReason).toBeNull();
   });
 
-  it('原生确认框取消：一行说明、不启动、不重试', () => {
+  it('确认框取消：一行说明、不启动、不重试', () => {
     const cancelled = describeTrustInterruption({
       code: 'LAUNCHER_TRUST_CANCELLED',
       message: '用户取消了确认',
       retryable: false,
     });
     expect(cancelled.cancelled).toBe(true);
-    expect(cancelled.note).toContain('已取消系统确认框');
+    expect(cancelled.note).toContain('已取消确认框');
     expect(cancelled.note).toContain('不会自动重试');
 
     const failed = describeTrustInterruption(new Error('dialog closed'));
@@ -485,7 +485,7 @@ describe('四类启动错误：人话 + 下一步（码与原文不改写）', (
     const advice = launchErrorAdvice('LAUNCHER_TRUST_CHANGED');
     expect(advice?.heading).toContain('确认之后被改动');
     expect(advice?.explanation).toContain('文件一变');
-    expect(advice?.nextStep).toContain('重新走一次系统确认框');
+    expect(advice?.nextStep).toContain('重新走一次确认框');
   });
 
   it('目标程序不合法：说清路径规则与改候选的出口', () => {

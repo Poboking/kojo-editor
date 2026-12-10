@@ -155,8 +155,10 @@ describe('调试面 · dialogPolicy（只选取器一次性自动应答：choose
       'choose_workspace_root',
       'write_file_bytes',
       'pick_directory',
-      // 2026-10-28 出路批：那条**原生是/否确认框**就是授权本身——脚本能应答它＝脚本能签发写权限。
-      // 调试面因此永远不碰它；真壳里自动化要写链路就走已交付过的目录（PITFALLS §160/§161）。
+      // 2026-10-28 出路批 / 2026-12-11 框搬进 App：确认与登记就是授权本身——脚本能答它
+      // ＝脚本能签发写权限。调试面因此永远不碰它们；真壳里自动化要写链路就走已交付过的目录
+      // （PITFALLS §160/§161）。
+      'describe_write_domain',
       'confirm_write_domain',
       'register_write_domain',
     ]) {

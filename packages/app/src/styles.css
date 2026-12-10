@@ -507,6 +507,17 @@ textarea {
   font-size: var(--fs-2);
   line-height: 1.7;
 }
+/* App 内确认框的主体（路径 / 文件名 / 多行摘要）：路径可能很长，任何一处都能断行，
+   保留宿主给的换行——作者看到的是逐字落点，不是被截断的一句 */
+.modal .app-confirm-message {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .modal-actions {
   display: flex;
   justify-content: flex-end;

@@ -2914,7 +2914,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                     {isProjectRoot ? null : (() => {
                       /**
                        * 附加根逐根授权（EDW-WS-MODEL 第三格）：只有**附加根**且宿主给了落地通道时，
-                       * 这枚标签才是按钮——只读 ⇒ 升可写（宿主弹系统确认框，对话框即授权）；
+                       * 这枚标签才是按钮——只读 ⇒ 升可写（App 内确认框逐字写出路径，点「允许写入」才生效）；
                        * 可写 ⇒ 改回只读。其它角色（项目根 / 作品目录 / 存档）保持纯标签：
                        * 它们的可写性由授权记录决定，树里不给第二条改法。
                        */
@@ -2927,7 +2927,7 @@ const FileTreeBody = memo(function FileTreeBody({ project, index, onOpenFile, li
                           ? '你的作品目录：可直接保存'
                           : '这个根在写允许域内，可以直接保存'
                         : rootFolder?.role === 'extra'
-                          ? '附加根默认只读：点一下允许编辑器写入（走系统确认框）'
+                          ? '附加根默认只读：点一下允许编辑器写入（在确认框里点「允许写入」才生效）'
                           : '项目内容默认只读：写仍走项目授权域';
                       if (!togglable) {
                         return (

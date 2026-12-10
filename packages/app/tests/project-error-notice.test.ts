@@ -129,7 +129,7 @@ describe('ProjectErrorNotice：文案原样 + 可关闭', () => {
           onDismiss: () => undefined,
           action: {
             label: '允许编辑器写入这个文件夹',
-            title: '系统里弹出的确认框会逐字写出这个文件夹的位置；按下「是」编辑器才可以往里写',
+            title: '确认框会逐字写出这个文件夹的位置；点「允许写入」之后编辑器才可以往里写',
             run,
           },
         }),
@@ -141,7 +141,7 @@ describe('ProjectErrorNotice：文案原样 + 可关闭', () => {
     const fix = box?.querySelector('.toast-action') as HTMLButtonElement | null;
     expect(fix).not.toBeNull();
     expect(fix?.textContent).toBe('允许编辑器写入这个文件夹');
-    expect(fix?.title).toBe('系统里弹出的确认框会逐字写出这个文件夹的位置；按下「是」编辑器才可以往里写');
+    expect(fix?.title).toBe('确认框会逐字写出这个文件夹的位置；点「允许写入」之后编辑器才可以往里写');
     await act(async () => {
       fix!.click();
     });

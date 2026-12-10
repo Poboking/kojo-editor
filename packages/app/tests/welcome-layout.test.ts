@@ -75,7 +75,7 @@ describe('欢迎页 · 卡片', () => {
     expect(html).toContain('aria-label="开始工作"');
     expect(html).toContain('任意文件夹先按普通文件夹打开，再尝试识别游戏');
     // EDW-P0-AUTH（2026-12-01）：不再说"不会自动授予写权限"这种没有下文的死路——
-    // 只读态有确定入口（状态栏徽章 → 原生确认框），文案必须指向它。
+    // 只读态有确定入口（状态栏徽章 → App 内确认框），文案必须指向它。
     expect(html).toContain('允许编辑器写入这个文件夹');
     expect(html).not.toContain('不会自动授予写权限');
     expect(html).not.toContain('打开目录即自动识别游戏');

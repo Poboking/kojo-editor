@@ -126,8 +126,9 @@ fn approve_once(host: &LauncherHost, root: &Path) {
 
 /// 建一份可启动的实例（shared，exe = 测试二进制），并**直接写信任记录**。
 ///
-/// 生产路径里信任只能由原生对话框产生（`trust::make_trust` 只在 `launcher_trust_executable`
-/// 里被调用）；测试没有对话框，只能在这里模拟"用户点了是"。记录形状与生产逐字相同。
+/// 生产路径里信任只能由作者的确认动作产生（`trust::make_trust` 只在 `launcher_trust_executable`
+/// 里被调用；2026-12-11 起确认框是 App 自己的 `.modal`）；测试没有对话框，只能在这里模拟
+/// "用户点了信任"。记录形状与生产逐字相同。
 fn make_launch_instance(
     host: &Arc<LauncherHost>,
     id: &str,
@@ -171,7 +172,7 @@ fn make_launch_instance(
     let target = super::process::resolve_executable(&instance, &game_root)?;
     let digest = trust::sha256_file(&target)?;
     instance.executable.sha256 = Some(digest.sha256.clone());
-    instance.executable_trust = Some(trust::make_trust(&digest, "2026-01-01T00:00:00Z"));
+    instance.executable_trust = Some(trust::make_trust(&digest, "2026-01-01T00:00:00Z", "app-dialog"));
     host.layout.ensure_instance_dirs(id)?;
     store::save_instance(&host.layout, &instance)?;
     let mut registry = store::load_registry(&host.layout)?;
@@ -660,8 +661,8 @@ fn trust_change_is_detected_by_hash() {
     let file = app.join("program.exe");
     std::fs::write(&file, b"first").unwrap();
     let digest = trust::sha256_file(&file).unwrap();
-    let record = trust::make_trust(&digest, "2026-01-01T00:00:00Z");
-    assert_eq!(record.approved_by, "native-dialog");
+    let record = trust::make_trust(&digest, "2026-01-01T00:00:00Z", "app-dialog");
+    assert_eq!(record.approved_by, "app-dialog");
     trust::verify_trust(Some(&record), &digest).unwrap();
 
     std::fs::write(&file, b"second").unwrap();

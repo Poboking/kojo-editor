@@ -16,9 +16,9 @@ import type { ProjectErrorAction, ProjectErrorBar } from './project-error-notice
  * 本模块因此把两件事收在一处：
  * 1. `isProjectWritableOf` —— 可写态的**唯一判定**：TS 批准记录 ∧ 宿主交付事实，宿主没给就
  *    是 false（状态收敛，UI 不再表演"能编辑"）；
- * 2. `redeliverProjectWriteDomain` —— 被拒后的**唯一出路**：弹一次原生是/否确认框，框里逐字写着
- *    这个项目文件夹的落点，作者按下「是」由宿主登记为准入根（确认即授权，形态照铁律 6 的
- *    `exportFile`：对话框与授权绑在宿主同一条命令内，JS 没有"跳过确认直接登记"的通道）。
+ * 2. `redeliverProjectWriteDomain` —— 被拒后的**唯一出路**：弹一次 App 内确认框（2026-12-11
+ *    去原生弹窗批；框里逐字写着这个项目文件夹的落点），作者点「允许写入」后由宿主登记为准入根
+ *    （确认即授权；宿主在 describe / confirm 两段各跑一次落点闸，JS 没有"绕开校验直接登记"的口子）。
  *    前端**不**自己比对目录（不复制那份判定，免得再长出第三份答案），宿主不认就照旧被拒、错误条仍在。
  *
  * 零 React、零桥 import：IPC 与对话框全部由调用方注入 ⇒ 单测拿假 invoke 就能钉住全部分支。
@@ -78,7 +78,7 @@ export function saveBlockedByHostWriteDomain(path: string): boolean {
 }
 
 /**
- * 出路动作与原生确认框的标题共用同一个名字：作者按下按钮后，系统框里问的就是按钮说的那件事。
+ * 出路动作与确认框标题共用同一个名字：作者按下按钮后，App 内确认框问的就是按钮说的那件事。
  * （守卫用例按"文件 + 逐字片段 + 处数"钉这句话，本文件里字面量只许出现一次——
  * 下面的保存停用句用插值引用它，不重抄。）
  */
@@ -100,7 +100,7 @@ export function writeDomainRefusedMessage(fact: WriteDomainFact): string {
 export function writeDomainFixAction(run: () => void): ProjectErrorAction {
   return {
     label: writeDomainRedeliverLabel,
-    title: '系统里弹出的确认框会逐字写出这个文件夹的位置；按下「是」编辑器才可以往里写',
+    title: '确认框会逐字写出这个文件夹的位置；点「允许写入」之后编辑器才可以往里写',
     run,
   };
 }
@@ -197,9 +197,9 @@ export async function admitProjectWriteDomain(deps: AdmitProjectWriteDomainDeps)
 export interface RedeliverProjectWriteDomainDeps {
   readonly dir: string;
   /**
-   * 原生是/否确认框（**确认即授权**，2026-10-28 出路批）：框里逐字显示这个文件夹的落点，
-   * 登记动作与对话框绑在宿主同一条命令内（`confirm_write_domain`）。
-   * `true` = 作者按下「是」；`false` = 按下「否」或关掉窗口——宿主侧一个字节都不登记。
+   * App 内确认框（**确认即授权**，2026-12-11 去原生弹窗批）：框里逐字显示这个文件夹的落点，
+   * 作者点「允许写入」后宿主才登记（`confirm_write_domain` 会再跑一次落点闸）。
+   * `true` = 已确认并登记成功；`false` = 取消——宿主侧一个字节都不登记。
    */
   readonly confirm: (dir: string) => Promise<boolean>;
   readonly register: (root: string) => Promise<void>;
@@ -213,8 +213,8 @@ export interface RedeliverProjectWriteDomainDeps {
 }
 
 /**
- * 出路：弹一次系统确认框 → 作者把这个项目文件夹授权给宿主 → 再登记一次。
- * - 按下「否」/关掉 ⇒ 返回 null：调用方什么都不改，错误条仍在原地；
+ * 出路：宿主先 `describe_write_domain` 过落点闸 → App 内确认框 → 作者点「允许写入」→ `confirm_write_domain` 复查并登记。
+ * - 点「取消」/关掉 ⇒ 返回 null：调用方什么都不改，错误条仍在原地；
  * - 授权了但宿主仍不认（登记还是失败）⇒ 走下面的 refused 分支，错误条与按钮都还在。
  *   前端**不**自己比对目录（不复制那份判定，免得又长出第三份答案）。
  */

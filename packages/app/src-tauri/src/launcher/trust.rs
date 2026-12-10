@@ -3,8 +3,11 @@
 //! 两条不可协商的事实：
 //! - **哈希由宿主算**：命令签名里根本没有"哈希"这个参数，JS 传什么都不存在（不是忽略，
 //!   是无处可传）；每次启动前**复算**，与记录逐字比较，变化即 `LAUNCHER_TRUST_CHANGED`；
-//! - **确认由原生框给**：`approvedBy` 是固定字面量 `"native-dialog"`，由宿主在同一个命令内
-//!   弹框；对话框被取消 = 抛 `LAUNCHER_TRUST_REQUIRED`，不写记录、不放行。
+//! - **确认由宿主把关**：2026-12-11 去原生弹窗批后，确认框搬进 App 自己的 `.modal`——
+//!   `describe` 算哈希并把逐字可见的路径 / 摘要交给对话框，作者点「信任并继续」后
+//!   `launcher_trust_executable` **复算一次**并与对话框里那枚哈希比较，变化即拒；
+//!   `approvedBy` 固定字面量 `"app-dialog"`（旧记录仍可能是 `"native-dialog"`），
+//!   本模块没有别的构造入口。
 //!
 //! 本模块把"算哈希 / 拼确认文案 / 建记录"与"弹框"分开：前三件事是纯 IO + 纯字符串，
 //! 单测直接钉；弹框那一层只有命令会走（测试不可自动化，也不该被自动化）。
@@ -74,7 +77,7 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
     hex_lower(&hasher.finalize())
 }
 
-/// 原生确认框的正文。**把路径与哈希都摆出来**：用户看到的是"要运行哪个文件"。
+/// 确认框正文（App 内 `.modal` 的主体）。**把路径与哈希都摆出来**：用户看到的是"要运行哪个文件"。
 pub fn confirm_text(display_path: &Path, digest: &FileDigest) -> String {
     format!(
         "即将信任并允许启动这个程序：\n\n{}\n\n大小：{} 字节\nSHA-256：{}\n\n\
@@ -86,25 +89,13 @@ pub fn confirm_text(display_path: &Path, digest: &FileDigest) -> String {
     )
 }
 
-/// 原生确认框（宿主弹，JS 无法跳步）。用户点「否」/关窗 = `Ok(false)`。
-pub async fn confirm_native(title: &str, text: &str) -> LauncherResult<bool> {
-    let answer = rfd::AsyncMessageDialog::new()
-        .set_title(title)
-        .set_description(text)
-        .set_buttons(rfd::MessageButtons::YesNo)
-        .set_level(rfd::MessageLevel::Warning)
-        .show()
-        .await;
-    Ok(matches!(answer, rfd::MessageDialogResult::Yes))
-}
-
-/// 建信任记录。`approved_by` 写死 `"native-dialog"`——本结构体没有别的构造入口。
-pub fn make_trust(digest: &FileDigest, approved_at: &str) -> StoredTrust {
+/// 建信任记录。`approved_by` 由调用方给定（App 内确认框 = `"app-dialog"`）——本结构体没有别的入口。
+pub fn make_trust(digest: &FileDigest, approved_at: &str, approved_by: &str) -> StoredTrust {
     StoredTrust {
         sha256: digest.sha256.clone(),
         size: digest.size,
         approved_at: approved_at.to_string(),
-        approved_by: "native-dialog".to_string(),
+        approved_by: approved_by.to_string(),
     }
 }
 

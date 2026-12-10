@@ -226,7 +226,7 @@ pub struct StoredTrust {
     pub sha256: String,
     pub size: u64,
     pub approved_at: String,
-    /// 证明来源固定为宿主原生确认框（不接受其它来源）。
+    /// 证明来源固定为宿主在 App 内确认框之后写入（不接受其它来源）。
     pub approved_by: String,
 }
 

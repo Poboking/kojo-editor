@@ -880,7 +880,7 @@ export function createLauncherLegs(deps: McpLauncherDeps): Record<McpLauncherLeg
       ...expectObject(raw, 'launcher_start'),
       lifecycleNote:
         '校验链（实例就绪 → 程序合法 → 信任哈希 → 运行时 → 每实例锁）全在宿主；' +
-        '可执行文件信任只能由人经原生确认框授予（launcher_trust_executable 刻意不登记）',
+        '可执行文件信任只能由人经 App 内确认框授予（launcher_trust_executable 刻意不登记）',
     };
   };
 

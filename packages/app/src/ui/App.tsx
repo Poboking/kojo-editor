@@ -146,6 +146,7 @@ import { useShellOverlays } from './shell-overlays';
 // 右键菜单（1023 覆盖面批 · WP0）：根宿主 + 三层路由。App 只挂监听与宿主，
 // 面注册表与兜底策略都在各自模块里（供 13 个面并行接入）。
 import { ContextMenuHost, openContextMenu } from './context-menu-host';
+import { AppConfirmHost, askConfirm } from './app-confirm';
 import { buildContextMenuRoute } from './context-surfaces';
 import {
   chordEquals,
@@ -1441,19 +1442,21 @@ export function App(): ReactElement {
   );
 
   /**
-   * 附加根逐根授权（EDW-WS-MODEL 第三格）：**升可写走系统确认框**（`confirm_extra_root`：
-   * 对话框与登记同一条命令，铁律 6），**收窄走幂等撤销**（`revoke_extra_root`：不在清单里
-   * 就如实回 false，不报错）。两条都以宿主返回值说话，前端不自己猜结果。
+   * 附加根逐根授权（EDW-WS-MODEL 第三格）：**升可写走 App 内确认框**（2026-12-11 去原生弹窗批：
+   * `describe_extra_root` 校验并交回逐字落点 → 作者确认 → `confirm_extra_root` 复查并登记），
+   * **收窄走幂等撤销**（`revoke_extra_root`：不在清单里就如实回 false，不报错）。
+   * 两条都以宿主返回值说话，前端不自己猜结果。
    */
   const grantExtraRootWrite = useCallback(
     async (dir: string) => {
       if (!kernel) return;
       try {
-        const allowed = await invoke<boolean>('confirm_extra_root', {
-          root: dir,
+        const { askWriteDomainGrant } = await import('./write-domain-prompt');
+        const allowed = await askWriteDomainGrant(dir, {
+          kind: 'extra',
           forbidRoots: locationForbidRoots(project),
         });
-        if (!allowed) return; // 作者按了「否」：屏上什么都不变，也不通知
+        if (!allowed) return; // 作者按了「取消」：屏上什么都不变，也不通知
         treeRefreshRef.current?.();
         notify({ kind: 'info', message: `已允许编辑器写入这个文件夹：${dir}` });
       } catch (e: unknown) {
@@ -2697,7 +2700,15 @@ export function App(): ReactElement {
       },
       dialogConfirmsOverwrite: isTauri(),
       confirmOverwrite: (target) =>
-        typeof window !== 'undefined' && window.confirm(`「${target}」已存在，确定覆盖吗？覆盖前的现状会先进本地历史。`),
+        // 只有 Web 开发壳会走到这里（真壳的保存对话框自己确认覆盖，不弹第二次）。
+        // 2026-12-11 去原生弹窗批：不再用 WebView2 的 window.confirm 灰框。
+        askConfirm({
+          title: '覆盖已有文件？',
+          message: target,
+          detail: '覆盖前的现状会先进本地历史。',
+          confirmLabel: '覆盖',
+          cancelLabel: '取消',
+        }),
       onTransferred: async (from, to, clean) => {
         // ① 池记录换键（monaco 图里，动态 import）⇒ 同 model 换身份，撤销栈随迁
         const poolModule = await import('./editor-model-pool-instance');
@@ -3361,6 +3372,9 @@ export function App(): ReactElement {
       {/* 右键菜单根宿主（1023 覆盖面批）：固定层，必须排在所有浮层之后（层级见 CSS）。
           各面自己的就地菜单不受影响——这一层只接根路由与兜底。 */}
       <ContextMenuHost />
+      {/* App 内确认框宿主（2026-12-11 去原生弹窗批）：授权 / 覆盖一类确认全部走这里，
+          不再落系统 TaskDialog / WebView2 confirm。固定层，排在所有浮层之后。 */}
+      <AppConfirmHost />
     </div>
   );
 }

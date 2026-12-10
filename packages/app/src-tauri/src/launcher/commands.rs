@@ -939,11 +939,57 @@ pub async fn launcher_instance_open_folder(
 
 /* ------------------------------- 信任 ------------------------------- */
 
-/// `launcher_trust_executable`：宿主算哈希 + **宿主弹原生确认框**（JS 不传哈希、不能跳过）。
+/// `launcher_trust_describe`：算哈希并把确认框要显示的东西交回 App（2026-12-11 去原生弹窗批）。
+/// 不写记录、不放行——作者点下确认后才会走 [`launcher_trust_executable`]。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherTrustPromptDto {
+    /// 要运行的可执行文件绝对路径（给人看）
+    path: String,
+    /// 确认框正文：路径 + 大小 + SHA-256 + 后果
+    text: String,
+    /// 对话框里这一枚摘要；确认后命令会复算并逐字比较
+    sha256: String,
+    size: u64,
+}
+
+#[tauri::command]
+pub async fn launcher_trust_describe(
+    state: HostState<'_>,
+    instance_id: String,
+) -> LauncherResult<LauncherTrustPromptDto> {
+    let host = state.inner().clone();
+    let (_instance, target) = {
+        let layout = host.layout.clone();
+        let instance_id = instance_id.clone();
+        block("launcher_trust_describe 校验", move || {
+            let instance = store::load_instance(&layout, &instance_id)?;
+            let game_root = instance.game_root(&layout)?;
+            let target = process::resolve_executable(&instance, &game_root)?;
+            Ok((instance, target))
+        })
+        .await?
+    };
+    let digest = block("launcher_trust_describe 哈希", {
+        let target = target.clone();
+        move || trust::sha256_file(&target)
+    })
+    .await?;
+    Ok(LauncherTrustPromptDto {
+        path: target.display().to_string(),
+        text: trust::confirm_text(&target, &digest),
+        sha256: digest.sha256,
+        size: digest.size,
+    })
+}
+
+/// `launcher_trust_executable`：作者在 App 内确认后落信任记录。
+/// `expected_sha256` 是对话框里看到的那一枚——复算不一致即 `TRUST_CHANGED`（确认期间文件被换了）。
 #[tauri::command]
 pub async fn launcher_trust_executable(
     state: HostState<'_>,
     instance_id: String,
+    expected_sha256: Option<String>,
 ) -> LauncherResult<StoredTrust> {
     let host = state.inner().clone();
     let (instance, target) = {
@@ -962,18 +1008,22 @@ pub async fn launcher_trust_executable(
         move || trust::sha256_file(&target)
     })
     .await?;
-
-    let text = trust::confirm_text(&target, &digest);
-    if !trust::confirm_native("确认信任这个程序", &text).await? {
-        return Err(LauncherErrorDto::new(
-            ErrorCode::TrustRequired,
-            "已取消信任确认，可执行文件未获信任",
-        )
-        .detail(target.display().to_string()));
+    if let Some(expected) = expected_sha256 {
+        if expected != digest.sha256 {
+            return Err(LauncherErrorDto::new(
+                ErrorCode::TrustChanged,
+                "可执行文件在确认期间发生了变化，请重新确认",
+            )
+            .detail(format!(
+                "确认框里 sha256={expected}，现算 sha256={}；大小 {} 字节",
+                digest.sha256, digest.size
+            ))
+            .with_retryable(true));
+        }
     }
 
     let approved_at = now();
-    let record = trust::make_trust(&digest, &approved_at);
+    let record = trust::make_trust(&digest, &approved_at, "app-dialog");
     let record_for_write = record.clone();
     block("launcher_trust_executable 落盘", move || {
         let layout = host.layout.clone();
@@ -1410,7 +1460,7 @@ pub async fn launcher_project_extract(
 
 /// 命令名的唯一清单（测试拿它钉 `lib.rs` 的注册表：少登记一条就红）。
 #[allow(dead_code)]
-pub const COMMAND_NAMES: [&str; 38] = [
+pub const COMMAND_NAMES: [&str; 39] = [
     "launcher_pick_source_root",
     "launcher_pick_write_root",
     "launcher_pick_archive",
@@ -1421,6 +1471,7 @@ pub const COMMAND_NAMES: [&str; 38] = [
     "launcher_instance_remove",
     "launcher_instance_duplicate",
     "launcher_instance_open_folder",
+    "launcher_trust_describe",
     "launcher_trust_executable",
     "launcher_start",
     "launcher_stop",

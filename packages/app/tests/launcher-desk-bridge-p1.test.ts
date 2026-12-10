@@ -604,14 +604,14 @@ describe('启动器桥 P1 · 命令名与 Rust 注册表同源', () => {
   const declared = Number(block?.[1] ?? -1);
   const rustCommands = new Set([...(block?.[2] ?? '').matchAll(/"(launcher_[a-z0-9_]+)"/g)].map((m) => m[1]!));
 
-  it('Rust 注册表读到 38 条（读不到就红，避免下面变成空匹配假绿）', () => {
-    expect(declared).toBe(38);
-    expect(rustCommands.size).toBe(38);
+  it('Rust 注册表读到 39 条（读不到就红，避免下面变成空匹配假绿）', () => {
+    expect(declared).toBe(39);
+    expect(rustCommands.size).toBe(39);
   });
 
-  it('桥的命令名集合 == Rust 命令名集合（38 = 20 P0 + 18 P1，不多不少）', () => {
+  it('桥的命令名集合 == Rust 命令名集合（39 = 20 P0 + 19 P1，不多不少）', () => {
     expect([...bridgeCommands].sort()).toEqual([...rustCommands].sort());
-    expect(bridgeCommands.size).toBe(38);
+    expect(bridgeCommands.size).toBe(39);
   });
 
   it('L7B 两条插件项目命令真注册真调用；runtime_* 仍未接', () => {

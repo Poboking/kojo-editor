@@ -222,6 +222,9 @@ describe('4 · EditorPane 接线（源码切片取证，手法同 editor-pane-wr
     // 它改吃 `canEditAt` → `canEditNow`（EditorPane:448），而那条腿在
     // `editor-editability.ts:122` 里仍然 `writable: (p) => env.kernel.io.isWritable(p)`
     // ⇒ 同一条内核事实，只是搬进单源那一处问，屏上不再各写一遍。
-    expect(SOURCE.split('kernel.io.isWritable(').length - 1).toBe(5);
+    // 5 → 6（2026-12-11 变基对账）：d189007d「只读弹窗分两态」给解锁询问框补了
+    // `writeApproved={kernel.io.isWritable(unlockAsk)}`——弹窗要如实显示"这一拍已批过没"，
+    // 仍是只读判定、不是放宽写域。
+    expect(SOURCE.split('kernel.io.isWritable(').length - 1).toBe(6);
   });
 });

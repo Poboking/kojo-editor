@@ -198,6 +198,7 @@ import { recordUpdateCheck } from './update-last-check';
 import { isTauri } from '../bridge/invoke';
 import { revealFailureText, revealInExplorer } from './reveal-explorer';
 import { modalDepth, closeTopModal } from './modal-stack';
+import { askConfirm } from './app-confirm';
 import { useNotify } from './NotificationCenter';
 import {
   advanceKeySequence,
@@ -843,19 +844,36 @@ export function EditorStatusReadout({
     const kind: 'reopen' | 'save' = menu === 'encoding-reopen' ? 'reopen' : 'save';
     setMenu(null);
     if (path === null) return;
+    const apply = (): void => {
+      void resolveEncodingPort()
+        .then((port) =>
+          kind === 'reopen'
+            ? port.reopenWithEncoding(path, encoding)
+            : port.saveWithEncoding(path, encoding),
+        )
+        .catch((error: unknown) => {
+          reportError('编码动作未完成：', error);
+        });
+    };
     const message = encodingConfirmMessage(kind, encoding, dirty);
-    if (message !== null) {
-      const confirm =
-        confirmAction ?? ((text: string) => typeof window !== 'undefined' && window.confirm(text));
-      if (!confirm(message)) return;
+    if (message === null) {
+      apply();
+      return;
     }
-    void resolveEncodingPort()
-      .then((port) =>
-        kind === 'reopen' ? port.reopenWithEncoding(path, encoding) : port.saveWithEncoding(path, encoding),
-      )
-      .catch((error: unknown) => {
-        reportError('编码动作未完成：', error);
-      });
+    // 宿主注入的确认口（测试 / 嵌入方）优先；缺省走 App 自己的确认框（2026-12-11 去原生弹窗批：
+    // 不再落 WebView2 的 window.confirm 灰框）。Esc / 取消 = 不动文件。
+    if (confirmAction !== undefined) {
+      if (confirmAction(message)) apply();
+      return;
+    }
+    void askConfirm({
+      title: '编码切换确认',
+      message,
+      confirmLabel: '继续',
+      cancelLabel: '取消',
+    }).then((accepted) => {
+      if (accepted) apply();
+    });
   };
 
   return (

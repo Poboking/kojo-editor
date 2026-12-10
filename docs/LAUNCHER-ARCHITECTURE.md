@@ -192,8 +192,8 @@ UI            LauncherService        Adapter           Host              OS
  │              │─ launcher_instance_create ───────────▶│                 │
  │              │                      │                │─ 校验/复制 ────▶│
  │              │◀─ InstanceCreation ───────────────────│                 │
- │ 首次启动 ────▶│─ launcher_trust_executable ─────────▶│                 │
- │              │                      │                │─ 原生确认框 ──▶ 用户
+ │ 首次启动 ────▶│─ launcher_trust_describe ───────────▶│                 │
+ │              │                      │                │─ App 确认框 ──▶ 用户
  │              │◀─ ExecutableTrust ────────────────────│                 │
  │ 启动 ────────▶│─ launcher_start(instanceId) ────────▶│                 │
  │              │                      │                │─ CreateProcess ▶│
@@ -306,8 +306,8 @@ export interface ExecutableTrust {
   readonly sha256: string;
   readonly size: number;
   readonly approvedAt: string;
-  /** 证明来源固定为宿主原生确认框，不接受 JS 传哈希 */
-  readonly approvedBy: 'native-dialog';
+  /** 证明来源固定为宿主在 App 确认框之后写入，不接受 JS 传哈希 */
+  readonly approvedBy: 'app-dialog' | 'native-dialog';
 }
 
 export interface ExitRecord {
@@ -985,7 +985,7 @@ export interface ProcessSupervisor {
 
   /**
    * 首次信任 / exe 变更后的重新信任。
-   * 宿主自己算哈希，并在同一个命令内弹**原生确认框**；JS 不能传哈希、不能跳过。
+   * 宿主自己算哈希（describe 出正文）→ App 内确认框 → 点下后带 `expectedSha256` 复算比对；JS 不能自报哈希、不能跳过。
    */
   trust(id: string): Promise<ExecutableTrust>;
 
@@ -1633,7 +1633,7 @@ export interface VerifyReport {
 | `launcher_instance_remove` | `{ instanceId, deleteFiles, keepBackups? }` | `void` | P0 | 先停进程；删除只在实例根内 |
 | `launcher_instance_duplicate` | `{ instanceId, name? }` | `InstanceCreation` | P1 | 目标名只影响显示，不参与路径 |
 | `launcher_instance_open_folder` | `{ instanceId, which }` | `void` | P0 | `which` 枚举，不允许任意子路径 |
-| `launcher_trust_executable` | `{ instanceId }` | `ExecutableTrust` | P0 | 宿主算哈希 + **原生确认框**；JS 不传哈希 |
+| `launcher_trust_executable` | `{ instanceId, expectedSha256? }` | `ExecutableTrust` | P0 | 宿主算哈希 + **App 内确认框**（describe 先行）；JS 不自报哈希 |
 | `launcher_start` | `{ instanceId }` | `ProcessStatus` | P0 | 实例 ready、信任匹配、运行时解析、每实例锁 |
 | `launcher_stop` | `{ instanceId, force?, timeoutMs? }` | `ProcessStatus` | P0 | 只停已登记进程 |
 | `launcher_process_status` | `{ instanceId }` | `ProcessStatus` | P0 | — |
@@ -2411,7 +2411,7 @@ UI 首屏给三个动作：**看日志 / 导出诊断包 / 重新启动**。
 | 环境变量泄露令牌 | 宿主 `env_clear` + 最小白名单；只允许实例显式追加 | 快照测试：不出现 `HTTP_PROXY`/`TOKEN` |
 | 子进程逃出杀树 | Job Object + `CREATE_SUSPENDED` + 禁止 breakaway | 孙进程测试：stop 后两者都消失 |
 | 远程下载到恶意主机 | 协议 + 编译期主机白名单 + 逐跳重定向复核 + 体积双闸 + SHA-256 | 重定向到非白名单 → 拒 |
-| 插件绕过信任确认 | 信任命令在宿主内弹原生确认框，JS 不传哈希 | 直接调用 trust 仍弹框 |
+| 插件绕过信任确认 | 信任命令先 describe 出正文，App 内确认后复算 `expectedSha256`；JS 不自报哈希 | 直接调用 trust 仍需人点确认框 |
 | 内容包覆盖基础文件 | 内容包默认 abort；覆盖必须显式确认 + 先备份 | 安装计划默认无 overwrite |
 | **恶意游戏插件**（改 ERB/CSV/资源以执行任意逻辑） | 能力声明 + 风险分级 + 完整文件清单 + 显式确认 + 先备份 + 可卸载回滚；不做静默下载安装 | 计划展示与落盘文件逐条对账；卸载后哈希回到装前 |
 | **插件函数冲突**（同名函数互相覆盖，加载顺序决定谁生效） | `adapter.analyzeFunctions` 函数级冲突分析 + 逐条决议 + 顺序可控 | 同名函数 fixture → 默认 abort；replace 后备份旧定义 |

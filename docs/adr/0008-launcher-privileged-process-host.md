@@ -39,8 +39,8 @@
 | 校验 | 宿主 | 启动前九步链（§13.2）：非空、非绝对、无 `..`、无盘符/UNC → 规范化后仍以 `gameRoot` 为前缀 → 逐段拒绝 reparse point → 常规文件 + 扩展名白名单（Windows 只 `.exe`，拒 `.bat/.cmd/.ps1/.lnk`）→ SHA-256 逐字相等 |
 
 - **哈希由宿主算，JS 传的值一律忽略**（`LaunchExecutable.sha256` 注释即为契约）；
-- **信任由原生确认框给出**（`launcher_trust_executable({ instanceId })`）：`ExecutableTrust.approvedBy`
-  是固定字面量 `'native-dialog'`，不接受其他来源；
+- **信任由 App 内确认框给出**（`launcher_trust_describe` 出正文 → 人点「信任并继续」→ `launcher_trust_executable({ instanceId, expectedSha256 })` 复算比对；2026-12-11 去原生弹窗批）：`ExecutableTrust.approvedBy`
+  由宿主写 `'app-dialog'`（旧记录仍可能是 `'native-dialog'`），不接受 JS 自报哈希；
 - 每次启动复算哈希，变化即 `LAUNCHER_TRUST_CHANGED`，不静默放行。
 
 ### 2. 三张写授权表：各自成表、互不继承

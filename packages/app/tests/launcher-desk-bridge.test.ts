@@ -2,10 +2,11 @@
  * 桌面壳桥的启动器面（`PlatformBridge.launcher`）—— L3c 的判据面。
  *
  * 钉六件事（每条都对应 `launcher-bridge.ts` 的一条纪律）：
- * 1. **一个方法 = 一条命令**：P0 的 20 条命令的**命令名与载荷键**逐字断言（表驱动，
- *    一个方法一行）；参数表来自 `src-tauri/src/launcher/commands.rs`，漂一个字就红。
+ * 1. **一个方法 = 一条命令**：P0 的十九条命令的**命令名与载荷键**逐字断言（表驱动，
+ *    一个方法一行；信任是 describe → App 内确认 → 落记录的两段式，单列成例）；参数表来自
+ *    `src-tauri/src/launcher/commands.rs`，漂一个字就红。
  *    （P1 的十八组——内容包 7 + 存档 8 + 选包 1 + 插件项目 2——判据面在
- *    `launcher-desk-bridge-p1.test.ts`，两边合起来才是 Rust 注册表的全部 38 条。）
+ *    `launcher-desk-bridge-p1.test.ts`；再加上信任两段式 2 条，三处合起来才是 Rust 注册表的 39 条。）
  * 2. **DTO 直通**：宿主 `#[serde(rename_all = "camelCase")]` ⇒ 字段名逐字相同，桥零改名；
  *    反例（喂 snake_case 进来必须原样出去）钉住"没有第二份改名表"。
  * 3. **错误码透传**：`LauncherErrorDto` → `LauncherBridgeError`（code / message / detail /
@@ -20,11 +21,12 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LaunchProfile, PlatformBridge } from '@kojo/plugin-api';
 
-const { invokeMock, listenMock, unlistenMock } = vi.hoisted(() => {
+const { invokeMock, listenMock, unlistenMock, askConfirmMock } = vi.hoisted(() => {
   const invokeMock = vi.fn();
   const unlistenMock = vi.fn();
   const listenMock = vi.fn();
-  return { invokeMock, listenMock, unlistenMock };
+  const askConfirmMock = vi.fn(async () => true);
+  return { invokeMock, listenMock, unlistenMock, askConfirmMock };
 });
 
 vi.mock('../src/bridge/invoke', () => ({
@@ -32,6 +34,11 @@ vi.mock('../src/bridge/invoke', () => ({
   isTauri: () => true,
   bytesToBase64: (): string => '',
   base64ToBytes: (): Uint8Array => new Uint8Array(0),
+}));
+
+vi.mock('../src/ui/app-confirm', () => ({
+  askConfirm: askConfirmMock,
+  AppConfirmHost: () => null,
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
@@ -45,6 +52,8 @@ const L = launcherBridge;
 beforeEach(() => {
   invokeMock.mockReset();
   invokeMock.mockResolvedValue(undefined);
+  askConfirmMock.mockReset();
+  askConfirmMock.mockResolvedValue(true);
   listenMock.mockReset();
   listenMock.mockImplementation(async () => unlistenMock);
   unlistenMock.mockReset();
@@ -123,12 +132,6 @@ const ROWS: ReadonlyArray<{
     args: { instanceId: 'inst-1', which: 'instance' },
     run: () => L.openInstanceFolder('inst-1', 'root'),
   },
-  {
-    method: 'trustExecutable',
-    cmd: 'launcher_trust_executable',
-    args: { instanceId: 'inst-1' },
-    run: () => L.trustExecutable('inst-1'),
-  },
   { method: 'start', cmd: 'launcher_start', args: { instanceId: 'inst-1' }, run: () => L.start('inst-1') },
   {
     method: 'stop',
@@ -177,9 +180,9 @@ const ROWS: ReadonlyArray<{
 ];
 
 describe('启动器桥 · 命令名与载荷（一个方法 = 一条命令）', () => {
-  it('表覆盖 Rust 已存在的 P0 二十条 launcher_* 命令，且命令名不重复', () => {
-    expect(ROWS.length).toBe(20);
-    expect(new Set(ROWS.map((r) => r.cmd)).size).toBe(20);
+  it('表覆盖 Rust 已存在的 P0 十九条 launcher_* 命令（信任是两段式，单列成例），且命令名不重复', () => {
+    expect(ROWS.length).toBe(19);
+    expect(new Set(ROWS.map((r) => r.cmd)).size).toBe(19);
     // 每条命令都有对应方法（表自身就是方法的清单：漏接一个方法这里就少一行）
     for (const row of ROWS) expect(typeof (L as unknown as Record<string, unknown>)[row.method]).toBe('function');
   });
@@ -236,8 +239,46 @@ describe('启动器桥 · 命令名与载荷（一个方法 = 一条命令）', 
     });
   });
 
-  it('which 枚举映射：契约 root → 宿主 instance；宿主没有 saves 目标 ⇒ 本地抛错且不发 IPC', async () => {
-    for (const [contractValue, hostValue] of [
+  it('信任：describe 出摘要 → App 内确认 → 带 expectedSha256 落记录', async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'launcher_trust_describe') {
+        return { path: 'C:/game/game.exe', text: '即将信任并允许启动这个程序：…', sha256: 'ab', size: 3 };
+      }
+      if (cmd === 'launcher_trust_executable') {
+        return { sha256: 'ab', size: 3, approvedAt: 't', approvedBy: 'app-dialog' };
+      }
+      return undefined;
+    });
+
+    const record = await L.trustExecutable('inst-1');
+
+    expect(invokeMock).toHaveBeenCalledWith('launcher_trust_describe', { instanceId: 'inst-1' });
+    expect(askConfirmMock).toHaveBeenCalledWith(
+      expect.objectContaining({ title: '确认信任这个程序', message: '即将信任并允许启动这个程序：…' }),
+    );
+    expect(invokeMock).toHaveBeenCalledWith('launcher_trust_executable', {
+      instanceId: 'inst-1',
+      expectedSha256: 'ab',
+    });
+    expect(record.approvedBy).toBe('app-dialog');
+  });
+
+  it('信任取消：不发落记录命令，抛 LAUNCHER_TRUST_CANCELLED（UI 停在未信任态）', async () => {
+    invokeMock.mockImplementation(async (cmd: string) =>
+      cmd === 'launcher_trust_describe'
+        ? { path: 'C:/game/game.exe', text: '即将信任并允许启动这个程序：…', sha256: 'ab', size: 3 }
+        : undefined,
+    );
+    askConfirmMock.mockResolvedValueOnce(false);
+
+    const err = await L.trustExecutable('inst-1').catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(LauncherBridgeError);
+    expect((err as LauncherBridgeError).code).toBe('LAUNCHER_TRUST_CANCELLED');
+    expect(invokeMock).not.toHaveBeenCalledWith('launcher_trust_executable', expect.anything());
+  });
+
+  it('which 枚举映射：契约 root → 宿主 instance；宿主没有 saves 目标 ⇒ 本地抛错且不发 IPC', async () => {    for (const [contractValue, hostValue] of [
       ['game', 'game'],
       ['logs', 'logs'],
       ['backups', 'backups'],

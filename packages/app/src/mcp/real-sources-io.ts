@@ -3144,7 +3144,7 @@ export function createRunSupplemental(deps: McpIoDeps): (
     // B4 批后 `launcher_*` 的口径（铁律 4：缺席必须逐条可解释，不是一句「未接线」）：
     //   · 27 枚有诚实数据面 / 宿主复验链齐备的已登记成具名工具（上面腿表），走得到腿；
     //   · `launcher_pick_*`（对话框即授权本身）、`launcher_trust_executable`（信任授予必须是
-    //     人的动作）、`launcher_instance_open_folder`（OS shell 面向人）、`launcher_log_export` /
+    //     人的动作——现为应用内确认框）、`launcher_instance_open_folder`（OS shell 面向人）、`launcher_log_export` /
     //     `launcher_save_export`（落点由系统对话框选定＝法定通道）、`launcher_content_plan` /
     //     `launcher_save_import` / `launcher_project_extract`（入参是对话框产出的输入件绝对路径，
     //     登记即给模型一条任意的本机读侧通道）、`launcher_instance_create`（profile 由 adapter
@@ -3164,7 +3164,7 @@ export function createRunSupplemental(deps: McpIoDeps): (
         `工具 ${name} 未接线：这一条刻意没有登记成模型可调用工具。` +
           (name.startsWith('launcher_')
             ? '启动器族已登记的 27 枚见 tools/list（只读 13 + 生命周期/写 14，档位 privileged、第四张表精确名批准）；' +
-              '剩下的是对话框即授权（launcher_pick_*）、信任授予（launcher_trust_executable）、' +
+              '剩下的是对话框即授权（launcher_pick_*）、信任授予（launcher_trust_executable，应用内确认框）、' +
               'OS shell（launcher_instance_open_folder）、导出法定通道（launcher_log_export / launcher_save_export）、' +
               '输入件绝对路径（launcher_content_plan / launcher_save_import / launcher_project_extract）、' +
               'adapter 编译载荷（launcher_instance_create）与宿主未落地的 launcher_runtime_* 一族，' +

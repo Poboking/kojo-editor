@@ -637,7 +637,7 @@ export function LauncherView({ kernel, onClose }: LauncherViewProps): ReactEleme
   const [inspectFailure, setInspectFailure] = useState<FailureView | null>(null);
   const [actionFailure, setActionFailure] = useState<FailureView | null>(null);
   const [pending, setPending] = useState<LauncherPending>(null);
-  /** 原生确认框被取消 / 失败时的**一行说明**（不是错误条：它没有错误码，也不需要重试） */
+  /** 确认框被取消 / 失败时的**一行说明**（不是错误条：它没有错误码，也不需要重试） */
   const [trustNote, setTrustNote] = useState<string | null>(null);
 
   /* 向导 */
@@ -850,8 +850,8 @@ export function LauncherView({ kernel, onClose }: LauncherViewProps): ReactEleme
   /**
    * 「启动」或「信任并启动」。
    *
-   * 未信任时**先** `processes.trust`（= 宿主 `trustExecutable`：算哈希 + 弹原生确认框，
-   * 同一个命令内），成功后才 `processes.start`。
+   * 未信任时**先** `processes.trust`（= 宿主 `trustExecutable`：算哈希 + App 内确认框，
+   * 确认后宿主复算摘要再落记录），成功后才 `processes.start`。
    * 确认框被取消 / 信任失败 ⇒ 保持未信任态、写一行说明、**不启动也不重试**
    * （重试只会再弹一次框，用户会以为点了没反应）。
    */

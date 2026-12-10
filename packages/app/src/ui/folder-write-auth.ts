@@ -9,9 +9,9 @@
  * 2. 只读态点状态栏徽章（`requestReauth`）时，文件夹会话原来只回一句「不会自动授予写权限」，
  *    没有下文——作者被卡在"要改自己的笔记却没有任何入口"。
  *
- * 这一格把两者接上：**授权仍然只走铁律 6 那条法定通道**（原生是/否确认框，确认即授权，
- * 对话框与登记绑在宿主同一条命令 `confirm_write_domain` 里），JS 侧拿不到"跳过确认直接登记"
- * 的任何口子；授权落地后把**这一个文件夹**装进内核 io 的写根，保存链路当场通。
+ * 这一格把两者接上：**授权走 App 内确认框**（2026-12-11 去原生弹窗批：宿主 `describe_*`
+ * 校验落点并交回逐字路径 → 作者点「允许写入」→ `confirm_*` 复查并登记），授权落地后把
+ * **这一个文件夹**装进内核 io 的写根，保存链路当场通。
  *
  * ## 为什么还要一层"哪三类落点不许授权"
  *
@@ -98,7 +98,7 @@ export interface GrantFolderWriteDeps {
   readonly dir: string;
   /** 现取三类重叠事实（数据目录要问内核，因此是异步） */
   readonly facts: () => Promise<FolderWriteFacts>;
-  /** 原生是/否确认框（`confirm_write_domain`）；`false` = 作者按了否 / 关掉窗口 */
+  /** App 内确认框（`describe_write_domain` + 确认 + `confirm_write_domain`）；`false` = 作者取消 */
   readonly confirm: (dir: string) => Promise<boolean>;
   /** 宿主登记为准入根（`register_write_domain`）：只有上一步为 true 才会走到这里 */
   readonly register: (dir: string) => Promise<void>;
@@ -110,7 +110,7 @@ export interface GrantFolderWriteDeps {
 }
 
 /**
- * 走一次「允许编辑此文件夹」：核落点 → 原生确认 → 宿主登记 → 装写根 → 翻可写态。
+ * 走一次「允许编辑此文件夹」：核落点 → App 内确认 → 宿主登记 → 装写根 → 翻可写态。
  *
  * 取消**不出声**（对话框本身就是这一问的回答，再补一条通知只是噪音）；
  * 越权与失败都出声，且都不改任何状态（fail-closed：没成就照旧只读）。
@@ -133,7 +133,7 @@ export async function grantFolderWrite(deps: GrantFolderWriteDeps): Promise<Fold
   try {
     allowed = await deps.confirm(deps.dir);
   } catch (e: unknown) {
-    // 确认框起不来（宿主拒了落点 / 系统对话框失败）：这一趟没交付成功，如实说
+    // 确认框起不来（宿主 describe 拒了落点 / 确认调用失败）：这一趟没交付成功，如实说
     deps.notify({ kind: 'error', message: `没能打开写入确认框：${errorText(e)}` });
     return 'failed';
   }

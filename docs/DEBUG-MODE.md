@@ -41,7 +41,7 @@ node tools/debug-cli.mjs serve --headless
 # 2) agent 内置浏览器打开它打印的 URL —— 人与 agent 看同一屏
 #    该 URL 自带 `&kojo-debug-token=<会话 token>`；`status` 打印时会脱敏成 `kojo-debug-token=***`，
 #    要完整 URL 用 `url` 子命令（它就是给浏览器/agent 用的）
-# 3) 开项目（真实点击链路：目录对话框自动应答 → 写权限审批）+ 开文件（树自动逐层展开，等路径对拍）
+# 3) 开项目（真实点击链路：目录对话框自动应答 → 写权限在应用内确认框点「允许写入」）+ 开文件（树自动逐层展开，等路径对拍）
 node tools/debug-cli.mjs open-project <项目目录> [--writable] [--timeout <ms>]
 #    ↳ 不是工程根会**快速失败**（当场 exit 1 并给应用原文，不再等满 60s）——见下方「打开失败判据」；
 #      --timeout 只改第 4 步预算（默认 60000，夹 [3000,300000]），给慢盘/大工程放预算用
@@ -472,8 +472,8 @@ node tools/debug-cli.mjs stop
 `shell` 模式下 `open-project … --writable` 直接 **exit 2**，文案指向两条可走的路。这不是"功能没做"，
 是**铁律 6/7 的必然结果**：
 
-- 真壳的写域准入（`confirm_write_domain` 那枚**原生是/否确认框**）里，"弹框"与"登记写域"是**同一条命令**。
-  调试面要能应答它，就等于让脚本**自己给自己签发写权限**——那正是调试通道必须堵死的那扇门。
+- 真壳的写域准入是两段式：`describe_write_domain` 只做落点闸，人在 **App 内确认框**点「允许写入」后 `confirm_write_domain` 才登记。
+  确认框虽然在渲染进程，调试面同样**不代答、也不替人发放许可**——能代答就等于让脚本**自己给自己签发写权限**，那正是调试通道必须堵死的那扇门。
   所以 `packages/app/src/debug/dialog-policy.ts` 的 `POLICY_DIALOG_COMMANDS` **刻意只收两条只选取器**
   （`choose_directory` 打开＝读、`pick_save_path` 另存为落点：只交回路径、一字节不写、不授予任何许可），
   `confirm_write_domain` 与 `export_file` / `choose_file` / `choose_workspace_root` **一概不在册**。
@@ -486,9 +486,9 @@ node tools/debug-cli.mjs stop
 1. **web 模式 `serve` 验写链路**（推荐）：`node tools/debug-cli.mjs serve` →
    `open-project <可写目录> --writable`。调试宿有自己的写域登记（`register_write_domain` / sandbox），
    走的是真 `write_file_bytes` 落盘链路，能验"保存后盘上字节对不对"。
-2. **真壳对「已授权目录」**：先由**真人**在真壳里对目标目录点一次对话框、批准写域（PITFALLS §160/§161
+2. **真壳对「已授权目录」**：先由**真人**在真壳里对目标目录点一次应用内确认框的「允许写入」、批准写域（PITFALLS §160/§161
    的授权记录），之后 `shell` 下 `open-project <该目录>` **不带** `--writable` 即可写——授权记录本身生效，
-   调试通道不需要、也不该再代答任何确认框。
+   调试通道不需要、也不该代答确认框，更不得替人发放写许可（确认框在渲染进程，debug 通道只报只读）。
 
 ```bash
 # 会被拒（exit 2），别试第二次
@@ -527,7 +527,7 @@ node tools/debug-cli.mjs open-project "D:/Game/myproject"
    别把"只绑 127.0.0.1"当成"只有本机可信进程能用"（PITFALLS 275 的完整 PoC）；
    **无 token 的库形态只供测试**（进程内直接 `createDebugServer` 的那条路），不许拿它当对外形态；
    读写域 fail-loud 不静默；`market_*` 一族 fail-closed（不复制 Rust 白名单）；
-   对话框只做自动应答 policy。给调试宿加「出网 / 任意路径写 / 免 token 监听」能力之前先过组长。
+   对话框只做自动应答 policy；应用内确认框（写域 / 附加根 / 信任）**不自动应答**，`describe_*` 只做落点闸不登记，只有人点下去才会 `confirm_*`。给调试宿加「出网 / 任意路径写 / 免 token 监听」能力之前先过组长。
 10. **`__kojoDebug` API 只 additive**：加字段可以，改既有字段语义不可以；破坏性变更抬版本位（`kojoDebug.v2`）。
 11. **新能力同步补冒烟**：调试面 / 宿新增可断言能力时，`tools/debug-web-smoke.mjs` 补一条断言（那是这套通道的回归网）。
 12. **改了调试模式的验收口径**：`tools/tests/debug-server.test.ts` + `packages/app/tests/debug-*.test.ts`

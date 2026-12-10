@@ -302,7 +302,7 @@ function wiringCostFor(source, gap, reason) {
       return { cost: 'needs-protocol', priority: 'P4' };
     }
     if (/^mcp_/.test(gap)) return { cost: 'needs-protocol', priority: 'P4' };
-    if (/^(choose_|pick_|show_in_folder$|clear_write_domain$|confirm_write_domain$|register_write_domain$|revoke_workspace_root$)/.test(gap)) {
+    if (/^(choose_|pick_|show_in_folder$|clear_write_domain$|describe_write_domain$|describe_extra_root$|confirm_write_domain$|register_write_domain$|revoke_workspace_root$)/.test(gap)) {
       return { cost: 'needs-UI', priority: 'P3' };
     }
     if (/^(append_|create_|copy_file$|write_|ensure_dir$)/.test(gap)) {
@@ -351,7 +351,7 @@ function deferredReason(source, gap) {
     if (/^mcp_/.test(gap)) return 'MCP 会话控制 / 审计内建命令：由宿主线协议与第四张表管理，不作为模型工具。';
     // 附加根授权 / clone / 冷启动 CLI / git 面板这六条是桌面壳独占能力（原生对话框、
     // 第三张授权表、进程 argv、git 子进程），不是"只差登记"的只读原语 ⇒ 归写/授权/UI 桶。
-    if (/^(choose_|pick_|show_in_folder$|append_|clear_write_domain$|confirm_write_domain$|register_write_domain$|revoke_workspace_root$|ensure_dir$|create_|copy_file$|write_|start_watch$|stop_watch$|cancel_search$|updater_env_proxy$|confirm_extra_root$|revoke_extra_root$|clone_repository$|cli_take_open_paths$|git_status$|git_diff$)/.test(gap)) {
+    if (/^(choose_|pick_|show_in_folder$|append_|clear_write_domain$|describe_write_domain$|describe_extra_root$|confirm_write_domain$|register_write_domain$|revoke_workspace_root$|ensure_dir$|create_|copy_file$|write_|start_watch$|stop_watch$|cancel_search$|updater_env_proxy$|confirm_extra_root$|revoke_extra_root$|clone_repository$|cli_take_open_paths$|git_status$|git_diff$)/.test(gap)) {
       return '写 / 授权 / 原生 UI 交互：面向人的操作或需宿主接线，首期不默认暴露。';
     }
     return '只读原语：真源存在但本波未登记为具名工具（保留缺口，宿主后续按需补，绝不挂空串假实现）。';

@@ -17,18 +17,24 @@ import {
   type ProjectSessionHost,
   type RefLike,
 } from '../src/ui/use-project-session';
+import { askConfirm } from '../src/ui/app-confirm';
 
 vi.mock('../src/bootstrap', () => ({ ensureProjectPlugins: vi.fn(async () => undefined) }));
-// EDW-P0-AUTH：授权链靠宿主两条命令（confirm_write_domain / register_write_domain），
-// 单测拿假 invoke 就能把"确认才登记"钉死，不需要起壳。
+// EDW-P0-AUTH：授权链靠宿主三条命令（describe → 确认 → confirm）+ 登记，单测拿假 invoke
+// 与假确认框就能把"确认才登记"钉死，不需要起壳（2026-12-11 去原生弹窗批后框搬进 App）。
 vi.mock('../src/bridge/invoke', () => ({
   invoke: vi.fn(async () => null),
   isTauri: () => true,
+}));
+vi.mock('../src/ui/app-confirm', () => ({
+  askConfirm: vi.fn(async () => true),
+  AppConfirmHost: () => null,
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const invokeMock = vi.mocked(invoke);
+const askMock = vi.mocked(askConfirm);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -395,9 +401,9 @@ describe('普通文件夹会话（Lane A：适配器识别只是增强）', () =
  * EDW-P0-AUTH（2026-12-01）：只读文件夹的「允许编辑此文件夹」。
  *
  * 钉住四件事：
- * 1. 授权链只走原生确认框（`confirm_write_domain`）→ 宿主登记（`register_write_domain`）→
+ * 1. 授权链只走 App 内确认框（`describe_write_domain` → 人点「允许写入」→ `confirm_write_domain`）→ 宿主登记（`register_write_domain`）→
  *    会话写根；确认之前一次登记都不许发生（确认即授权，铁律 6）；
- * 2. 三类越权落点（游戏根 / 编辑器数据目录 / 工作区附加根）**连对话框都不弹**；
+ * 2. 三类越权落点（游戏根 / 编辑器数据目录 / 工作区附加根）**连确认框都不弹**；
  * 3. 取消不改任何状态（照旧只读）；
  * 4. 写根随会话走：关会话、换根都收回（否则上一枚文件夹的授权会踩进下一个现场）。
  */
@@ -455,7 +461,12 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    invokeMock.mockImplementation(async () => null);
+    askMock.mockResolvedValue(true);
+    invokeMock.mockImplementation(async (cmd) =>
+      cmd === 'describe_write_domain'
+        ? { path: DIR, description: '确认之后，编辑器可以修改这个文件夹里的文件。' }
+        : null,
+    );
   });
 
   afterEach(async () => {
@@ -477,12 +488,17 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     expect(hs.writable.at(-1)).toBe(false);
     await page.refresh();
 
-    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
+    invokeMock.mockImplementation(async (cmd) => {
+      if (cmd === 'describe_write_domain') return { path: DIR, description: '确认之后…' };
+      if (cmd === 'confirm_write_domain') return null;
+      return null;
+    });
     await act(async () => {
       page.session().requestReauth();
       await settle(() => hs.writeRoots.length === 1);
     });
 
+    expect(askMock).toHaveBeenCalledTimes(1);
     expect(invokeMock).toHaveBeenCalledWith('confirm_write_domain', { root: DIR });
     expect(invokeMock).toHaveBeenCalledWith('register_write_domain', { root: DIR });
     expect(hs.writeRoots).toEqual([DIR]);
@@ -491,19 +507,20 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     expect(hs.notices.some((n) => n.kind === 'info' && n.message.includes('已允许编辑器写入'))).toBe(true);
   });
 
-  it('取消（确认框按否）⇒ 一个字节都不登记，照旧只读', async () => {
+  it('取消（确认框按取消）⇒ 一个字节都不登记，照旧只读', async () => {
     const hs = makeHarness({ writable: false });
     const page = await mount(hs);
     await act(async () => {
       await page.session().openFolderSession({ dir: DIR, name: 'notes' });
     });
     await page.refresh();
-    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? false : null));
+    askMock.mockResolvedValueOnce(false);
     await act(async () => {
       page.session().requestReauth();
-      await settle(() => invokeMock.mock.calls.some(([cmd]) => cmd === 'confirm_write_domain'));
+      await settle(() => invokeMock.mock.calls.some(([cmd]) => cmd === 'describe_write_domain'));
     });
-    expect(invokeMock).toHaveBeenCalledWith('confirm_write_domain', { root: DIR });
+    expect(askMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
     expect(invokeMock).not.toHaveBeenCalledWith('register_write_domain', expect.anything());
     expect(hs.writeRoots).toEqual([]);
     expect(hs.writable.at(-1)).toBe(false);
@@ -517,7 +534,11 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     });
     await page.refresh();
 
-    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
+    invokeMock.mockImplementation(async (cmd) => {
+      if (cmd === 'describe_write_domain') return { path: DIR, description: '确认之后…' };
+      if (cmd === 'confirm_write_domain') return true;
+      return null;
+    });
     await act(async () => {
       page.session().requestReauth();
       page.session().requestReauth();
@@ -545,7 +566,8 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
         page.session().requestReauth();
         await settle(() => hs.notices.some((n) => n.message.includes('游戏目录')));
       });
-      expect(invokeMock, `${dir} 不该弹确认框`).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
+      expect(askMock, `${dir} 不该弹确认框`).not.toHaveBeenCalled();
+      expect(invokeMock, `${dir} 不该弹确认框`).not.toHaveBeenCalledWith('describe_write_domain', expect.anything());
       expect(hs.writeRoots).toEqual([]);
       expect(hs.writable.at(-1)).toBe(false);
       expect(hs.notices.some((n) => n.kind === 'info' && n.message.includes('游戏目录'))).toBe(true);
@@ -569,7 +591,8 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
       page.session().requestReauth();
       await settle(() => hs.notices.some((n) => n.message.includes('编辑器自己的数据目录')));
     });
-    expect(invokeMock).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
+    expect(askMock).not.toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith('describe_write_domain', expect.anything());
     expect(hs.writeRoots).toEqual([]);
     expect(hs.notices.some((n) => n.message.includes('编辑器自己的数据目录'))).toBe(true);
   });
@@ -585,7 +608,8 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
       page.session().requestReauth();
       await settle(() => hs.notices.some((n) => n.message.includes('附加文件夹')));
     });
-    expect(invokeMock).not.toHaveBeenCalledWith('confirm_write_domain', expect.anything());
+    expect(askMock).not.toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith('describe_write_domain', expect.anything());
     expect(hs.writeRoots).toEqual([]);
     expect(hs.notices.some((n) => n.message.includes('附加文件夹'))).toBe(true);
   });
@@ -598,7 +622,8 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     });
     await page.refresh();
     invokeMock.mockImplementation(async (cmd) => {
-      if (cmd === 'confirm_write_domain') return true;
+      if (cmd === 'describe_write_domain') return { path: DIR, description: '确认之后…' };
+      if (cmd === 'confirm_write_domain') return null;
       throw new Error('这个文件夹还没确认过「允许编辑器写入」');
     });
     await act(async () => {
@@ -617,7 +642,11 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
       await page.session().openFolderSession({ dir: DIR, name: 'notes' });
     });
     await page.refresh();
-    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
+    invokeMock.mockImplementation(async (cmd) => {
+      if (cmd === 'describe_write_domain') return { path: DIR, description: '确认之后…' };
+      if (cmd === 'confirm_write_domain') return null;
+      return null;
+    });
     await act(async () => {
       page.session().requestReauth();
       await settle(() => hs.writeRoots.length === 1);
