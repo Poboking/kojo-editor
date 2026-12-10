@@ -526,7 +526,9 @@ describe('erb-parser · 扫描根变更 ⇒ 作废在途构建并重扫', () => 
     const h = activateWith(files, ['/ws/default', '/ws/extra']);
     h.gate.hold();
     openProject(h, '/game', ['/game/kojo']);
-    expect(h.walks).toEqual(['/game/kojo']); // 第一轮卡在第一个根上
+    // 各根**并发**出门（Windows 上串行排队会让每趟墙钟随趟数线性劣化）⇒ 第一轮三门齐开，
+    // 不是"卡在第一个根上"。本刀要守的契约是代际语义（下面那两条），不是起跑次序。
+    expect(h.walks).toEqual(['/game/kojo', '/ws/default', '/ws/extra']);
 
     // 作者经目录对话框授权了新的项目位置，并在里面落了文件（今天没有任何事件说"根变了"）
     h.ws.roots.push('/ws/new');
@@ -534,7 +536,16 @@ describe('erb-parser · 扫描根变更 ⇒ 作废在途构建并重扫', () => 
     h.emit('file.changed', { kind: 'add', path: '/ws/new/fresh.ERB' });
 
     expect(h.logs.some((l) => l.includes('Index scan roots changed'))).toBe(true);
-    expect(h.walks).toEqual(['/game/kojo', '/game/kojo']); // 第二轮已起跑（第一轮被作废）
+    expect(h.walks).toEqual([
+      '/game/kojo',
+      '/ws/default',
+      '/ws/extra',
+      // 第二轮四门齐开（第一轮被作废，最多白走已发出的三趟）
+      '/game/kojo',
+      '/ws/default',
+      '/ws/extra',
+      '/ws/new',
+    ]);
 
     h.gate.release();
     const idx = await h.parser().ensureIndex();

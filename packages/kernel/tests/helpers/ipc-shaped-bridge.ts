@@ -31,6 +31,8 @@ const RUST_WALK_DTO_KEYS = [
   'includeDirs',
   'withMetadata',
   'extensions',
+  // 调度面字段：不走枚举，但必须过线——宿主走查闸靠它取号（0 开项目关键路径 / 1 常态 / 2 背景）
+  'priority',
 ] as const;
 
 /** 过线后的 `WalkOptions` 形态：JSON 往返 + DTO 白名单（`filter` 必然不在其中） */

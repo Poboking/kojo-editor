@@ -982,6 +982,9 @@ struct WalkOptionsDto {
     /// 全树零输出 300ms、带 10,052 条 550ms ⇒ 载荷占四成。清单是可序列化的纯数据，
     /// 下推到这一侧就能让那种调用只回 179 条。目录条目不受它影响（按 `include_dirs`）。
     extensions: Option<Vec<String>>,
+    /// 排队优先级（WALK-LANE 二版）：`0` = 挡在开项目关键路径上的活（索引走查），
+    /// 其余（含缺省 `1`）= 常态。只在**排队**时起作用，不改变任何语义与产物。
+    priority: Option<u8>,
 }
 
 /// mtime → epoch 毫秒。`stat_file` 与 `walk_dir(withMetadata)` **共用这一份实现**：
@@ -1206,6 +1209,80 @@ async fn list_dir(path: String) -> Result<Vec<DirEntryDto>, String> {
 /// 服务端连接数、不涨吞吐。
 const WALK_PARALLEL_THREADS: usize = 8;
 
+/// 走查的**单闸排队**（WALK-LANE 二版，2026-12-11）——一趟一闸，满额线程，按优先级取号。
+///
+/// 一版的形态是"总预算 8 线程 ÷ 在场趟数"，实测被证伪（真语料 / 真壳 / 同一台机）：
+/// - 同一棵 `…\ERB`（4,263 份）空闲单趟 **303ms**（8 worker）；三趟并发同时在场 ⇒ 墙钟
+///   **634ms**、每趟只分到 2–3 个 worker ⇒ **吞吐反而掉到 1/3**（8 线程不是瓶颈，切碎才是）；
+/// - 开项目那一刻实际在走的是四趟以上（整棵项目根 8,081 条 / ERB 根 / 工作区根 / 口上根），
+///   索引那一趟因此被量成 **826ms**，而其中纯 Rust 枚举段（帧通道直打）只要 303ms；
+/// - 更荒唐的是小目录被饿死：临时工作区根（几十条）在四趟并发下走过 **1,746ms**。
+///
+/// 结论：这块盘上的走查**没有并行收益，只有切碎代价**（Windows 过滤驱动把 `CreateFile`
+/// 串起来排队，Defender 再逐条扫）。所以闸改成**严格串行**：一趟进去、跑满
+/// `WALK_PARALLEL_THREADS`、出来才放下一趟——每趟都按自己的最好速度跑，整盘吞吐不降。
+/// `priority` 只决定**谁先拿到闸**（同优先 FIFO）：索引走查（`0`）挡在开项目的关键路径上，
+/// 它一进场就插到所有常态活前面；已经在跑的那趟不抢占（抢占要放弃已枚举的目录，纯亏）。
+struct WalkLaneState {
+    /// 有趟在场
+    busy: bool,
+    /// 等闸的趟：(优先级, 取号)
+    waiters: Vec<(u8, u64)>,
+}
+
+static WALK_LANE: Mutex<WalkLaneState> = Mutex::new(WalkLaneState {
+    busy: false,
+    waiters: Vec::new(),
+});
+static WALK_LANE_CV: Condvar = Condvar::new();
+/// 取号器：同优先按到达先后（`Vec::min` 的二级键要它，`Instant` 也能，但这个更好断言）。
+static WALK_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// 取闸的锁**不吃毒**：这把锁是全进程走查的独木桥，任何一处 panic 把锁毒掉，
+/// 后面每一趟都会在 `unwrap` 上连环炸（实测过：一个测试断言失败 ⇒ 11 个走查测试全红）。
+/// 闸的状态只有三个整数，永远没有"半写坏"的中间态，所以毒了也照用。
+fn walk_lane_lock() -> std::sync::MutexGuard<'static, WalkLaneState> {
+    WALK_LANE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 一趟走查的**闸票**：拿到即独占磁盘，Drop 即交还（失败/早退都走 Drop，不留欠账）。
+struct WalkTurn {
+    seq: u64,
+}
+
+impl WalkTurn {
+    fn enter(priority: u8) -> WalkTurn {
+        let seq = WALK_SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut lane = walk_lane_lock();
+        lane.waiters.push((priority, seq));
+        loop {
+            if !lane.busy {
+                // 下一个是不是我：优先级高者先，同优先按取号（FIFO）
+                let head = lane
+                    .waiters
+                    .iter()
+                    .min_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)))
+                    .map(|w| w.1);
+                if head == Some(seq) {
+                    lane.busy = true;
+                    break;
+                }
+            }
+            lane = WALK_LANE_CV.wait(lane).unwrap_or_else(|e| e.into_inner());
+        }
+        WalkTurn { seq }
+    }
+}
+
+impl Drop for WalkTurn {
+    fn drop(&mut self) {
+        let mut lane = walk_lane_lock();
+        lane.waiters.retain(|w| w.1 != self.seq);
+        lane.busy = false;
+        WALK_LANE_CV.notify_all();
+    }
+}
+
 /// 并行遍历的中间态：某目录里的**一个位置**。
 ///
 /// `dto` 与 `descend_into` 刻意分成两格：`includeFiles/includeDirs` 只筛**输出**、不剪枝，
@@ -1351,6 +1428,9 @@ fn assemble_preorder(root: &Path, mut map: HashMap<PathBuf, Vec<WalkSlot>>) -> V
 /// （符号链接目录本身照常作为条目输出）；读不了的条目静默跳过（与旧实现
 /// `filter_map(|e| e.ok())` 同形——错误可见性由调用方的计数兜底）。
 fn walk_dir_of(path: &str, o: WalkOptionsDto) -> Result<Vec<DirEntryDto>, String> {
+    // 先拿闸再碰盘（含根那一层）：一趟走查 = 独占磁盘的一次事务。
+    // 拿在 `run_blocking` 的线程里、活到本函数返回；失败/早退都由 Drop 交还。
+    let _turn = WalkTurn::enter(o.priority.unwrap_or(1));
     let include_files = o.include_files.unwrap_or(true);
     let include_dirs = o.include_dirs.unwrap_or(false);
     let max_depth = o.max_depth.unwrap_or(usize::MAX);
@@ -1415,6 +1495,7 @@ fn walk_dir_of(path: &str, o: WalkOptionsDto) -> Result<Vec<DirEntryDto>, String
     let queue = Mutex::new(queue);
     let done = Condvar::new();
     let pending = AtomicUsize::new(queue.lock().unwrap().len());
+    // 入场券已在函数入口拿到（独占磁盘）；本趟按满额 worker 跑——闸保证了"同时在场的只有一趟"。
     let workers = pending
         .load(Ordering::Relaxed)
         .min(WALK_PARALLEL_THREADS)
@@ -1471,6 +1552,69 @@ async fn walk_dir(path: String, opts: Option<WalkOptionsDto>) -> Result<Vec<DirE
     let o = opts.unwrap_or_default();
     // 冷开索引期的整树走查是"量随语料走"的活 ⇒ 上阻塞线程池
     run_blocking("walk_dir", move || walk_dir_of(&path, o)).await
+}
+
+/// 紧凑帧里的路径转义（`%` 先行，避免二次解码）：只处理四个会破坏行/列结构的字节。
+fn push_walk_escaped(out: &mut String, path: &str) {
+    if !path.contains(['%', '\t', '\n', '\r']) {
+        out.push_str(path);
+        return;
+    }
+    for ch in path.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            '\t' => out.push_str("%09"),
+            '\n' => out.push_str("%0A"),
+            '\r' => out.push_str("%0D"),
+            other => out.push(other),
+        }
+    }
+}
+
+/// 把一次走查摊成**紧凑帧**（格式见 `walk_dir_frame` 的注）。
+fn walk_frame_of(entries: &[DirEntryDto]) -> String {
+    use std::fmt::Write;
+    // 每行粗估 96 字节（路径 + 两格数字 + 分隔），一次分配到位，别让 4,816 行反复扩容
+    let mut out = String::with_capacity(entries.len() * 96);
+    for (i, e) in entries.iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push(if e.is_directory { 'd' } else { 'f' });
+        out.push('\t');
+        if let Some(m) = e.mtime_ms {
+            // mtime 是 epoch 毫秒：整数写出，省掉浮点的 `.0`
+            let _ = write!(out, "{:.0}", m);
+        }
+        out.push('\t');
+        if let Some(s) = e.size {
+            let _ = write!(out, "{s}");
+        }
+        out.push('\t');
+        push_walk_escaped(&mut out, &e.path);
+    }
+    out
+}
+
+/// 走查的**紧凑帧**通道（WALK-FRAME 批，2026-12-10）。
+///
+/// 为什么值得另开一条命令：真壳读数（同一份语料 / dev 构建 / 同一台机）里
+/// `walk_dir`（4,816 条）的 Rust 枚举段只要 233ms，而 JS 侧 `await` 要 771ms——
+/// 中间那 538ms 全花在**几千个对象过 IPC 的序列化/反序列化**上（debug 构建的 serde
+/// 逐字符走；4,816 个 DTO ≈ 700KB JSON，还带着每对象的键名重复）。同一份内容压成
+/// "一行一条"的文本只有 1/3 字节，且只序列化一次字符串 ⇒ JS 侧 split 一遍就是列表
+/// （与 `read_files_frame` 同一形态，判据也同一句话：**载荷只该为自己的信息付钱**）。
+///
+/// 帧格式（与 `packages/app/src/bridge/walk-frame.ts` 逐字对应；改一侧必须改另一侧，
+/// 对拍测试见本文件 `walk_frame_matches_dto_list`）：
+/// - 行分隔 `\n`，末行不带换行；列分隔 `\t`，四列固定为 `类型 / mtime / size / 路径`；
+/// - 类型 `d`（目录）/ `f`（文件）；目录的 mtime、size 两格留空；
+/// - mtime 是 epoch 毫秒的整数；size 是字节数；取不到就留空（**不补 0**，语义与 DTO 的 `None` 同）；
+/// - 路径里的 `%` `\t` `\n` `\r` 转义为 `%25` `%09` `%0A` `%0D`（`%` 先行，解时一过）。
+#[tauri::command]
+async fn walk_dir_frame(path: String, opts: Option<WalkOptionsDto>) -> Result<String, String> {
+    let o = opts.unwrap_or_default();
+    run_blocking("walk_dir_frame", move || walk_dir_of(&path, o).map(|es| walk_frame_of(&es))).await
 }
 
 /// 存在性判定的同步核心（命令侧只是它的 async 壳；测试直接打这一层）。
@@ -5179,6 +5323,7 @@ pub fn run() {
             create_dir_exclusive,
             list_dir,
             walk_dir,
+            walk_dir_frame,
             path_exists,
             stat_file,
             read_files_raw,
@@ -6577,6 +6722,7 @@ mod io_primitives_tests {
             include_dirs: Some(true),
             with_metadata: Some(true),
             extensions: None,
+            priority: None,
         };
         let entries = walk_dir_of(&dir.to_string_lossy(), opts).unwrap();
         assert!(entries.iter().any(|e| e.is_directory), "目录条目应仍在");
@@ -6652,6 +6798,7 @@ mod io_primitives_tests {
                     include_dirs: Some(dirs),
                     with_metadata: None,
                     extensions: None,
+                    priority: None,
                 },
             )
             .unwrap()
@@ -6696,6 +6843,7 @@ mod io_primitives_tests {
                 include_dirs: Some(true),
                 with_metadata: None,
                 extensions: None,
+                priority: None,
             },
         )
         .unwrap();
@@ -6711,6 +6859,7 @@ mod io_primitives_tests {
                 include_dirs: Some(false),
                 with_metadata: None,
                 extensions: None,
+                priority: None,
             },
         )
         .unwrap();
@@ -6737,6 +6886,7 @@ mod io_primitives_tests {
                 include_dirs: Some(true),
                 with_metadata: None,
                 extensions: None,
+                priority: None,
             },
         )
         .unwrap();
@@ -6852,6 +7002,7 @@ mod io_primitives_tests {
                 include_dirs: Some(dirs),
                 with_metadata: meta,
                 extensions: None,
+                priority: None,
             };
             let got = walk_dir_of(&root, make()).unwrap();
             let want = serial_reference(&root, &make());
@@ -6862,6 +7013,152 @@ mod io_primitives_tests {
                 "并行输出与串行 DFS 不一致（max_depth={max_depth:?} files={files} dirs={dirs} meta={meta:?}）",
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 走查**单闸排队**（WALK-LANE 二版）：三趟同时走同一棵树——
+    /// ①产物必须与单趟逐字节相同（串行化不换序、不丢项）；
+    /// ②收工后闸是**活的**：再来一趟仍能按时走完。漏交一次闸/漏清一个等闸的，
+    /// 下一趟就永远开不了门（生产表现为"开项目卡在 scanning"）——所以判据用
+    /// "第四趟在 5s 内走完"来钉，而不是去窥探全局场记（测试线程之间共用那扇闸，
+    /// 窥探当场就是假红）。
+    #[test]
+    fn concurrent_walks_are_serialized_and_leave_no_debt() {
+        let dir = temp_dir("walklane");
+        for top in ["a", "b", "c", "d"] {
+            std::fs::create_dir_all(dir.join(top).join("inner")).unwrap();
+            std::fs::write(dir.join(top).join("inner").join("f.ERB"), "x").unwrap();
+        }
+        let root = dir.to_string_lossy().to_string();
+        let make = || WalkOptionsDto {
+            max_depth: None,
+            include_files: Some(true),
+            include_dirs: Some(true),
+            with_metadata: Some(true),
+            extensions: None,
+            priority: None,
+        };
+        let single = serde_json::to_string(&walk_dir_of(&root, make()).unwrap()).unwrap();
+        assert!(single.len() > 2, "语料不该是空的（否则对平没有意义）");
+
+        let handles: Vec<_> = (0..3)
+            .map(|_| {
+                let root = root.clone();
+                std::thread::spawn(move || walk_dir_of(&root, make()).unwrap())
+            })
+            .collect();
+        for handle in handles {
+            let got = serde_json::to_string(&handle.join().unwrap()).unwrap();
+            assert_eq!(got, single, "并发趟的产物必须与单趟逐字节相同");
+        }
+
+        // ④ 闸还活着：再走一趟，5s 内必须回来（漏账就会挂死在这里）
+        let (tx, rx) = std::sync::mpsc::channel();
+        let probe_root = root.clone();
+        std::thread::spawn(move || {
+            let got = walk_dir_of(&probe_root, make()).map(|es| serde_json::to_string(&es).unwrap());
+            let _ = tx.send(got);
+        });
+        let again = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("走查闸漏账：第四趟等不到门");
+        assert_eq!(again.unwrap(), single, "第四趟的产物同样必须与单趟相同");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 走查**优先级**（WALK-LANE 二版）：索引那趟挡在开项目关键路径上，晚到也要先走。
+    ///
+    /// 场景照实复刻：常态活先到、已经在等闸；索引那趟随后到 ⇒ 闸一开必须索引先走
+    /// （同优先才按到达先后）。这条判据的全部意义是"把 826ms 从索引的头上挪走"。
+    #[test]
+    fn priority_walk_jumps_the_queue() {
+        use std::sync::mpsc;
+        // 占住闸，模拟"一趟常态活在跑"
+        let holder = crate::WalkTurn::enter(1);
+        let (tx, rx) = mpsc::channel::<&'static str>();
+
+        let normal = {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let _turn = crate::WalkTurn::enter(1);
+                tx.send("normal").unwrap();
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(80)); // 让常态那趟先排上
+        let urgent = {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let _turn = crate::WalkTurn::enter(0);
+                tx.send("urgent").unwrap();
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(80)); // 让索引那趟也排上
+
+        drop(holder);
+        assert_eq!(rx.recv().unwrap(), "urgent", "优先级 0 必须先拿到闸");
+        assert_eq!(rx.recv().unwrap(), "normal", "常态活随后放行");
+        normal.join().unwrap();
+        urgent.join().unwrap();
+    }
+
+    /// 走查**紧凑帧**（WALK-FRAME 批）：帧解回来必须与 DTO 列表逐条等值。
+    ///
+    /// 这条判据钉的是"两条通道同一份事实"：帧只是运输形态，`walkDir` 的语义面
+    /// （前序、目录/文件标记、mtime/size 的"有或留空"、路径转义）一处漂了，
+    /// 语言服务与文件树就会在同一份盘上看见两个世界。
+    #[test]
+    fn walk_frame_matches_dto_list() {
+        use super::walk_frame_of;
+        let dir = temp_dir("walkframe");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.ERB"), "x").unwrap();
+        std::fs::write(dir.join("100%.ERB"), "xx").unwrap();
+        std::fs::write(dir.join("sub").join("b.ERB"), "xxx").unwrap();
+        let opts = WalkOptionsDto {
+            max_depth: None,
+            include_files: Some(true),
+            include_dirs: Some(true),
+            with_metadata: Some(true),
+            extensions: None,
+            priority: None,
+        };
+        let entries = walk_dir_of(&dir.to_string_lossy(), opts).unwrap();
+        assert!(entries.len() >= 4, "夹具不该是空的");
+        let frame = walk_frame_of(&entries);
+        assert!(!frame.ends_with('\n'), "末行不带换行");
+
+        // 最小解帧器：四列固定，`%` 一族反转义（与 app 侧 decodeWalkFrame 同一口径）
+        let unescape = |s: &str| {
+            s.replace("%0D", "\r")
+                .replace("%0A", "\n")
+                .replace("%09", "\t")
+                .replace("%25", "%")
+        };
+        let decoded: Vec<(bool, Option<f64>, Option<u64>, String)> = frame
+            .split('\n')
+            .map(|line| {
+                let mut cols = line.split('\t');
+                let kind = cols.next().unwrap();
+                let mtime = cols.next().unwrap();
+                let size = cols.next().unwrap();
+                let path = unescape(cols.next().unwrap());
+                assert!(cols.next().is_none(), "每行恰好四列：{line}");
+                (
+                    kind == "d",
+                    if mtime.is_empty() { None } else { Some(mtime.parse::<f64>().unwrap()) },
+                    if size.is_empty() { None } else { Some(size.parse::<u64>().unwrap()) },
+                    path,
+                )
+            })
+            .collect();
+        assert_eq!(decoded.len(), entries.len());
+        for (want, got) in entries.iter().zip(decoded.iter()) {
+            assert_eq!(got.0, want.is_directory, "类型列：{}", want.path);
+            assert_eq!(got.1, want.mtime_ms, "mtime 列：{}", want.path);
+            assert_eq!(got.2, want.size, "size 列：{}", want.path);
+            assert_eq!(got.3, want.path, "路径列");
+        }
+        assert!(frame.contains("100%25.ERB"), "百分号按规则转义（解帧一过即还原）");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -6887,6 +7184,7 @@ mod io_primitives_tests {
             include_dirs: Some(dirs),
             with_metadata: None,
             extensions: exts,
+            priority: None,
         };
 
         // 只要 .erh：其余文件被筛掉，深层 `d.ErH` 仍到达（不剪枝 + 大小写不敏感）
@@ -7652,6 +7950,7 @@ mod async_command_tests {
                 include_dirs: Some(true),
                 with_metadata: Some(true),
                 extensions: None,
+                priority: None,
             }),
         ))
         .unwrap();
@@ -7663,6 +7962,7 @@ mod async_command_tests {
                 include_dirs: Some(true),
                 with_metadata: Some(true),
                 extensions: None,
+                priority: None,
             },
         )
         .unwrap();

@@ -278,6 +278,8 @@ describe('erb-parser · indexState() 的时机面', () => {
     h.gate.holdFrom(2);
     openProject(h, '/game', ['/game/kojo']);
     await waitUntil(() => h.walks.length === 2, '第二趟 walk 已起跑并被闸停住');
+    // 各根并发出门，读数仍要**每根落地就记**：等第一根的实物回来再读（不是等全部回来才报一次）
+    await waitUntil(() => h.state().filesScanned === 1, '第一根已扫完并记了读数');
 
     const mid = h.state();
     expect(mid.phase).toBe('scanning');
@@ -312,10 +314,12 @@ describe('erb-parser · indexState() 的时机面', () => {
     expect(h.state().phase).toBe('idle');
 
     h.gate.release();
-    // 过期构建**连第二棵树都不再起**（SNAPSHOT-DECODE 批：walk 落地即认代际，剩下的根
-    // 不再花几千次系统调用），也不进 stat / 解析段 ⇒ 全程只有第一趟 walk。
+    // 过期构建的**事实面**一笔不写（下面三条断言即判据）；但"连第二棵树都不再起"这句是
+    // 串行时代的副作用，不再是契约：各根**并发**起跑（省 Windows 上串行排队的每趟墙钟），
+    // 第一根被闸停住时第二根早已上路。被代际号作废的那轮最多白走 = 根数的系统调用，
+    // 且落地即认代际、不进 stat / 解析段（`superseded after walk`）。
     await new Promise((r) => setTimeout(r, 30));
-    expect(h.walks).toHaveLength(1);
+    expect(h.walks).toHaveLength(2);
     // 过期构建照常产出并交回（既有语义不动），但它**不写事实面**
     expect(h.state().phase).toBe('idle');
     expect(h.state().rootsWalked).toBe(0);

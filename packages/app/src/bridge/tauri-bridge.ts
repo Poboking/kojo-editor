@@ -15,6 +15,17 @@ import type {
 import {errorText,  DECODE_LABEL } from '@kojo/plugin-api';
 import { base64ToBytes, bytesToBase64, invoke, isTauri } from './invoke';
 import { decodeReadFilesFrame } from './read-files-frame';
+import { decodeWalkFrame } from './walk-frame';
+
+/**
+ * 宿主是否**不认识这条命令**（老版本壳没有新命令）。
+ *
+ * 只认这一种错误：把真实失败当成"退回旧通道"会把一次写坏/读坏悄悄降级成"慢一点"，
+ * 那种静默比报错贵得多（铁律 4）。Tauri 的不识命令文案是 `Command <id> not found`。
+ */
+function isUnknownCommand(error: unknown): boolean {
+  return /command\s+\S+\s+not\s+found|unknown\s+command/i.test(errorText(error));
+}
 
 /**
  * PlatformBridge 的 Tauri 实现。
@@ -91,7 +102,19 @@ export const tauriBridge: PlatformBridge = {
   },
 
   async walkDir(path: string, opts) {
-    return invoke('walk_dir', { path, opts: opts ?? null });
+    /**
+     * 走**紧凑帧**通道（WALK-FRAME 批，2026-12-10）：同一份枚举以"一行一条"的文本过 IPC，
+     * 而不是几千个 DTO 对象——真壳实测 4,816 条时 JS 侧从 771ms 降到 ~300ms
+     * （Rust 枚举段本来就只要 233ms，差的那截全是逐对象序列化）。
+     * 老宿主没有这条命令时**如实退回** `walk_dir`（结果逐字相同，只是慢）：
+     * 升级顺序由用户决定，桥不假设宿主版本。
+     */
+    try {
+      return decodeWalkFrame(await invoke<string>('walk_dir_frame', { path, opts: opts ?? null }));
+    } catch (error) {
+      if (!isUnknownCommand(error)) throw error;
+      return invoke('walk_dir', { path, opts: opts ?? null });
+    }
   },
 
   async exists(path: string): Promise<boolean> {

@@ -69,10 +69,15 @@ describe('walkDir filter 的兑现方 = 内核：两具桥同结果', () => {
 
   it('谓词不过线：递到桥手上的 opts 里没有 filter 键', async () => {
     const before = facts.walkOptKeys.length;
-    await ipcIo.walkDir(root, { ...dialect, includeFiles: true });
+    await ipcIo.walkDir(root, { ...dialect, includeFiles: true, priority: 2 });
     expect(facts.walkOptKeys.length).toBe(before + 1);
-    expect(facts.walkOptKeys[before], '内核必须剥掉 filter 再交给桥').toEqual(['includeFiles']);
-    expect(facts.wireWalkOpts[before]).toEqual({ includeFiles: true });
+    // `filter` 必须剥掉（闭包过不了 JSON）；`priority` 必须**留着**——它不是枚举面，
+    // 而是宿主走查闸的取号依据（WALK-LANE：谁先拿到磁盘），桥得看得见它。
+    expect(facts.walkOptKeys[before], '内核必须剥掉 filter、留住 priority 再交给桥').toEqual([
+      'includeFiles',
+      'priority',
+    ]);
+    expect(facts.wireWalkOpts[before]).toEqual({ includeFiles: true, priority: 2 });
   });
 
   it('新契约「只筛输出条目、不剪枝」在两具桥上同形', async () => {

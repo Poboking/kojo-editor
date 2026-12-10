@@ -857,6 +857,13 @@ export async function loadEratwVariableSchema(opts: LoadVariableSchemaOptions): 
         // 后者在内核兜语义。两者的口径同一条（只筛输出、不剪枝），取交集不变。
         extensions: ERB_DECLARATION_EXTENSIONS,
         filter: (e) => e.isDirectory || isErbDeclarationPath(e.name),
+        /**
+         * **背景档**（WALK-LANE，2026-12-11）：这一趟只为补全/校验凑 `.erh` 常量表，
+         * 没有任何界面在等它；而它和索引走的是同一棵 `…\ERB`。开项目那一刻两者同时到，
+         * 走查闸只有一扇——真壳实测索引那趟因此多背了 ~470ms（walk 860 里的一大截）。
+         * 让给索引：索引先走（`priority: 0`），这一趟在闸外排队，晚 0.3s 没人看得出。
+         */
+        priority: 2,
       });
       // 确定性顺序：首个定义优先的裁决不该随目录枚举顺序漂移（引擎按路径排序装载）
       erhPaths = found

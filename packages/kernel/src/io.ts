@@ -31,7 +31,7 @@ import {
   withUtf16Bom,
   type EolMap,
 } from './encoding';
-import { basename, isPathUnder, join, pathKey } from '@kojo/plugin-api';
+import { basename, extname, isPathUnder, join, pathKey } from '@kojo/plugin-api';
 import { splitEolLines } from '@kojo/plugin-api/eol';
 import { TrashManager } from './trash';
 
@@ -200,6 +200,103 @@ export function parseBackupTakenAtMs(id: string): number | null {
   return Number.isNaN(d.getTime()) ? null : d.getTime();
 }
 
+/**
+ * 走查合并键（WALK-COALESCE）：`根 + 规范化后的枚举参数`。
+ *
+ * 只要"同一件事"就落成同一串：参数键按字母排序（对象字面量的键序不进键），
+ * `undefined` **不补缺省值**（缺省与显式 `false` 在桥侧是两种行为，替它补就是改语义），
+ * 数组按原序（扩展名顺序不归一——归一的前提是"语义等价"，这里不做这个断言）。
+ * `filter` 不在键里：它进不了这一层（合并的是枚举，谓词各调各的）。
+ */
+function walkFlightKey(path: string, enumeration: Omit<WalkOptions, 'filter' | 'priority'>): string {
+  const bag = enumeration as Record<string, unknown>;
+  return JSON.stringify([path, Object.keys(bag).sort().map((k) => [k, bag[k]])]);
+}
+
+/** 在途的一趟走查：根、它要的枚举面、以及那一趟的账 */
+interface WalkFlight {
+  readonly root: string;
+  readonly enumeration: Omit<WalkOptions, 'filter' | 'priority'>;
+  readonly entries: Promise<DirEntry[]>;
+}
+
+/** 这一问要不要文件条目（与桥同口径：缺省 = 要） */
+const wantsFiles = (o: Omit<WalkOptions, 'filter'>): boolean => o.includeFiles !== false;
+/** 这一问要不要目录条目（与桥同口径：缺省 = 不要） */
+const wantsDirs = (o: Omit<WalkOptions, 'filter'>): boolean => o.includeDirs === true;
+/** 这一问要不要 mtime/size */
+const wantsMeta = (o: Omit<WalkOptions, 'filter'>): boolean => o.withMetadata === true;
+/** 扩展名白名单的判据形态：空/缺省 = 不过滤（null），否则小写集合 */
+function extWhitelist(o: Omit<WalkOptions, 'filter'>): ReadonlySet<string> | null {
+  const list = o.extensions?.filter((e) => typeof e === 'string' && e.length > 0) ?? [];
+  return list.length === 0 ? null : new Set(list.map((e) => e.toLowerCase()));
+}
+
+/**
+ * 覆盖关系（WALK-COALESCE 规则②）：**祖趟**的结果能不能直接回答**子问**。
+ *
+ * 四条充分条件，缺一不可：
+ * 1. 子问的根严格落在祖趟的根之下（相等走同键共享那条路）；
+ * 2. 祖趟**没有限深**（限深的祖趟可能根本没走到子问那一层）；
+ * 3. 祖趟给得出子问要的每一格：要文件/要目录/要 mtime。祖趟多给的（子问不要的）由投影剔掉；
+ * 4. 扩展名白名单是**超集关系**：祖趟没有白名单，或子问的白名单整体落在祖趟那份之内
+ *    （否则子问要的那些扩展名祖趟压根没枚举）。
+ */
+function coversWalkUnder(
+  parentRoot: string,
+  parentOpts: Omit<WalkOptions, 'filter'>,
+  childPath: string,
+  childOpts: Omit<WalkOptions, 'filter'>,
+): boolean {
+  if (!isPathUnder(parentRoot, childPath)) return false;
+  if (pathKey(parentRoot) === pathKey(childPath)) return false;
+  if (parentOpts.maxDepth !== undefined) return false;
+  if (wantsFiles(childOpts) && !wantsFiles(parentOpts)) return false;
+  if (wantsDirs(childOpts) && !wantsDirs(parentOpts)) return false;
+  if (wantsMeta(childOpts) && !wantsMeta(parentOpts)) return false;
+  const parentExt = extWhitelist(parentOpts);
+  if (parentExt !== null) {
+    const childExt = extWhitelist(childOpts);
+    if (childExt === null) return false;
+    for (const ext of childExt) if (!parentExt.has(ext)) return false;
+  }
+  return true;
+}
+
+/**
+ * 覆盖复用的**投影**：从祖趟那份结果里切出子问那一份，按子问自己的口径裁。
+ *
+ * - 只要**严格位于**子根之下（子根自己那一条不要：那一趟没被问"子根这一层有什么"）；
+ * - 文件/目录按子问的 include 裁（祖趟可能多给了一类）；
+ * - `maxDepth` 按**相对子根的层数**裁（祖趟不限深，层数从路径段数现算，不依赖 DTO 携带深度）；
+ * - 子问没要元数据 ⇒ 整键摘掉 `mtimeMs`/`size`（契约是"不要就整键不出现"，不是拿 0 兜底）。
+ * 顺序沿用祖趟的前序（子树的前序 = 全树前序的切片）。
+ */
+function projectWalk(entries: readonly DirEntry[], root: string, o: Omit<WalkOptions, 'filter'>): DirEntry[] {
+  const rootKey = pathKey(root);
+  const files = wantsFiles(o);
+  const dirs = wantsDirs(o);
+  const meta = wantsMeta(o);
+  const ext = extWhitelist(o);
+  const maxDepth = o.maxDepth;
+  const out: DirEntry[] = [];
+  for (const entry of entries) {
+    if (!isPathUnder(root, entry.path)) continue;
+    const rel = pathKey(entry.path).slice(rootKey.length).replace(/^[\\/]+/, '');
+    const depth = rel.length === 0 ? 0 : rel.split(/[\\/]/).length;
+    if (depth === 0) continue;
+    if (maxDepth !== undefined && depth > maxDepth) continue;
+    if (entry.isDirectory ? !dirs : !files) continue;
+    if (ext !== null && !entry.isDirectory && !ext.has(extname(entry.name).toLowerCase())) continue;
+    if (meta || (entry.mtimeMs === undefined && entry.size === undefined)) {
+      out.push(entry);
+      continue;
+    }
+    out.push({ name: entry.name, path: entry.path, isDirectory: entry.isDirectory });
+  }
+  return out;
+}
+
 export class FileIOServiceImpl implements FileIO {
   private writableRoots: string[] = [];
   /** 应用自有常驻可写根（工作区等；不受 setWritableRoots([]) 收回影响） */
@@ -249,6 +346,8 @@ export class FileIOServiceImpl implements FileIO {
   /** 备份字节档的注入上限（缺省 = 模块常量；测试用小值钉裁剪纪律） */
   private readonly backupMaxPerBucketBytes: number;
   private readonly backupMaxTotalBytes: number;
+  /** 在途走查的合并表（WALK-COALESCE）：键 = 根 + 枚举参数，落地即销账，绝不跨调用存活 */
+  private readonly walkFlights = new Map<string, WalkFlight>();
   /** 总量档巡检的节流锚（上次真扫时刻）；在途巡检的 promise 守门（防重叠） */
   private lastBackupBytesSweepAt = 0;
   private backupBytesSweep: Promise<void> = Promise.resolve();
@@ -879,10 +978,55 @@ export class FileIOServiceImpl implements FileIO {
    * 全仓三处调用方的谓词都写成 `e.isDirectory || …`（本就不剪枝），语义零变化。
    */
   async walkDir(path: string, opts?: WalkOptions): Promise<DirEntry[]> {
-    const { filter, ...enumeration } = opts ?? {};
-    if (filter === undefined) return this.bridge.walkDir(path, opts);
-    const entries = await this.bridge.walkDir(path, enumeration);
-    return entries.filter(filter);
+    const { filter, priority, ...enumeration } = opts ?? {};
+    const entries = await this.walkEnumeration(path, enumeration, priority);
+    return filter === undefined ? entries : entries.filter(filter);
+  }
+
+  /**
+   * 枚举面的**在途合并 + 覆盖复用**（WALK-COALESCE 批，2026-12-10）。
+   *
+   * 开项目时同一份目录会被一族消费者各问一遍，参数还**逐字相同**：真壳取证（同一份语料）
+   * `個人口上` 在 40ms 内被问了 **6 次** `walkDir({includeFiles:true,includeDirs:false})`
+   * ——命令面板源文件清单 ×3、文件树冷开快照、文档收集、项目加载；整棵项目根也起 2 趟。
+   * 每一趟都是一次几千个目录项的 syscall 风暴：六趟挤同一块盘 ⇒ 单趟从空闲 0.21s 抬到
+   * 0.83s，索引的 walk 段因此被量成 1.0–1.4s——**它们要的是同一份答案，却付了六份钱**。
+   *
+   * 两条规则，都只作用于**已经出发、尚未回话**的那一趟（不设 TTL 缓存：下一次调用必然
+   * 重新问盘，"在不在盘上"永远问盘）：
+   * 1. **同键共享**：同一 `(根, 枚举参数)` 在途 ⇒ 后来者直接挂上去；
+   * 2. **覆盖复用**：新问题落在**在途那一趟的子树里**、且那一趟能给出它要的全部字段
+   *    （见 {@link coversWalkUnder}）⇒ 从那一趟的结果里按前缀切一份，不再走第二趟盘。
+   *    真语料里这一条最值钱：口上根 `…\ERB\口上・メッセージ関連\個人口上`（2,406 份文件）
+   *    整棵落在索引那趟 `…\ERB`（4,263 份）之内，切一刀就省掉一整趟全树。
+   * `filter` 与 `priority` 都不进合并键：谓词是各调用方自己的事，优先级决定谁先拿到宿主
+   * 的那扇闸（`WalkOptions.priority`）——两者都不改变枚举的**产物**，只改变筛法/次序。
+   */
+  private walkEnumeration(
+    path: string,
+    enumeration: Omit<WalkOptions, 'filter' | 'priority'>,
+    priority?: number,
+  ): Promise<DirEntry[]> {
+    const key = walkFlightKey(path, enumeration);
+    const exact = this.walkFlights.get(key);
+    if (exact !== undefined) return exact.entries;
+
+    for (const flight of this.walkFlights.values()) {
+      if (!coversWalkUnder(flight.root, flight.enumeration, path, enumeration)) continue;
+      return flight.entries.then((all) => projectWalk(all, path, enumeration));
+    }
+
+    const flight: WalkFlight = {
+      root: path,
+      enumeration,
+      entries: this.bridge.walkDir(path, { ...enumeration, priority }),
+    };
+    this.walkFlights.set(key, flight);
+    const done = (): void => {
+      if (this.walkFlights.get(key) === flight) this.walkFlights.delete(key);
+    };
+    flight.entries.then(done, done);
+    return flight.entries;
   }
 
   exists(path: string): Promise<boolean> {

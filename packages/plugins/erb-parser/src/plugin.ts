@@ -25,7 +25,6 @@ import type {
   WorkspaceService,
 } from '@kojo/plugin-api';
 import {
-  ERB_DIALECT_EXTENSIONS,
   ERB_ENGINE_RESERVED_IDENTIFIERS,
   ERB_ENGINE_STRING_IDENTIFIERS,
   KernelServices,
@@ -828,8 +827,13 @@ export function createErbParserPlugin(): Plugin {
          * 原来的 `storage.get` 把 `JSON.parse` 塞在同一条 promise 续体里 ⇒ 33 MB 原文的
          * 同步大解析（真语料 221ms，实测于同一份 30.6 M 码元的快照）会与 walk 的 IPC 回包
          * 抢同一根主线程，walk 段因此被量成 1.3–1.6s，而同一命令空闲态只要 0.2–0.3s。
-         * 取盘照旧并行（省往返），解析点挪到 `await` walk 之后（见下方 `parseSnapshotText`）
-         * ——两件事各自付自己的钱，walk 不再替别人的解析背账。
+         *
+         * **WALK-CHANNEL 批（2026-12-10 三改）：取盘仍与 walk 并行，但"回包体积"两头都瘦过了。**
+         * 曾试着把取盘挪到 walk 之后（怕 33 MB 回包与 walk 的回包抢通道），真壳读数反过来：
+         * 并行时 `get` 只需 114ms 就能兑现（它早就在跑），串行要 757ms、整轮 1946ms（并行 1607ms）
+         * ——抢通道的不是"并行"本身，而是**载荷形态**：walk 侧已改走紧凑帧（4,816 条的
+         * JS 侧从 771ms 降到 564ms），快照侧本来就走二进制帧（`readFilesRaw`）。
+         * 所以定位保持并行（省一整段串行等待），下面只在**解析**这一拍付钱。
          */
         const prefetchKey = useSnapshot && currentRoot ? snapshotKeyFor(currentRoot) : null;
         const prefetchedText =
@@ -840,6 +844,15 @@ export function createErbParserPlugin(): Plugin {
                 (error: unknown) => ({ ok: false as const, error }),
               );
         if (prefetchKey !== null) sessionSnapshotKeys.add(prefetchKey);
+        /**
+         * 计时括号从**真正开始走盘**起算（WALK-LANE 批）：旧写法 `walkMs = now - buildStartedAt`
+         * 把 pre-walk 的准备（冷闸顺延、根解析、快照预取起跑、进度记账）也算进 walk，
+         * 于是"walk 1.4s"里始终混着一截非走查时间，真因被自己的读数盖住。
+         * 现在拆成 `prep + walk`，并按根记各自的墙钟——多根并发时哪一根在背争用一眼可见。
+         */
+        const walkPrepMs = Date.now() - buildStartedAt;
+        const walkStartedAt = Date.now();
+        const walkRootMs: number[] = [];
         const allFiles: string[] = [];
         // 失败面（IDX-SILENT）从这一轮的**零**起算：进度/收尾每一笔都带它，绝不继承上一轮
         const failures: ErbIndexFileFailure[] = [];
@@ -850,32 +863,69 @@ export function createErbParserPlugin(): Plugin {
          * 遍历目录时元数据本就在手边，一次带回就把那一整段折进 walk。
          */
         const metaByPath = new Map<string, { mtimeMs: number; size: number }>();
-        for (const root of rootsToScan) {
-          // 协作式取消的第一道闸：walk **之前**就认代际，被取代的根不再起一趟。
-          // 每棵树都是几千次系统调用（真语料 4,816 条）——被取代那一轮的结果注定被收尾
-          // 守卫丢弃，走着它是纯粹的带宽浪费，而带宽正是热开时最缺的东西。
-          if (gen !== generation) break;
-          const entries = await io.walkDir(root, {
-            includeFiles: true,
-            includeDirs: false,
-            withMetadata: true,
-            // 扩展名白名单下推到桥：真语料 10,052 条里只有 4,601 条是方言文件，
-            // 其余 5,451 条（图片 / 音频 / `.txt`）不该过一次 IPC 再在本地丢掉。
-            // 与下面 `filter` 同一条口径（只筛输出、不剪枝），取交集不变。
-            extensions: ERB_DIALECT_EXTENSIONS,
-            filter: (e) => e.isDirectory || isDialect(e.name),
-          });
-          for (const e of entries) {
-            if (e.isDirectory || !isDialect(e.name)) continue;
-            allFiles.push(e.path);
-            if (typeof e.mtimeMs === 'number' && typeof e.size === 'number') {
-              metaByPath.set(e.path, { mtimeMs: e.mtimeMs, size: e.size });
+        /**
+         * **逐根并发走查**（WALK-BRANCH 批，2026-12-10 四改；2026-12-11 按单闸口径重述）。
+         *
+         * 各根是彼此独立的子树，串行发问的代价是"前一根的回包落地之后才开口问下一根"：
+         * 真壳实测第二根只有 5 条目录，却背着 174ms——那是回包排队，不是走盘。
+         * 一次全发出去之后，宿主一侧的走查闸（`WALK_LANE`）把它们按到达先后串起来跑，
+         * 每根都按自己的最好速度走完，根与根之间不再有"等上一趟回包"的空档。
+         * **合并顺序仍按根序**（索引的定义次序是判据面，重排会让既有索引的次序跟着变），
+         * 协作式取消的闸仍在每根开走之前认一次。
+         */
+        let scannedSoFar = 0;
+        const rootWalks = await Promise.all(
+          rootsToScan.map(async (root, rootIndex) => {
+            if (gen !== generation) return { rootIndex, files: [] as string[], meta: [] as [string, { mtimeMs: number; size: number }][], ms: 0 };
+            const rootStartedAt = Date.now();
+            const entries = await io.walkDir(root, {
+              includeFiles: true,
+              includeDirs: false,
+              withMetadata: true,
+              /**
+               * **插队**（`priority: 0`）：这趟走查挡在开项目的关键路径上——索引不落地，
+               * 大纲/引用/命令面板全都在等；而文件树、Ctrl+P 那些常态走查晚 0.3s 没人看得出来。
+               * 宿主只认"谁先拿到磁盘"，语义与产物一个字都不改。
+               */
+              priority: 0,
+              /**
+               * **不再把扩展名白名单下推到桥**（WALK-COALESCE 批，2026-12-10）。
+               *
+               * 下推省的是"1,500 条非方言条目不进 IPC"，代价是这一趟的枚举面被削窄：
+               * 内核的在途覆盖复用（`io.walkDir` 的子树切片）只在"祖趟给得出子问要的每一格"
+               * 时成立——带白名单的祖趟给不出不带白名单的子问，于是同一片盘上，
+               * 索引走 `…\ERB`（4,072 条）的**同时**文件树/命令面板另起一趟走它里面的
+               * `個人口上`（2,406 条），真壳实测两趟各自 0.83s。省那 1,500 条 IPC
+               * （约 5ms 序列化）换来一整趟全树，账是反的。
+               * 这里的 `filter` 照旧在内核兑现，最终文件集合逐字不变。
+               */
+              filter: (e) => e.isDirectory || isDialect(e.name),
+            });
+            const files: string[] = [];
+            const meta: [string, { mtimeMs: number; size: number }][] = [];
+            for (const e of entries) {
+              if (e.isDirectory || !isDialect(e.name)) continue;
+              files.push(e.path);
+              if (typeof e.mtimeMs === 'number' && typeof e.size === 'number') {
+                meta.push([e.path, { mtimeMs: e.mtimeMs, size: e.size }]);
+              }
             }
-          }
-          // 进度读数（IDX-STATE）：每走完一个根就记一次——"正在扫"这一格要拿得出已扫文件数
-          noteState(gen, 'scanning', allFiles.length, 0);
+            // 进度读数（IDX-STATE）在**每根落地那一刻**就打：并发之后"扫到多少文件"这一格
+            // 仍要跟得上盘面（等所有根都回来才报一次 = 热开的这 0.6s 里那一格永远不动）。
+            // 记的是**条数**，与根的先后无关；文件次序另行按根序合并（下面 `sort`）。
+            scannedSoFar += files.length;
+            noteState(gen, 'scanning', scannedSoFar, 0);
+            return { rootIndex, files, meta, ms: Date.now() - rootStartedAt };
+          }),
+        );
+        rootWalks.sort((a, b) => a.rootIndex - b.rootIndex);
+        for (const part of rootWalks) {
+          // 合并按根序（`rootsToScan` 的顺序 = 定义次序的判据），不按谁先回来
+          for (const path of part.files) allFiles.push(path);
+          for (const [path, seams] of part.meta) metaByPath.set(path, seams);
+          walkRootMs.push(part.ms);
         }
-        const walkMs = Date.now() - buildStartedAt;
+        const walkMs = Date.now() - walkStartedAt;
         /**
          * 协作式取消的**第二道闸**：walk 一落地就认代际，不再往 stat / 快照解析 / 全文解析
          * 里投钱。旧实现只在**全部做完之后**才认（日志里的 `superseded before settle`），
@@ -935,7 +985,7 @@ export function createErbParserPlugin(): Plugin {
           // 登记先于落盘就位 ⇒ 交替开项目时不会被别的项目的 prune 竞态误删）
           sessionSnapshotKeys.add(key);
           try {
-            // 取盘已在 walk 期间发出去（上面 `prefetchedText`），这里通常立即兑现；
+            // 取盘在**走查落地之后**才发（见上面 `prefetchedText` 的注释：并行会同抢一条通道）；
             // **解析落在这一拍**（walk 之后），不再与 walk 的回包抢主线程。
             const getStartedAt = Date.now();
             const fetched =
@@ -1454,7 +1504,7 @@ export function createErbParserPlugin(): Plugin {
             `in ${Date.now() - buildStartedAt}ms`,
         );
         ctx.log.info(
-          `  index breakdown: walk ${walkMs}ms · stat ${statMs}ms · snapshot ${snapMs}ms ` +
+          `  index breakdown: walk ${walkMs}ms (prep ${walkPrepMs}ms; roots ${walkRootMs.join('+') || '-'}) · stat ${statMs}ms · snapshot ${snapMs}ms ` +
             `(get ${snapGetMs}ms, coerce ${snapCoerceMs}ms) · read+parse ${parseMs}ms · aggregate ${aggMs}ms · ` +
             `refs scan ${refsScanMs}ms (rescan ${refsToScan.length}, aggregate deferred) · ` +
             `mtime 来源 walk顺带 ${metaByPath.size} / 兜底逐文件 ${needStat.length} · ` +

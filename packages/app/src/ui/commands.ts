@@ -290,6 +290,8 @@ export type WalkDirLike = (
     includeFiles?: boolean;
     includeDirs?: boolean;
     filter?: (entry: { name: string; isDirectory: boolean }) => boolean;
+    /** 扩展名白名单（契约口径：小写含点；缺省/空 = 不过滤，**只筛文件**不剪枝） */
+    extensions?: readonly string[];
   },
 ) => Promise<readonly { name: string; path: string; isDirectory: boolean }[]>;
 
@@ -302,6 +304,11 @@ export type WalkDirLike = (
  *
  * 逐根各一次递归列举（与左侧文件树的冷开快照同一形态）；某根读失败**跳过**，
  * 其余照给——快速打开退化成一份不全的清单是可接受的，整条快捷键失灵不是。
+ *
+ * **白名单下推**（WALK-COALESCE 批，2026-12-10）：这条列举自带"只要源文件"这把尺子，
+ * 就把它声明给桥（`extensions` 与谓词同一份来源），而不是让整棵树的 1.6 万条目录项
+ * 都过一趟 IPC 再在本地丢掉——真壳实测那趟 16,521 条的载荷在开项目窗口里占住 IPC
+ * 通道 0.4–0.7s，把索引的 walk 段一起拖长。谓词留着，桥不认白名单时结果逐字不变。
  */
 export async function listSourceFiles(walkDir: WalkDirLike, roots: readonly string[]): Promise<string[]> {
   const out: string[] = [];
@@ -311,6 +318,8 @@ export async function listSourceFiles(walkDir: WalkDirLike, roots: readonly stri
       const entries = await walkDir(root, {
         includeFiles: true,
         includeDirs: false,
+        // 白名单与谓词同源（`quickOpenSourceExtensions()` 就是谓词内部那张表）
+        extensions: quickOpenSourceExtensions(),
         filter: (e) => e.isDirectory || isQuickOpenSourcePath(e.name),
       });
       for (const e of entries) {

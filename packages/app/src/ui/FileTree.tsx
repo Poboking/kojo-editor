@@ -17,7 +17,7 @@
 import { Fragment, createElement, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, type UIEvent as ReactUIEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { DirEntry, GameProject, WalkOptions } from '@kojo/plugin-api';
-import {errorText,  isErbDialectPath, pathKey } from '@kojo/plugin-api';
+import {errorText,  ERB_DIALECT_EXTENSIONS, isErbDialectPath, pathKey } from '@kojo/plugin-api';
 import {
   collapseAll as collapseAllReveal,
   expandAll as expandAllReveal,
@@ -91,7 +91,7 @@ import {
   sessionDisplayRootOf,
   type WorkspaceFolder,
 } from './workspace-folders';
-import { isQuickOpenSourcePath } from './commands';
+import { isQuickOpenSourcePath, quickOpenSourceExtensions } from './commands';
 import { filterRenderPlan, nextFilterWindow } from './file-tree-filter-window';
 import {
   allSelectablePaths,
@@ -195,7 +195,7 @@ export async function walkDialectPaths(
   walkDir: (path: string, opts?: WalkOptions) => Promise<DirEntry[]>,
   roots: readonly string[],
 ): Promise<string[]> {
-  return walkPathsUnder(walkDir, roots, isErbDialectPath);
+  return walkPathsUnder(walkDir, roots, isErbDialectPath, ERB_DIALECT_EXTENSIONS);
 }
 
 /**
@@ -213,20 +213,29 @@ export async function walkOpenableSourcePaths(
   walkDir: (path: string, opts?: WalkOptions) => Promise<DirEntry[]>,
   roots: readonly string[],
 ): Promise<string[]> {
-  return walkPathsUnder(walkDir, roots, isQuickOpenSourcePath);
+  return walkPathsUnder(walkDir, roots, isQuickOpenSourcePath, quickOpenSourceExtensions());
 }
 
-/** 两条 walk 共用的唯一实现：逐根一次递归、只筛输出条目（口径见 {@link walkDialectPaths} 的注） */
+/**
+ * 两条 walk 共用的唯一实现：逐根一次递归、只筛输出条目（口径见 {@link walkDialectPaths} 的注）。
+ *
+ * `extensions` 是把**同一把尺子**声明给桥（WALK-COALESCE 批）：谓词留着做终审，
+ * 桥按白名单只把源文件过线——否则整棵项目根（真语料 16,521 条，其中 1 万条是图片/音频/
+ * `.txt`）的每一条都要过一次 IPC 再在本地丢掉，那趟载荷在开项目窗口里会把 IPC 通道
+ * 占住 0.4–0.7s，连带把索引的 walk 段拖成"不达标"。桥不认白名单时终审照旧兜住，结果不变。
+ */
 async function walkPathsUnder(
   walkDir: (path: string, opts?: WalkOptions) => Promise<DirEntry[]>,
   roots: readonly string[],
   accept: (name: string) => boolean,
+  extensions: readonly string[],
 ): Promise<string[]> {
   const out: string[] = [];
   for (const root of roots) {
     const entries = await walkDir(root, {
       includeFiles: true,
       includeDirs: false,
+      extensions: [...extensions],
       filter: (e) => e.isDirectory || accept(e.name),
     });
     for (const e of entries) {
