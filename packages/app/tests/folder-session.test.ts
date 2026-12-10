@@ -509,6 +509,29 @@ describe('EDW-P0-AUTH 普通文件夹授权', () => {
     expect(hs.writable.at(-1)).toBe(false);
   });
 
+  it('连点徽章只弹一枚确认框（在途闸；2026-12-10 真壳实拍：曾叠两枚）', async () => {
+    const hs = makeHarness({ writable: false });
+    const page = await mount(hs);
+    await act(async () => {
+      await page.session().openFolderSession({ dir: DIR, name: 'notes' });
+    });
+    await page.refresh();
+
+    invokeMock.mockImplementation(async (cmd) => (cmd === 'confirm_write_domain' ? true : null));
+    await act(async () => {
+      page.session().requestReauth();
+      page.session().requestReauth();
+      await settle(() => hs.writeRoots.length === 1);
+    });
+
+    const confirmCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === 'confirm_write_domain');
+    const registerCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === 'register_write_domain');
+    expect(confirmCalls.length, '同一次点击序列只该问一次').toBe(1);
+    expect(registerCalls.length, '登记也只该发生一次').toBe(1);
+    expect(hs.writeRoots).toEqual([DIR]);
+  });
+
+
   it('游戏根越权：文件夹在游戏目录里 / 是游戏目录的上级 ⇒ 连确认框都不弹', async () => {
     const gameRoot = 'C:/games/eratw';
     for (const dir of [`${gameRoot}/notes`, 'C:/games']) {

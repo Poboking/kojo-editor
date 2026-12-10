@@ -2075,9 +2075,12 @@ export function EditorPane({
       setUnlockAsk(null);
       if (!path || !allow) return;
       setErbEditable(path, true);
+      // 文案只说此刻为真的事（2026-12-10 组长批）：触发面包含普通文件夹会话，
+      // 旧句「你改的是游戏目录里的原生文件」在那里是假的。破例本身（只对本次会话有效）
+      // 才是最该被看见的事实。
       notify({
         kind: 'info',
-        message: '已允许编辑这份 ERB · 你改的是游戏目录里的原生文件，请当心',
+        message: '已允许编辑这一份 · 只对本次会话有效',
       });
     },
     [unlockAsk, setErbEditable, notify],
@@ -2295,7 +2298,7 @@ export function EditorPane({
               <button
                 className="erb-mode-hint unlocked"
                 onClick={() => setErbEditable(filePath, false)}
-                title="已破例允许编辑这一份文件（只对本次会话有效，关闭编辑器即失效）。改的是游戏目录里的原生文件，请当心。点击收回这次破例。"
+                title="已破例允许编辑这一份文件（只对本次会话有效，关闭编辑器即失效）。点击收回这次破例。"
               >
                 <Icon name="edit" size="sm" /> 已解锁编辑
               </button>
@@ -2362,7 +2365,11 @@ export function EditorPane({
       </div>
       {pendingChoice ? <SaveWarningDialog warning={pendingChoice} onDecide={decideSaveWarning} /> : null}
       {unlockAsk ? (
-        <ErbReadonlyAskDialog fileName={baseNameOf(unlockAsk)} onDecide={decideUnlock} />
+        <ErbReadonlyAskDialog
+          fileName={baseNameOf(unlockAsk)}
+          writeApproved={kernel.io.isWritable(unlockAsk)}
+          onDecide={decideUnlock}
+        />
       ) : null}
     </div>
   );
