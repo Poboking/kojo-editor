@@ -60,7 +60,7 @@ export type {
   WatchReportCallback,
 } from './platform';
 
-export type { ScopedStorage, StorageService } from './storage';
+export type { ScopedStorage, StorageRawRead, StorageService } from './storage';
 
 export { WriteNotAllowedError } from './io';
 export type { BackupVersion, EolStyle, FileIO, TextFile, TrashEntry, WriteTextOptions } from './io';

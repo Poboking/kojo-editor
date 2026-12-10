@@ -312,10 +312,10 @@ describe('erb-parser · indexState() 的时机面', () => {
     expect(h.state().phase).toBe('idle');
 
     h.gate.release();
-    // 给过期构建走完剩余管线的时间（两趟 walk 都在手 + 30ms 的余量）：它**跑完了**才算
-    // "过期那一笔确实没写进来"，而不是"还没来得及写"
-    await waitUntil(() => h.walks.length >= 2, '过期构建的两趟 walk 都走完');
+    // 过期构建**连第二棵树都不再起**（SNAPSHOT-DECODE 批：walk 落地即认代际，剩下的根
+    // 不再花几千次系统调用），也不进 stat / 解析段 ⇒ 全程只有第一趟 walk。
     await new Promise((r) => setTimeout(r, 30));
+    expect(h.walks).toHaveLength(1);
     // 过期构建照常产出并交回（既有语义不动），但它**不写事实面**
     expect(h.state().phase).toBe('idle');
     expect(h.state().rootsWalked).toBe(0);

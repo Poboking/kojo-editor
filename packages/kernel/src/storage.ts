@@ -1,4 +1,4 @@
-import type { PlatformBridge, ScopedStorage, StorageService } from '@kojo/plugin-api';
+import type { PlatformBridge, ScopedStorage, StorageRawRead, StorageService } from '@kojo/plugin-api';
 import { join } from '@kojo/plugin-api';
 import { decodeWithProbe } from './encoding';
 import { sharedYieldToMain as yieldToMain } from './compute';
@@ -17,11 +17,11 @@ import { sharedYieldToMain as yieldToMain } from './compute';
  *   后者是盘上站着一份但读不动——旧的 `string | undefined` 把两者挤成一谈，读失败还额外
  *   白烧一趟 `exists`。合并成**一趟** `readFilesRaw`（三态本就在契约里，零新增）。
  * - `data` 是解码后的原文（未 JSON.parse——损坏与否要到解析层才可知，见 {@link StorageEntryState}）。
+ *
+ * 真源在 `@kojo/plugin-api`（`StorageRawRead`）：插件的 `text()` 与内核这层读的是同一种
+ * 三态，两边各写一份形状迟早分叉；这里只留旧名，消费方零改动。
  */
-export type StorageReadResult =
-  | { kind: 'missing' }
-  | { kind: 'unreadable' }
-  | { kind: 'ok'; data: string };
+export type StorageReadResult = StorageRawRead;
 
 /**
  * `get` 一层的**显式第三态**（PS-2 修的真 bug）：旧实现把损坏 JSON 咽下成 `undefined`，
@@ -297,6 +297,22 @@ export class ScopedStorageImpl implements ScopedStorage {
   async get<T = unknown>(key: string): Promise<T | undefined> {
     const e = await this.entry<T>(key);
     return e.state === 'ok' ? e.value : undefined;
+  }
+
+  /**
+   * **原文读（不解析）**——契约见 `@kojo/plugin-api` 的 `ScopedStorage.text`。
+   *
+   * 与 `entry` 的分工是"解析时机归谁"：`entry` 把 `JSON.parse` 塞进自己的续体，调用方
+   * 对它落在哪一拍**没有任何决定权**；大载荷（索引快照 33 MB）的解析续体正好与别的 IPC
+   * 回包抢主线程，于是被抢的那一段就被量成"自己慢"。`text` 只交原文，让调用方把解析
+   * 安排在它愿意付的那一拍（SNAPSHOT-DECODE 批：安排在 `walk` 之后）。
+   *
+   * 刻意**不**读 `prefetchedEntries`：那张表里是对象化之后的三态，与原文不同形；拿它
+   * 冒充原文只能靠重新序列化（比读盘还贵）。索引快照本就不在固定键预取名单里，不冲突。
+   */
+  async text(key: string): Promise<StorageRawRead> {
+    assertSafeSegment('key', key);
+    return this.backend.read(this.scope, key);
   }
 
   async set<T = unknown>(key: string, value: T): Promise<void> {

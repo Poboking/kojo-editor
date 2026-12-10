@@ -564,8 +564,10 @@ describe('erb-parser · 扫描根变更 ⇒ 作废在途构建并重扫', () => 
     h.gate.release();
     await h.parser().ensureIndex();
 
-    // 旧构建：walk 已完成，但解析段入口的取消判据**先于首趟 readTexts** ⇒ 零读盘
-    expect(h.logs.some((l) => l.includes('Index build superseded before settle'))).toBe(true);
+    // 旧构建：walk 一落地就认代际 ⇒ 解析段**根本没进**（连快照解析与 stat 都不做）。
+    // SNAPSHOT-DECODE 批把这道闸从"解析完、聚合完"前移到 walk 之后，所以日志是
+    // `superseded after walk`；读盘为零这条判据不变。
+    expect(h.logs.some((l) => l.includes('Index build superseded after walk'))).toBe(true);
     // 全部读盘来自第二轮：4 个方言文件 = 解析批 1 趟 + refs 批 1 趟（旧构建一趟都不加）
     expect(h.reads).toHaveLength(2);
     expect(h.reads.every((r) => r.length === 4)).toBe(true);

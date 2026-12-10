@@ -440,6 +440,71 @@ export function createErbParserPlugin(): Plugin {
         await (y === undefined ? Promise.resolve() : y.call(compute));
       };
 
+      /**
+       * 快照原文读的三态（SNAPSHOT-DECODE 批）。
+       *
+       * `text` 与 `value` 是**同一个"读到了"**的两种形态，差别只在解析发生在哪一拍：
+       * - `text`：现代实现（`ScopedStorage.text`）——原文，解析权在调用方；
+       * - `value`：旧实现 / 测试替身没有 `text` ⇒ 退回 `get`（解析已经在那一拍做完），
+       *   行为与改前逐字一致。**退化路径宁慢勿错**，不假装原文。
+       */
+      type SnapshotTextState =
+        | { readonly kind: 'missing' }
+        | { readonly kind: 'unreadable' }
+        | { readonly kind: 'text'; readonly text: string }
+        | { readonly kind: 'value'; readonly value: unknown };
+
+      /** 大载荷才值得插一次让路：与内核 `decodeEntry` 的 1 MiB 门槛同口径 */
+      const SNAPSHOT_PARSE_YIELD_MIN_CHARS = 1 << 20;
+
+      /**
+       * 取快照**原文**（不解析）。`storage.text` 缺席 ⇒ 退回 `get`（把解析拉回这一拍，
+       * 与改前一致）；读失败不在这里抛，交给 `parseSnapshotText` 统一成"按重建处理"。
+       */
+      async function readSnapshotText(key: string): Promise<SnapshotTextState> {
+        const readText = storage.text?.bind(storage);
+        if (readText !== undefined) {
+          const r = await readText(key);
+          if (r.kind === 'ok') return { kind: 'text', text: r.data };
+          return r.kind === 'missing' ? { kind: 'missing' } : { kind: 'unreadable' };
+        }
+        try {
+          const value = await storage.get<unknown>(key);
+          return value === undefined ? { kind: 'missing' } : { kind: 'value', value };
+        } catch {
+          return { kind: 'unreadable' };
+        }
+      }
+
+      /**
+       * 解析点（**walk 之后**才调用）：三态 → 快照原文对象。`undefined` = 没有 / 读不动 /
+       * 损坏，三种一律按"从头重建"——与改前 `storage.get` 的投影逐字一致。
+       *
+       * 损坏那一格照旧出一声（内核 `decodeEntry` 的 `corrupt` 分支同语义），且**不删键**：
+       * 改前 `get` 把它咽成 `undefined`（`raw === undefined` ⇒ 跳过删键、只重建），这里
+       * 保持同一条收尾判据，不趁机改坏文件的处置。
+       */
+      async function parseSnapshotText(key: string, state: SnapshotTextState): Promise<unknown> {
+        switch (state.kind) {
+          case 'value':
+            return state.value;
+          case 'missing':
+            return undefined;
+          case 'unreadable':
+            // 与内核同口径："读不动"与"没有"必须分得开，读失败一律出声
+            throw new Error(`[storage] unreadable erb-parser/${key}（读失败 ≠ 不存在，按重建处理）`);
+          default:
+            break;
+        }
+        if (state.text.length >= SNAPSHOT_PARSE_YIELD_MIN_CHARS) await yieldToMain();
+        try {
+          return JSON.parse(state.text) as unknown;
+        } catch (err) {
+          ctx.log.warn(`Index snapshot JSON is corrupt; rebuilding from scratch: ${String(err)}`);
+          return undefined;
+        }
+      }
+
       /** 当前索引（未打开项目 / 未构建时为 null） */
       let index: ErbIndex | null = null;
       /**
@@ -462,6 +527,34 @@ export function createErbParserPlugin(): Plugin {
       let refsLive: RefsLiveState = createRefsLiveState();
       /** 在途构建（并发调用 ensureIndex 时共享同一 Promise） */
       let inFlight: Promise<ErbIndex> | null = null;
+      /**
+       * 冷启首建的**合并窗**（SNAPSHOT-DECODE 批，2026-12-10）。
+       *
+       * 为什么需要：一次开项目会**分几拍**产出扫描根——会话恢复先交一条现场根
+       * （`editor.activeFileChanged` → `refreshScanRoots`），`project.opened` 随后交来项目根。
+       * 真壳热开实测两枪相距 **8ms**，而先到那枪会立刻起跑、整棵树走一遍，8ms 后被后到
+       * 那枪取代（日志原样：`Index build superseded before settle (walked 4835, …)`）——
+       * 那一整棵树是**白走**的，而且它与真正要交的那一轮并发抢同一个过滤驱动。
+       *
+       * 所以本会话的**第一次**构建（`index === null`）延后 `COLD_SCAN_QUIESCE_MS` 起跑：
+       * 窗口内再来一枪只把窗口往后挪，根集合仍在**起跑那一刻活读** ⇒ 起跑时的根集合永远
+       * 是当下的真相，最终索引与"两枪都跑"逐字相同，只是少走了一整棵树。
+       *
+       * 代价与上限（不许退化成"事件一来就推"）：只有冷启首建吃这条窗；窗口可被后续事件
+       * 顺延，但从第一枪起算最多顺延到 `COLD_SCAN_MAX_DELAY_MS`（200ms），所以最坏代价
+       * 是索引晚 200ms 起跑。已有索引 ⇒ 立即起跑，增量与显式重建一步都不推迟。
+       */
+      const COLD_SCAN_QUIESCE_MS = 50;
+      const COLD_SCAN_MAX_DELAY_MS = 200;
+      /** 合并门：窗口内所有调用方共享同一份 Promise（`inFlight` 指向它） */
+      let coldGate: {
+        readonly promise: Promise<ErbIndex>;
+        readonly resolve: (value: ErbIndex) => void;
+        readonly reject: (reason: unknown) => void;
+        /** 第一枪的时刻：顺延硬上限从这里起算 */
+        readonly armedAt: number;
+        timer: ReturnType<typeof setTimeout> | null;
+      } | null = null;
       /** 当前项目的扫描根（口上根 ∪ 只读基座库根，由 project.opened 提供；**不含**工作区根——那些每次现读） */
       let projectRoots: string[] = [];
       /**
@@ -730,13 +823,20 @@ export function createErbParserPlugin(): Plugin {
          * 只有 salvage 候选键才需要 `knownPaths`。真语料 walk 1.3–1.9s，而快照 get
          * 281ms — 串行付两段，并行后 get 整段藏进 walk。读失败在这里就地留档而不是
          * 抛裸 Promise（walk 期间没人 await 它会成 unhandled rejection）。
+         *
+         * **SNAPSHOT-DECODE 批（2026-12-10）：这一拍只预取原文，不解析。**
+         * 原来的 `storage.get` 把 `JSON.parse` 塞在同一条 promise 续体里 ⇒ 33 MB 原文的
+         * 同步大解析（真语料 221ms，实测于同一份 30.6 M 码元的快照）会与 walk 的 IPC 回包
+         * 抢同一根主线程，walk 段因此被量成 1.3–1.6s，而同一命令空闲态只要 0.2–0.3s。
+         * 取盘照旧并行（省往返），解析点挪到 `await` walk 之后（见下方 `parseSnapshotText`）
+         * ——两件事各自付自己的钱，walk 不再替别人的解析背账。
          */
         const prefetchKey = useSnapshot && currentRoot ? snapshotKeyFor(currentRoot) : null;
-        const prefetchedRaw =
+        const prefetchedText =
           prefetchKey === null
             ? null
-            : storage.get<unknown>(prefetchKey).then(
-                (value) => ({ ok: true as const, value }),
+            : readSnapshotText(prefetchKey).then(
+                (state) => ({ ok: true as const, state }),
                 (error: unknown) => ({ ok: false as const, error }),
               );
         if (prefetchKey !== null) sessionSnapshotKeys.add(prefetchKey);
@@ -751,6 +851,10 @@ export function createErbParserPlugin(): Plugin {
          */
         const metaByPath = new Map<string, { mtimeMs: number; size: number }>();
         for (const root of rootsToScan) {
+          // 协作式取消的第一道闸：walk **之前**就认代际，被取代的根不再起一趟。
+          // 每棵树都是几千次系统调用（真语料 4,816 条）——被取代那一轮的结果注定被收尾
+          // 守卫丢弃，走着它是纯粹的带宽浪费，而带宽正是热开时最缺的东西。
+          if (gen !== generation) break;
           const entries = await io.walkDir(root, {
             includeFiles: true,
             includeDirs: false,
@@ -772,6 +876,19 @@ export function createErbParserPlugin(): Plugin {
           noteState(gen, 'scanning', allFiles.length, 0);
         }
         const walkMs = Date.now() - buildStartedAt;
+        /**
+         * 协作式取消的**第二道闸**：walk 一落地就认代际，不再往 stat / 快照解析 / 全文解析
+         * 里投钱。旧实现只在**全部做完之后**才认（日志里的 `superseded before settle`），
+         * 于是被取代那一轮照样把整棵树走完、把能读的都读了一遍——真壳热开实测："两次
+         * `Scan roots resolved` 相距 8ms，被取代那次 walked 4835"。
+         *
+         * 交出的是一份**空索引**而不是构建半成品：结果注定被调用方丢弃（`index` 的赋值
+         * 在收尾守卫之后），给它一份"什么都没承诺"的空壳，比给一份残缺索引更难被误用。
+         */
+        if (gen !== generation) {
+          ctx.log.info(`Index build superseded after walk (${allFiles.length} entries, walk ${walkMs}ms); not parsing`);
+          return emptyIndex();
+        }
 
         // 体量指纹：mtime（+ size，PERF-7）是增量复扫的判据——两者都没变的文件，解析结果必然不变（纯函数）。
         // 首选 walk 带回的值；**缺项才逐文件 stat 兜底**（桥没实现 withMetadata / 个别取不到），
@@ -818,15 +935,15 @@ export function createErbParserPlugin(): Plugin {
           // 登记先于落盘就位 ⇒ 交替开项目时不会被别的项目的 prune 竞态误删）
           sessionSnapshotKeys.add(key);
           try {
-            // get 内含「读盘 + decode + JSON.parse」；这一趟已在 walk 期间起跑，
-            // 热轮到这里 await 基本立即返回（get 段读数因此≈0，不是省掉了读盘）。
+            // 取盘已在 walk 期间发出去（上面 `prefetchedText`），这里通常立即兑现；
+            // **解析落在这一拍**（walk 之后），不再与 walk 的回包抢主线程。
             const getStartedAt = Date.now();
-            const result =
-              prefetchedRaw !== null && prefetchKey === key
-                ? await prefetchedRaw
-                : { ok: true as const, value: await storage.get<unknown>(key) };
-            if (!result.ok) throw result.error;
-            const raw = result.value;
+            const fetched =
+              prefetchedText !== null && prefetchKey === key
+                ? await prefetchedText
+                : { ok: true as const, state: await readSnapshotText(key) };
+            if (!fetched.ok) throw fetched.error;
+            const raw = await parseSnapshotText(key, fetched.state);
             snapGetMs = Date.now() - getStartedAt;
             if (raw !== undefined) {
               const coerceStartedAt = Date.now();
@@ -1425,9 +1542,12 @@ export function createErbParserPlugin(): Plugin {
         return built;
       }
 
-      function startBuild(gen: number): Promise<ErbIndex> {
-        // 扫描根在**起跑这一刻**定下来（含工作区根与会话现场根），签名必须在任何 await 之前落定：
-        // 否则在途期间的事件会拿旧签名比出"根变了"、对着同一份根再开一次全树遍历。
+      /**
+       * **立即**起跑一轮构建。扫描根在**起跑这一刻**定下来（含工作区根与会话现场根），
+       * 签名必须在任何 await 之前落定：否则在途期间的事件会拿旧签名比出"根变了"、
+       * 对着同一份根再开一次全树遍历。
+       */
+      function startBuildNow(gen: number): Promise<ErbIndex> {
         const wsRoots = workspaceRootsOrNothing();
         const sessionRoots = sessionRootsOrNothing();
         const plan = planScanRoots(projectRoots, [...(wsRoots ?? []), ...sessionRoots]);
@@ -1445,6 +1565,100 @@ export function createErbParserPlugin(): Plugin {
         });
         inFlight = p;
         return p;
+      }
+
+      /**
+       * 起跑一轮构建。
+       *
+       * 唯一的时点差异：**还没有项目根**的会话首建（冷启那枪）走合并窗（见
+       * `COLD_SCAN_QUIESCE_MS`）——那正是"根集合还会被 `project.opened` 改写"的唯一情形。
+       * 一旦有项目根、或已有索引，根集合就是权威的，立即起跑。
+       *
+       * 返回值语义不变（新一轮的 Promise）；窗口内并发的调用方拿到的是**同一份** Promise
+       * （门已经挂在 `inFlight` 上），所以 `ensureIndex()` / `rebuildNow()` 的共享判据照旧成立。
+       */
+      function startBuild(gen: number): Promise<ErbIndex> {
+        // 根集合**已经权威**（已有索引 / 已知项目根）⇒ 立即起跑：这两条路没有"下一枪还会
+        // 改写根集合"的可能，延后只是白等。窗口里若还挂着冷启门，就把它的调用方接到这一轮上
+        //（同一份结果，绝不让门晚一步再起第二趟）。
+        if (index !== null || projectRoots.length > 0) {
+          const gate = coldGate;
+          const p = startBuildNow(gen);
+          if (gate !== null) {
+            if (gate.timer !== null) clearTimeout(gate.timer);
+            coldGate = null;
+            p.then(gate.resolve, gate.reject);
+          }
+          return p;
+        }
+        if (coldGate !== null) {
+          armColdGate(coldGate);
+          inFlight = coldGate.promise;
+          return coldGate.promise;
+        }
+        let resolve!: (value: ErbIndex) => void;
+        let reject!: (reason: unknown) => void;
+        const promise = new Promise<ErbIndex>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        const gate = {
+          promise,
+          resolve,
+          reject,
+          armedAt: Date.now(),
+          timer: null as ReturnType<typeof setTimeout> | null,
+        };
+        coldGate = gate;
+        armColdGate(gate);
+        inFlight = promise;
+        ctx.log.info(`Index build deferred ${COLD_SCAN_QUIESCE_MS}ms at cold start (scan roots still settling)`);
+        return promise;
+      }
+
+      /** 把合并门的触发点挪到 `now + COLD_SCAN_QUIESCE_MS`，但不超过从第一枪起算的硬上限 */
+      function armColdGate(gate: NonNullable<typeof coldGate>): void {
+        if (gate.timer !== null) clearTimeout(gate.timer);
+        const due = Math.min(Date.now() + COLD_SCAN_QUIESCE_MS, gate.armedAt + COLD_SCAN_MAX_DELAY_MS);
+        gate.timer = setTimeout(() => {
+          gate.timer = null;
+          if (coldGate !== gate) return;
+          coldGate = null;
+          // 窗口期间会话可能已经没了（关项目 / 关窗：根集合复空且无任何现场根）⇒ 那就不建，
+          // 交一份空壳，免得在"已关闭"的状态里又写出一轮收尾事实；期间若已有现成索引
+          // （`service.buildIndex` 那条直接路径刚做完）就用现成的，不重复扫。
+          // 注意"项目开着、但一个根都没有"是**要建**的（那一轮的事实是 `nothing-to-scan`，
+          // 由构建自己记），所以这里按 `currentRoot` 判，而不是按"有没有根"判。
+          const ready = index;
+          if (ready !== null) gate.resolve(ready);
+          else if (currentRoot === '' && !hasActiveSession()) gate.resolve(emptyIndex());
+          else startBuildNow(generation).then(gate.resolve, gate.reject);
+        }, Math.max(0, due - Date.now()));
+      }
+
+      /** 冷启合并门的收摊（插件退场 / 新一轮起跑前）：不许留一枚定时器在空会话里去扫盘 */
+      function dropColdGate(): void {
+        const gate = coldGate;
+        if (gate === null) return;
+        if (gate.timer !== null) clearTimeout(gate.timer);
+        coldGate = null;
+        gate.resolve(index ?? emptyIndex());
+      }
+
+      /**
+       * "什么都没承诺"的空索引：被取代 / 无会话时交出去的壳（结果注定被丢弃，
+       * 给空壳比给残缺索引更难被误用——同 `AggregateIndex([])` 的形状，不另立第二份口径）。
+       */
+      function emptyIndex(): ErbIndex {
+        const empty = aggregateIndex([]);
+        return {
+          files: empty.files,
+          byName: empty.byName,
+          fingerprint: '',
+          fileMtimes: new Map(),
+          fileSizes: new Map(),
+          version: refsLive.version,
+        };
       }
 
       /** 盘上改名 / 显式重建共用的**整扫**入口（`rebuildIndex` 与增量的回退都走它） */
@@ -2013,6 +2227,7 @@ export function createErbParserPlugin(): Plugin {
       );
       // 插件卸载：去抖窗口里那批路径不该在卸载后落地（读盘 / 广播都属于本插件）；S16 待落盘快照同弃（崩溃同语义）
       ctx.onDispose(() => {
+        dropColdGate(); // 冷启合并窗里那枚定时器：卸载后不许再去扫盘
         clearPendingFileChanges();
         snapshotSaver.dispose();
       });
