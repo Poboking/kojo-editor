@@ -2185,7 +2185,7 @@ export function installDebug(): KojoDebugApi {
     state() {
       const p: GameProject | null = kernelNow?.project.current() ?? null;
       return {
-        ...snapshotDocument(document),
+        ...snapshotDocument(document, { projectOpen: p !== null }),
         ready: true,
         sessionRoot: getDebugCommandRunner()?.sessionRoot() ?? null,
         project: p
@@ -2691,7 +2691,8 @@ export function installDebug(): KojoDebugApi {
     },
     dom: {
       snapshot() {
-        return snapshotDocument(document);
+        // 与 `state()` 同一权威口径：相位不许由 DOM 锚自己猜（欢迎页是标签之后这么猜必错）
+        return snapshotDocument(document, { projectOpen: (kernelNow?.project.current() ?? null) !== null });
       },
     },
   };

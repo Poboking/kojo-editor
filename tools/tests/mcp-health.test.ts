@@ -100,7 +100,9 @@ describe('mcp-health 五格体检', () => {
     expect(r.counts.resourcesRuntime).toBe(12);
     // 装载了注册表时，注册表自己的读数必须等于规格数（多一条就说明有人绕过规格表加资源）。
     expect(r.counts.registryResources).toBe(r.counts.resourcesSpecs);
-  });
+    // 本条要现场跑一遍 `buildInventory`（真树全量解析，空闲 ~28s）——满载并发全套时会顶穿默认 60s，
+    // 那不是判据失败而是排队（同 PITFALLS 的"重 CLI 用例给足超时"口径），故显式放宽。
+  }, 180_000);
 
   it('③ 帧余量与能力面同一量具：同一个 id、同一个函数、同一档数字', async () => {
     const r = parse((await runHealth(['--json'])).stdout);
@@ -128,14 +130,14 @@ describe('mcp-health 五格体检', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
+  }, 180_000);
 
   it('④ 缺口分布合得上：byReason 之和 === deferredGaps', async () => {
     const r = parse((await runHealth(['--json'])).stdout);
     const sum = Object.values(r.gaps.byReason).reduce((a, b) => a + b, 0);
     expect(sum).toBe(r.gaps.deferredGaps);
     expect(r.gaps.totalGaps).toBe(r.gaps.wiredGaps + r.gaps.deferredGaps);
-  });
+  }, 180_000);
 
   it('⑤ 孤儿写腿两处都摊开（数组形态，缺席也要是空数组而不是 undefined）', async () => {
     const r = parse((await runHealth(['--json'])).stdout);

@@ -112,9 +112,14 @@ describe('MCP-RELOAD-HOOK · 判据先红', () => {
     expect(index.snapshot().generation).toBe(before.generation);
     expect(index.snapshot().fileCount).toBe(400);
     // 实拍：400 文件的 snapshot() 物化 ~30ms/趟（本机 warm 后 p95 30.3ms）；
-    // 整树重扫要 400 次 parse，量级差两个数量级。闸设 50ms 留调度抖动余量，
-    // 真正的「不许重扫」由上面的零重解析断言钉住。
-    expect(reloadP95(rows)).toBeLessThan(50);
+    // 整树重扫要 400 次 parse，量级差两个数量级。真正的「不许重扫」由上面的零重解析断言钉住。
+    // 闸**跟着本机此刻的物化地板走**（2026-12-10）：满载并发跑全量时，绝对 50ms 会把调度排队
+    // 当成性能回归（实测 72.97ms 全绿单跑 5 趟里没有一次超 30ms）。地板取 5 趟同口径物化的均值，
+    // 闸 = max(50ms, 3×地板)——空载等价于原来那条判据，重载下仍能抓住"重扫"这种数量级退化。
+    const floorStart = performance.now();
+    for (let i = 0; i < 5; i += 1) counted.snapshot();
+    const floorMs = (performance.now() - floorStart) / 5;
+    expect(reloadP95(rows)).toBeLessThan(Math.max(50, floorMs * 3));
     off();
     clearProjectReloadState();
   });

@@ -2412,6 +2412,9 @@ export const MCP_TOOL_GAP_MAP: readonly {
   { tool: 'semantic.tokens', gap: 'tokens', source: 'debug' },
   { tool: 'semantic.codeActionsAt', gap: 'codeActionsAt', source: 'debug' },
   { tool: 'fs.tree', gap: 'walk_dir', source: 'rust' },
+  // `walk_dir_frame`（WALK-FRAME 批）只是同一次枚举的另一具载荷形态（紧凑帧，专给页面省 IPC），
+  // 能力面与 `walk_dir` 完全同一格 ⇒ 覆盖它的是同一枚 `fs.tree`，不另造第二个等价工具。
+  { tool: 'fs.tree', gap: 'walk_dir_frame', source: 'rust' },
   { tool: 'search.all', gap: 'search_text', source: 'rust' },
   { tool: 'workspace.searchAll', gap: 'search_text', source: 'rust' },
   { tool: 'problems.diagnostics', gap: 'diagnostics', source: 'debug' },

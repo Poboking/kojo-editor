@@ -65,12 +65,33 @@ function texts(root: ParentNode, selector: string, limit = 40): string[] {
   return out;
 }
 
-export function snapshotDocument(doc: Document): DomSnapshot {
-  const phase: DomSnapshot['phase'] = doc.querySelector('.welcome')
-    ? 'welcome'
-    : doc.querySelector('.file-tree, .editor-tabs-bar, .monaco-editor')
+/**
+ * 相位判据（2026-12-10 修正）：AESTHETICS 把欢迎页做成**标签**之后，`.welcome` 在项目开着时
+ * 依旧留在 DOM 里（那枚标签就是它），任何"某个 DOM 锚在不在"的判据都会骗人——
+ * 首版改成「项目面优先」反而在欢迎态翻成 `project`（标签条自己就是项目面）。
+ * 所以相位**只认权威状态**：调用方把 `projectOpen`（内核 `project.current() !== null`）传进来，
+ * 缺省（纯 DOM 场景 / 单测）才退化成启发式：文件树 / 编辑器 / 项目根标记在场即项目态——
+ * 标签条不算（欢迎标签自己就在标签条里）。
+ */
+export interface SnapshotOptions {
+  /** 内核侧真实项目态（权威）；`undefined` ＝ 调用方不知道，走 DOM 启发式 */
+  readonly projectOpen?: boolean;
+}
+
+export function snapshotDocument(doc: Document, opts: SnapshotOptions = {}): DomSnapshot {
+  const projectSurfaces = doc.querySelector('.file-tree, .monaco-editor, [data-project-root]');
+  const phase: DomSnapshot['phase'] =
+    opts.projectOpen === true
       ? 'project'
-      : 'unknown';
+      : opts.projectOpen === false
+        ? doc.querySelector('.welcome')
+          ? 'welcome'
+          : 'unknown'
+        : projectSurfaces
+          ? 'project'
+          : doc.querySelector('.welcome')
+            ? 'welcome'
+            : 'unknown';
 
   const welcomeEl = doc.querySelector('.welcome');
   const panels = Array.from(doc.querySelectorAll<HTMLElement>('[class*="panel panel-"]'))

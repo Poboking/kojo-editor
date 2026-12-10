@@ -58,6 +58,28 @@ describe('调试面 · DOM 结构快照', () => {
     document.documentElement.removeAttribute('data-theme');
   });
 
+  /**
+   * 相位判据的**权威口径**（2026-12-10 修正）：AESTHETICS 把欢迎页做成标签之后，
+   * 项目开着时 `.welcome` 仍留在 DOM（那枚标签就是它），任何"某个 DOM 锚在不在"的判据都会骗人：
+   * 旧口径「有 `.welcome` 就是 welcome」恒真（`debug-cli close-project` 据此短路、实际没关，
+   * 冷/热开读数被污染）；只按项目面翻判又会在欢迎态翻成 `project`（标签条自己就在）。
+   * 终案＝调用方传内核真值 `projectOpen`：真值优先，DOM 启发式只在不知道时兜底。
+   */
+  it('相位认 projectOpen 真值；纯 DOM 场景下项目面在场即 project、欢迎体兜底 welcome', () => {
+    const doc = mount(`
+      <div class="editor-tabs-bar"><span class="tab-label">欢迎</span><span class="tab-label">X.ERB</span></div>
+      <div class="welcome welcome-screen" data-context-surface="welcome">
+        <div class="welcome-card" role="region"></div>
+      </div>`);
+    // 真值优先：同一个 DOM，两种真值给出两种相位
+    expect(snapshotDocument(doc, { projectOpen: true }).phase).toBe('project');
+    expect(snapshotDocument(doc, { projectOpen: false }).phase).toBe('welcome');
+    // 不知道真值时（纯 DOM 场景）：只有标签条不算项目面 ⇒ 仍是 welcome
+    expect(snapshotDocument(doc).phase).toBe('welcome');
+    // 真·项目面（文件树 / 编辑器）在场 ⇒ 启发式也认项目态
+    expect(snapshotDocument(mount('<div class="file-tree"></div><div class="welcome"></div>')).phase).toBe('project');
+  });
+
   it('什么都没有 ⇒ unknown 相位，读数全零不抛', () => {
     const snap = snapshotDocument(mount(''));
     expect(snap.phase).toBe('unknown');

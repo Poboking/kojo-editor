@@ -938,7 +938,7 @@ export const SUPPORTED_COMMANDS = Object.freeze([
   'market_fetch_text', 'market_publish', 'open_url_external', 'path_exists', 'read_file_bytes_raw',
   'pick_directory', 'pick_save_path', 'read_files_raw', 'register_write_domain', 'remove_dir', 'remove_file', 'rename_path',
   'revoke_workspace_root', 'search_text', 'show_in_folder', 'start_watch', 'stat_file', 'stat_files', 'stop_watch',
-  'updater_env_proxy', 'walk_dir', 'workspace_roots', 'write_file_bytes',
+  'updater_env_proxy', 'walk_dir', 'walk_dir_frame', 'workspace_roots', 'write_file_bytes',
 ]);
 
 /**
@@ -1536,6 +1536,25 @@ export async function createDebugServer(options) {
       admitRead(p);
       const opts = args?.opts ?? undefined;
       return await walkDir(p, opts);
+    },
+    // 紧凑帧通道（WALK-FRAME 批）：格式与 Rust `walk_frame_of` / 页面 `decodeWalkFrame` 逐字对应，
+    // 四列 `类型\tmtime\tsize\t路径`，`%` 先行转义。桌面壳没有这条镜像 ⇒ 浏览器里的热开读数
+    // 会与真壳分叉（多付几千对象的 IPC），所以这里必须给出同形实现，而不是登记成"web 给不出"。
+    walk_dir_frame: async (args) => {
+      const p = norm(args?.path);
+      admitRead(p);
+      const entries = await walkDir(p, args?.opts ?? undefined);
+      const esc = (s) => s.replace(/[%\t\n\r]/g, (c) => ({ '%': '%25', '\t': '%09', '\n': '%0A', '\r': '%0D' })[c]);
+      return entries
+        .map((e) =>
+          [
+            e.isDirectory ? 'd' : 'f',
+            Number.isFinite(e.mtimeMs) ? String(Math.round(e.mtimeMs)) : '',
+            Number.isFinite(e.size) ? String(e.size) : '',
+            esc(e.path),
+          ].join('\t'),
+        )
+        .join('\n');
     },
     workspace_roots: async () => [...state.workspaceRoots],
     write_file_bytes: async (args) => {

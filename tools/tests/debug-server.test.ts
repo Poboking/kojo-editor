@@ -254,6 +254,35 @@ describe('调试宿 · 文件面与准入', () => {
     ).toBe(true);
   });
 
+  it('walk_dir_frame：紧凑帧与 walk_dir 的 DTO 列表逐条等价（Rust/镜像/页面三方同形）', async () => {
+    const opts = { includeFiles: true, includeDirs: true, withMetadata: true };
+    const dto = (await invoke('walk_dir', { path: sandbox, opts })).value as {
+      path: string;
+      isDirectory: boolean;
+      mtimeMs?: number;
+      size?: number;
+    }[];
+    const frame = (await invoke('walk_dir_frame', { path: sandbox, opts })).value as string;
+    const rows = frame === '' ? [] : frame.split('\n');
+    expect(rows).toHaveLength(dto.length);
+    const decoded = rows.map((line) => {
+      const [kind, mtime, size, ...rest] = line.split('\t');
+      // 路径里只有被转义的四种字节，反解一趟即可（`%` 先行、只扫一遍）
+      const p = rest.join('\t').replace(/%(25|09|0A|0D)/g, (_, h) =>
+        ({ '25': '%', '09': '\t', '0A': '\n', '0D': '\r' } as Record<string, string>)[h],
+      );
+      // `name` 不在帧里：契约口径是末段现算（与 Rust `file_name()` / 页面 `basename()` 同一条）
+      return {
+        name: p.split(/[\\/]/).pop(),
+        path: p,
+        isDirectory: kind === 'd',
+        mtimeMs: mtime === '' ? undefined : Number(mtime),
+        size: size === '' ? undefined : Number(size),
+      };
+    });
+    expect(decoded).toEqual(dto);
+  });
+
   it('域外读 / 写都被拒（fail loud），且错误带可读原因', async () => {
     const outsideFile = path.join(outside, 'x.txt');
     const w = await invoke('write_file_bytes', { path: outsideFile, data: '' });
