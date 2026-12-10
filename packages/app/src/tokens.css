@@ -593,6 +593,12 @@
   --tab-pin-zone: var(--accent);
   --tab-close-hit: 28px;
   --tab-close-icon: 14px;
+  /* 标签左右内距（AESTHETICS-1 批次 7 · L2 几何细分）：口径取 VSCode 实测的
+     `multieditortabscontrol.css` 不对称留白——左缘要压住 3px 色轨 / 固定针的呼吸，
+     右缘要贴住 28px 关闭列。进语义层的理由与批次 5 同款：主题要能整套改标签密度，
+     不必去剖 343KB 的 `styles-project.css`。 */
+  --tab-pad-start: 10px;
+  --tab-pad-end: 6px;
   /* 密度 comfortable（compact 批次2） */
   --density-row: 36px;
   --density-pad-x: 12px;
