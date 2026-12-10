@@ -734,3 +734,31 @@
 `(e) => base(e, id)`**；这类接线要有 DOM 判据（挂载后派发真事件、断言第二参），
 不要指望 tsc 兜住语义塌陷（`any` 一进来类型闸就失效）。同族的流程坑：**别复用上一轮的 typecheck 读数**
 ——同一个批次里最后一处编辑发生在取数之后，就会得到"rc=0"的假回执（本批 d189007d 正是如此）。
+
+## 用 `Set-Content -NoNewline` 批量改大文件，会把整个文件压成一行（2026-12-10 PERF 批实拍）
+
+改 `src-tauri/src/lib.rs`（当时带 284 行未提交改动）时用 `Set-Content -NoNewline` 逐段回写，
+结果整文件变成 **367,908 字节 / 0 换行**的单行——`cargo` 报的是第一行语法错，看上去像"代码写错了"，
+真正丢的是文件结构。恢复靠"从 `git show HEAD:<path>` 起按 transcript 里该文件的 `Write`/`Edit` 顺序重放，
+再用『两侧去换行 + 去 `crate::` 后逐字节相等』硬校验"。两条口径：① **改文本只用 Edit 工具或
+`[System.IO.File]::WriteAllText`**，`Set-Content` 只用于整文件重写且必带 `-Encoding utf8`（不带 `-NoNewline` 用在多行内容上）；
+② 每次批量改完立刻 `git diff --stat` 对增量：`insertions` 与预期差一个数量级就是文件被压平了，别等编译错误。
+
+## 走查变慢的归因顺序：先看"谁在排队"，再看"主线程被谁占住"，最后才怀疑磁盘（2026-12-10 PERF 批）
+
+真语料开项目的 `walk` 段从 1.1–1.6s 压到 852ms 的过程里，三次误判都是"直接怀疑 IO"：
+① 并发三趟同一棵树墙钟 585–673ms、每趟 ~160–200ms ⇒「多线程按在场趟数均分」被证伪（并发无收益）；
+② 临时探针（`D:\DSH\_onboard\laneprobe.log`）抓到的真时序是**开项目根（整棵树，冷首触 4.9s）先占闸**，
+索引的两趟 prio-0 只能排队；③ 排完队仍剩 ~500ms，最后归到 **JS 主线程被 13MB 快照 `JSON.parse` 占住**
+（Rust 枚举段只要 ~320ms，`await` 却要 840ms）。口径：**走查读数必须拆成"枚举段 / 等待闸 / JS continuation"三格**，
+否则任何"再快一点"的改动都在猜；闸要能取号（优先级 + 序号），但**优先级是调度字段、不进内核合并键**
+（`walkFlightKey` 只认枚举面）——把它算进键会让同一棵树被走两趟。
+
+## AESTHETICS 把欢迎页做成标签之后，`.welcome` 在项目态仍然在 DOM 里（2026-12-10 PERF 批实拍）
+
+调试面相位原本按 `doc.querySelector('.welcome') ? 'welcome' : …` 判，欢迎页变标签后这条判据**恒真**：
+项目开着时 `.welcome` 仍是那枚标签（`rects=1`、`display:flex`）⇒ `state().phase` 恒 `'welcome'` ⇒
+`debug-cli close-project` 的短路判据（`phase === 'welcome'` 即认为已关）当场生效、**命令返回成功而项目没关**，
+于是"热开 N 次取 N 个读数"其实只开了一次、冷热对比全被污染。修法：**项目面优先**（`.editor-tabs-bar / .file-tree / .monaco-editor` 在场即 `project`），
+欢迎体只作兜底；并且凡是"关没关"的判断，权威读数一律取 `state().project`（有 `rootDir` 才算开着），
+不要拿某个 DOM 锚的在场与否当状态机。

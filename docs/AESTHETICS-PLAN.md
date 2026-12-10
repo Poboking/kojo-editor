@@ -255,6 +255,19 @@ L3 配方层   页面级 css（welcome.css 等）只组装组件类，不写新�
 - 五主题下标签与欢迎页无裸色、无对比度事故；`reduced` 档下无位移/缩放动画。
 - 读数：`pnpm test` 不回退、双 typecheck rc=0、audit ✅、ps10 改后 ≤ 改前、真壳截图三主题。
 
+> **验收回执（2026-12-11，AESTHETICS-1 销账批）**：§4.9 六条逐条已有证物，批次 0–7 全部落 dev。
+> - 标签面判据：`virtual-tabs.test.ts`（虚拟标签生命周期）+ `tabs-keyboard.test.ts`（roving tabindex /
+>   方向键 / Home / End / Enter / Space / Shift+F10，15 例）+ `tabs-drag-dom.test.ts`（拖拽落点 4 例）；
+>   关闭/重播种/焦点跟随三条真红修复见 `d189007d`，键盘面补齐见 `a77753be`。
+> - 主题与对比度：`aesthetic-tokens.test.ts`（裸色禁令 + 五主题同名覆写矩阵）全绿；
+>   真壳五主题标签栏与关项目回欢迎页截图在 `D:\DSH\_aesth-accept\`（`tabs-{dark,light,mint-dark,one-dark,rose-pine,synthwave84}.png`
+>   + `reduced-dark.png` + `welcome-after-close.png`）。
+> - 密度与命中区：状态栏压到 24px 且关闭列 28px 命中区内含 14px 图标（`--tab-close-hit/--tab-close-icon`），
+>   WCAG 24×24 命中区无违约；标签内距 10/6 与固定区分界走语义层（批次 7 `f1889890`）。
+> - §5.2 ①（键位收口）已在 `a77753be` 关闭；键名表搬进 `tools/debug-lib.mjs` 后表外名字当场抛（`856c1bf9`）。
+> - §5.2 ④ 的 25 标签溢出截图（`D:\DSH\_onboard\tabs-25-overflow.png`）为一次性取证件，未入库；
+>   判据以 `virtual-tabs.test.ts` 的溢出工具条行为与「按方向渐隐」规则为准。
+
 ---
 
 ## 5. 五车道任务清单（阶段二）

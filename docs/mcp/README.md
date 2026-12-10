@@ -1070,7 +1070,7 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
 
 - 能力面：命令 **61** / Rust 命令 **91** / 语义读数 **23** / 槽贡献 **103**（命令类 4）；
   tools **86**（read **41** / edit **15** / privileged **30**）；resources **12**（规格清单 11 + 生产注入的 `fs-freshness`）；prompts **3**；
-- 缺口：`totalGaps=162` / `wiredGaps=68` / **`deferredGaps=94`**，逐条带原因，
+- 缺口：`totalGaps=163` / `wiredGaps=69` / **`deferredGaps=94`**，逐条带原因，
   按六类归因（合计 94，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
   「刻意不登记」两条例外由 `INTENTIONALLY_UNREGISTERED` 表显式点名，机器读数与本节结论同口径）：
 
