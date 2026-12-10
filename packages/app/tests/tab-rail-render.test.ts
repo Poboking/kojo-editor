@@ -17,6 +17,7 @@ import { TabBar } from '../src/ui/tabs-bar';
 import { registerPane, unregisterPane, type PaneRefs } from '../src/ui/editor-pane-registry';
 import { tabRailsOf, RAIL_CLASS, type EditorRailGrade } from '../src/ui/editor-editability';
 import { WRITABLE_HINTS } from '../src/ui/file-area';
+import { WELCOME_TAB_PATH } from '../src/ui/virtual-tabs';
 
 const WORKSPACE = 'D:/works/口上';
 const GAME = 'C:/games/eratw';
@@ -216,5 +217,16 @@ describe('TabRow · 色轨的落屏形状', () => {
   it('活动标签顶部指示条与左缘色轨不同槽位：`.active` 与 `rail-*` 可以同框', () => {
     const html = render({ rails: railsOf(), activeFile: GAME_UNLOCKED });
     expect(tabSlice(html, GAME_UNLOCKED)).toContain('editor-tab active rail-unlocked');
+  });
+
+  /**
+   * 虚拟标签的能力位**必须问表**（2026-12-10 组长验收批）：`virtual-tabs.ts` 写着
+   * `draggable:false`，但行里此前写死 `draggable` ⇒ 真壳能把「欢迎」标签拎起来。
+   * §4.9「拖拽不起」在这一格上判红，修法就是这一条：行吃描述符，不吃默认值。
+   */
+  it('欢迎标签不可拖拽（吃 `virtual-tabs` 的 draggable:false），普通文件仍可拖', () => {
+    const html = render({ openTabs: [WELCOME_TAB_PATH, ...ALL_PATHS] });
+    expect(tabSlice(html, WELCOME_TAB_PATH)).toContain('draggable="false"');
+    expect(tabSlice(html, AUTHOR_FILE)).toContain('draggable="true"');
   });
 });

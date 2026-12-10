@@ -712,8 +712,13 @@ export const TabBar = memo(function TabBar({
       const p = openTabs[next]!;
       onActivateTab(p);
       requestAnimationFrame(() => {
-        const el = tabsRef.current?.querySelector<HTMLElement>(
-          `[data-tab-path="${p.replace(/"/g, '\\"')}"]`,
+        // 焦点跟随：**不拼属性选择器**（2026-12-10 组长验收批修）。
+        // 旧写法 `[data-tab-path="${p.replace(/"/g,'\\"')}"]` 只转义了引号，Windows 路径里的
+        // `\` 进了 CSS 就是非法转义（`\D`）⇒ `querySelector` 抛 SyntaxError、rAF 里静默吞掉
+        // ⇒ 方向键换了激活标签但焦点留在原地（真壳实测：focus 仍 `kojo://welcome`，active 已换）。
+        // 逐枚比 `dataset` 既躲开转义坑，也不依赖 `CSS.escape` 的可用性。
+        const el = [...(tabsRef.current?.querySelectorAll<HTMLElement>('.editor-tab') ?? [])].find(
+          (x) => x.dataset.tabPath === p,
         );
         el?.focus();
       });

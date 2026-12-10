@@ -88,7 +88,7 @@ import {
 } from './window-fullscreen';
 import type { WelcomeTutorialId } from './WelcomeView';
 import { ensureWelcomeTab } from './welcome-tab';
-import { isVirtualTab } from './virtual-tabs';
+import { WELCOME_TAB_PATH, isVirtualTab } from './virtual-tabs';
 import { markDevNoteSeen } from './dev-note-pref';
 import { WelcomeOverlayHost } from './WelcomeOverlayHost';
 import { locationForbidRoots, planAddExtraRoot, planRemoveExtraRoot } from './workspace-roots';
@@ -561,12 +561,23 @@ export function App(): ReactElement {
   /**
    * 欢迎页标签的**播种**（AESTHETICS-1 批次 1；对标 VSCode 的 Welcome 编辑器标签）。
    *
-   * 工作台真空（无会话根、也无真文件）时才补一枚 `kojo://welcome` 并激活它；有文件就先让
-   * 文件说话（上次开了什么就开什么，欢迎页不抢焦点）。**只补一次**：用户关掉欢迎标签后
-   * 它不再自动回来（VSCode 同样如此）——重开走空态水印里的入口。
-   * 会话根一变（开项目 / 关项目）重新计一次账，于是"关项目回欢迎页"这条旧心智保留。
+   * 工作台真空（无真文件）时补一枚 `kojo://welcome` 并激活它；有文件就先让文件说话。
+   * **用户关掉之后不再自动回来**（VSCode 同样如此）——重开走空态水印 / 命令面板
+   * `workbench.welcome`。换会话根重新计一次账，于是"关项目回欢迎页"这条心智保留。
+   *
+   * 2026-12-10 组长验收批修的那一格：判据原来按"每个会话根只播种一次"记账，而
+   * **开项目会把组态整体重置成空栈**（`resetProjectUiState`，SPLIT-1 分屏不跨项目存活）
+   * ——播种发生在重置之前，重置之后这一根已经记过账 ⇒ 不再补 ⇒ 打开项目后标签栏是空的
+   * （§4.9「打开项目 → 标签栏出现欢迎标签」在 dev 头实测不成立）。改成"按当前组态判"：
+   * 没有真文件、没有标签、这一根又没被用户关过，就补一枚；重复补是幂等的（ensureWelcomeTab
+   * 对已有欢迎返回同一引用）。
    */
-  const welcomeSeededFor = useRef<string | null>(null);
+  const sessionKey = sessionRoot ?? '';
+  /** 同上，给关闭侧（回调无依赖数组那几处）现读：关掉欢迎标签时按当前会话根记账 */
+  const sessionKeyRef = useRef('');
+  sessionKeyRef.current = sessionKey;
+  /** 用户主动关掉欢迎标签的会话根：同一根内不再自动补（换根 / 关项目重新计） */
+  const welcomeDismissedFor = useRef<string | null>(null);
   /** 重开欢迎标签（命令面板 `workbench.welcome` / 空态水印共用；幂等） */
   const openWelcome = useCallback(() => {
     setEditorGroups((prev) => ensureWelcomeTab(prev));
@@ -574,11 +585,10 @@ export function App(): ReactElement {
   useEffect(() => {
     if (kernel === null) return;
     if (hasOpenDocuments) return;
-    const key = sessionRoot ?? '';
-    if (welcomeSeededFor.current === key) return;
-    welcomeSeededFor.current = key;
+    if (welcomeDismissedFor.current === sessionKey) return;
+    if (activeGroup.tabs.length > 0) return;
     setEditorGroups((prev) => ensureWelcomeTab(prev));
-  }, [kernel, hasOpenDocuments, sessionRoot]);
+  }, [kernel, hasOpenDocuments, sessionKey, activeGroup.tabs.length]);
   /**
    * 分屏比例的长度对齐（WS-06）：**只认组数**——组数没变就一个字不动（拖过的比例保住），
    * 组数一变（拆分 / 关组 / 会话恢复成别的组数）交给 `alignSplitSizes`：长度对得上沿用，
@@ -1329,6 +1339,9 @@ export function App(): ReactElement {
     setPinnedPaths(new Set()); // pin 是标签态的一部分，随标签一起清（C2）
     mruRef.current = {}; // 最近使用序同理清账（预览态住在组态里，随上面那行一起没）
     setExtraRoots([]); // 会话级附加根是项目会话的一部分（D1）：换项目即清，绝不带进下一个
+    // 关掉欢迎页那一笔"不想要"只对当时那个会话根有效：换根 / 关项目都重新计一次账
+    // （否则"在项目里关过欢迎 ⇒ 关项目后回到空态水印"会顶掉 §4.9「关项目 → 回欢迎」）
+    welcomeDismissedFor.current = null;
     setPendingClose(null);
     setReveal(null);
   }, []);
@@ -2259,6 +2272,8 @@ export function App(): ReactElement {
    */
   const closeManySync = useCallback((paths: readonly string[]) => {
     if (paths.length === 0) return;
+    // 关掉的是欢迎页 ⇒ 记一笔"这一根里用户不想要它了"（播种 effect 据此不再自动补）
+    if (paths.includes(WELCOME_TAB_PATH)) welcomeDismissedFor.current = sessionKeyRef.current;
     // MM-10：批量关闭整体入恢复栈（LIFO：批次里后关的先恢复；上限淘汰见纯逻辑）
     navRef.current = pushClosed(navRef.current, paths, rootDirRef.current);
     const prev = editorGroupsRef.current;
@@ -2329,6 +2344,8 @@ export function App(): ReactElement {
         setPendingClose(path);
         return;
       }
+      // 关掉的是欢迎页 ⇒ 记一笔（与 closeManySync 同一口径，两条关闭路都不许漏）
+      if (path === WELCOME_TAB_PATH) welcomeDismissedFor.current = sessionKeyRef.current;
       const prev = editorGroupsRef.current;
       const next = closeTabsInGroup(prev, groupId, [path]);
       if (activeGroupOf(prev).active !== activeGroupOf(next).active) setReveal(null);

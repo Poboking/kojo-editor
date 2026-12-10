@@ -11,6 +11,9 @@ import { memo, type DragEvent as ReactDragEvent, type ReactElement } from 'react
 import { middleEllipsis } from './FileTree';
 import { Icon } from './icons';
 import { tabClassName, tabName } from './tabs-ops';
+// 虚拟标签能力位（`kojo://welcome` 的 `draggable:false`）：拖拽这一格必须问表，
+// 不许在行里写死 —— 契约在 `virtual-tabs.ts`，此处只是它的消费点。
+import { virtualTabOf } from './virtual-tabs';
 // 只取类型（`import type` ⇒ 运行时零依赖）：档位与文案由宿主经 `ui/editor-editability.ts`
 // 算好后交下来，本行不许自己再判一次"这份文件能不能编辑"（判据只有一处）。
 import type { TabRail } from './editor-editability';
@@ -80,6 +83,10 @@ export const TabRow = memo(function TabRow({
   onDropBase,
   onDragEnd,
 }: TabRowProps): ReactElement {
+  // 虚拟标签（欢迎页）**不参与拖拽**：§4.4 交互矩阵与 `virtual-tabs.ts` 的 `draggable:false`
+  // 是同一句话——内容不依赖位置，拖到一半落空只会让作者以为编辑器坏了。
+  // 真壳取证实拍过：这一格此前写死 `draggable`，欢迎标签照样能被拎起来（§4.9「拖拽不起」不成立）。
+  const dragEnabled = virtualTabOf(p)?.draggable ?? true;
   return (
     <div
       role="tab"
@@ -95,12 +102,12 @@ export const TabRow = memo(function TabRow({
       )}
       title={tabHoverTitle(p, isPinned, isPreview, rail)}
       data-tab-rail={rail?.grade ?? 'none'}
-      draggable
+      draggable={dragEnabled}
       data-context-surface="tabs"
       data-tab-path={p}
-      onDragStart={(e) => onDragStartBase(e, p)}
-      onDragOver={(e) => onDragOverBase(e, p)}
-      onDrop={(e) => onDropBase(e, p)}
+      onDragStart={dragEnabled ? (e) => onDragStartBase(e, p) : undefined}
+      onDragOver={onDragOverBase}
+      onDrop={onDropBase}
       onDragEnd={onDragEnd}
       onClick={() => onActivateTab(p)}
       onAuxClick={(e) => {
