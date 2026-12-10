@@ -168,4 +168,108 @@ describe('标签栏键盘模型：roving tabindex + 移动即激活 + 焦点跟�
     expect(m.calls).toEqual([]);
     await act(async () => m.root.unmount());
   });
+
+  /* ---- 激活与菜单（§5.2 ① 的 Enter / Space / Shift+F10，2026-12-10 组长补） ---- */
+
+  /** 在某一行上发键（键盘焦点可能在非活动行上，与点过鼠标之后的情形同形） */
+  async function pressOnRow(m: Mounted, path: string, key: string, shiftKey = false): Promise<boolean> {
+    const row = [...m.container.querySelectorAll<HTMLElement>('.editor-tab')].find(
+      (x) => x.dataset.tabPath === path,
+    );
+    if (!row) throw new Error(`行没上屏：${path}`);
+    row.focus();
+    let prevented = false;
+    await act(async () => {
+      const ev = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true });
+      row.dispatchEvent(ev);
+      prevented = ev.defaultPrevented;
+    });
+    await nextFrame();
+    return prevented;
+  }
+
+  it('Enter：激活焦点所在那一枚（焦点在非活动行上时也要生效）', async () => {
+    const m = await mount(WELCOME_TAB_PATH, [WELCOME_TAB_PATH, WIN_FILE]);
+    const prevented = await pressOnRow(m, WIN_FILE, 'Enter');
+    expect(m.active(), 'Enter 之后活动标签应换成被按的那一枚').toBe(WIN_FILE);
+    expect(prevented, '认下的键必须 preventDefault').toBe(true);
+    await act(async () => m.root.unmount());
+  });
+
+  it('Space：同样激活，并且拦下默认（否则整页跟着滚）', async () => {
+    const m = await mount(WELCOME_TAB_PATH, [WELCOME_TAB_PATH, WIN_FILE]);
+    const prevented = await pressOnRow(m, WIN_FILE, ' ');
+    expect(m.active()).toBe(WIN_FILE);
+    expect(prevented).toBe(true);
+    await act(async () => m.root.unmount());
+  });
+
+  it('Enter 按在已经是活动的那一枚上：不发多余的激活（幂等）', async () => {
+    const m = await mount(WIN_FILE, [WELCOME_TAB_PATH, WIN_FILE]);
+    await pressOnRow(m, WIN_FILE, 'Enter');
+    expect(m.calls, '自己激活自己不该再发一条').toEqual([]);
+    await act(async () => m.root.unmount());
+  });
+
+  it('Shift+F10：在焦点那一行上发一枚真 contextmenu（复用壳层唯一路由，不另造菜单）', async () => {
+    const m = await mount(WIN_FILE, [WELCOME_TAB_PATH, WIN_FILE]);
+    const seen: Array<{ x: number; y: number; path: string | undefined; prevented: boolean }> = [];
+    const row = [...m.container.querySelectorAll<HTMLElement>('.editor-tab')].find(
+      (x) => x.dataset.tabPath === WIN_FILE,
+    )!;
+    const spy = (ev: Event): void => {
+      const me = ev as MouseEvent;
+      seen.push({ x: me.clientX, y: me.clientY, path: (ev.target as HTMLElement).dataset.tabPath, prevented: ev.defaultPrevented });
+    };
+    row.addEventListener('contextmenu', spy);
+    await pressOnRow(m, WIN_FILE, 'F10', true);
+    row.removeEventListener('contextmenu', spy);
+    expect(seen.length, 'Shift+F10 必须发一枚 contextmenu').toBe(1);
+    expect(seen[0]!.path).toBe(WIN_FILE);
+    expect(m.calls, '开菜单不该顺手换激活').toEqual([]);
+    await act(async () => m.root.unmount());
+  });
+
+  it('菜单键（ContextMenu）：与 Shift+F10 同一条路', async () => {
+    const m = await mount(WIN_FILE, [WELCOME_TAB_PATH, WIN_FILE]);
+    const seen: string[] = [];
+    const row = [...m.container.querySelectorAll<HTMLElement>('.editor-tab')].find(
+      (x) => x.dataset.tabPath === WIN_FILE,
+    )!;
+    const spy = (ev: Event): void => void seen.push((ev.target as HTMLElement).dataset.tabPath ?? '');
+    row.addEventListener('contextmenu', spy);
+    await pressOnRow(m, WIN_FILE, 'ContextMenu');
+    row.removeEventListener('contextmenu', spy);
+    expect(seen).toEqual([WIN_FILE]);
+    await act(async () => m.root.unmount());
+  });
+
+  it('裸 F10（不带 Shift）不是菜单键：什么都没有发生', async () => {
+    const m = await mount(WIN_FILE, [WELCOME_TAB_PATH, WIN_FILE]);
+    const seen: string[] = [];
+    const row = [...m.container.querySelectorAll<HTMLElement>('.editor-tab')].find(
+      (x) => x.dataset.tabPath === WIN_FILE,
+    )!;
+    const spy = (): void => void seen.push('menu');
+    row.addEventListener('contextmenu', spy);
+    const prevented = await pressOnRow(m, WIN_FILE, 'F10');
+    row.removeEventListener('contextmenu', spy);
+    expect(seen).toEqual([]);
+    expect(prevented).toBe(false);
+    await act(async () => m.root.unmount());
+  });
+
+  it('无活动标签时 → 直接激活第一枚（i<0 那一格）', async () => {
+    const m = await mount(null, [WELCOME_TAB_PATH, WIN_FILE]);
+    await pressKey(m, 'ArrowRight');
+    expect(m.active()).toBe(WELCOME_TAB_PATH);
+    await act(async () => m.root.unmount());
+  });
+
+  it('无活动标签时 ← 落到末枚（i<0 的另一侧）', async () => {
+    const m = await mount(null, [WELCOME_TAB_PATH, WIN_FILE]);
+    await pressKey(m, 'ArrowLeft');
+    expect(m.active()).toBe(WIN_FILE);
+    await act(async () => m.root.unmount());
+  });
 });

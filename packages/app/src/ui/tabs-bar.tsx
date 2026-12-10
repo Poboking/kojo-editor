@@ -700,6 +700,34 @@ export const TabBar = memo(function TabBar({
   const onTabsKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
       if (openTabs.length === 0) return;
+      // Enter / Space：激活**焦点所在那一枚**（WAI-ARIA tabs 的必备键位，§5.2 ①）。
+      // 焦点可能来自鼠标点过的非活动行，也可能是 roving 之后的回落 ⇒ 认 `data-tab-path`，
+      // 不认"当前活动标签"（两者不必相同）。空格要拦，否则页面跟着滚。
+      if (e.key === 'Enter' || e.key === ' ') {
+        const row = (e.target as HTMLElement | null)?.closest?.('[data-tab-path]') ?? null;
+        const path = row?.getAttribute('data-tab-path') ?? null;
+        if (path === null) return;
+        e.preventDefault();
+        if (path !== activeFile) onActivateTab(path);
+        return;
+      }
+      // Shift+F10 / 菜单键：键盘开右键菜单 = **发一枚真 `contextmenu`**。壳层根上那条路由
+      // （`App.tsx` 的 window 监听 + `context-surfaces.ts`）是唯一入口，这里不造第二套菜单。
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        const row = (e.target as HTMLElement | null)?.closest?.('[data-tab-path]') ?? null;
+        if (row === null) return;
+        e.preventDefault();
+        const r = row.getBoundingClientRect();
+        row.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            clientX: r.left + 12,
+            clientY: r.top + Math.round(r.height / 2),
+          }),
+        );
+        return;
+      }
       const i = activeFile === null ? -1 : openTabs.indexOf(activeFile);
       let next = -1;
       if (e.key === 'ArrowRight') next = i < 0 ? 0 : (i + 1) % openTabs.length;
