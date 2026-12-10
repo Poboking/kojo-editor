@@ -192,3 +192,52 @@ describe('WelcomeView · 最近文件区（MM-7 渲染）', () => {
     expect(onOpenRecentFile).toHaveBeenCalledWith('C:/proj/a.ERB', 'C:/proj');
   });
 });
+
+/* ------------------------- 最近项目大卡：失效徽标（2026-12-11） ------------------------- */
+
+describe('WelcomeView · 最近项目卡（失效态）', () => {
+  let container: HTMLElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root?.unmount();
+    });
+    container.remove();
+  });
+
+  it('目录不存在：徽标挂在标题行，卡内仍是三行（不许挤成满宽长条盖住路径）', async () => {
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        h(WelcomeView, {
+          ...baseProps,
+          recent: [entry('C:\\Game\\mini-game')],
+          statPath: (): Promise<FileStat | null> => Promise.resolve(null),
+        }),
+      );
+    });
+    await act(async () => {}); // 探测落定
+
+    const card = container.querySelector('.welcome-project-card');
+    expect(card?.classList.contains('is-missing')).toBe(true);
+    const head = card!.querySelector('.welcome-project-head');
+    expect(head?.querySelector('.welcome-recent-badge.is-missing')?.textContent).toBe('目录不存在');
+
+    // 卡高由 --welcome-card-h 按三行算死：标题 / 元信息 / 路径。失效徽标若作为第 4 个子项，
+    // 固定高 flex 列会把它压成一条满宽长条并盖住路径（真壳截图复现）。
+    const open = card!.querySelector('.welcome-recent-open')!;
+    expect([...open.children].map((el) => el.className)).toEqual([
+      'welcome-project-head',
+      'welcome-project-meta',
+      'welcome-recent-path',
+    ]);
+    // 仍可点：按钮 title 指回重试语义
+    expect(open.getAttribute('title')).toContain('目录不存在，点击重试');
+  });
+});

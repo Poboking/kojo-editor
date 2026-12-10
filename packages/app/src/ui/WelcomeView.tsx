@@ -722,6 +722,14 @@ export function WelcomeView({
                             <span className="welcome-project-head">
                               <span className="welcome-project-name">{pathBaseName(r.rootDir)}</span>
                               <span className="welcome-recent-badge">{r.adapterId}</span>
+                              {/* 失效徽标挂在标题行里：卡高由 --welcome-card-h 按「标题 / 元信息 /
+                                  路径」三行算死，第四个子项挤进固定高 flex 列会被压成一条满宽长条、
+                                  盖住路径（2026-12-11 真壳截图）。仍可点、仍可移除。 */}
+                              {missing ? (
+                                <span className="welcome-recent-badge is-missing" title="目录不存在，点击重试">
+                                  目录不存在
+                                </span>
+                              ) : null}
                             </span>
                             <span className="welcome-project-meta">
                               <span className="welcome-project-when">{formatLastOpened(r.lastOpenedAt, now)}</span>
@@ -729,9 +737,6 @@ export function WelcomeView({
                               {fileCount > 0 ? <span className="welcome-project-files">{fileCount} 个最近文件</span> : null}
                             </span>
                             <span className="welcome-recent-path">{r.rootDir}</span>
-                            {missing ? (
-                              <span className="welcome-recent-badge is-missing">目录不存在</span>
-                            ) : null}
                           </button>
                           <button
                             className="welcome-recent-remove"
