@@ -1476,6 +1476,24 @@ function charKeyEvent(ch) {
   return { key: ch, keyCode: ch.charCodeAt(0), text: ch };
 }
 
+/**
+ * CDP 键载荷归一（2026-12-10 组长批，真壳 EDW 取证撞出来的）。
+ *
+ * **事实**：`Input.dispatchKeyEvent` 的参数表里**没有** `keyCode` 这个键——传了会被静默丢弃，
+ * 页面里 `event.keyCode` 恒 0（本批实测：`{key:"s",code:"KeyS",keyCode:0,ctrl:true,trusted:true}`）。
+ * 而 Monaco 的 keybinding 服务按 `keyCode` 派发命令，于是「ctrl+s / ctrl+z / F12」这些
+ * **编辑器内命令**经调试通道从来没生效过；顶栏那类应用级快捷键（ctrl+p / ctrl+shift+p）
+ * 走的是 `window.keydown` + `event.key`，所以一直是好的——这个不对称把假绿养了很久。
+ *
+ * 既有按键表里的 `keyCode` 数值本来就是 Windows VK（13/27/112–123/65–90/48–57），
+ * 本函数只把它搬到 CDP 的真字段上：`windowsVirtualKeyCode` + `nativeVirtualKeyCode`。
+ */
+function cdpKeyPayload(def) {
+  const { keyCode, ...rest } = def;
+  const vk = typeof keyCode === 'number' ? keyCode : 0;
+  return vk > 0 ? { ...rest, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk } : rest;
+}
+
 async function cmdType(args, selector, text, mode = 'text') {
   // 反哺修（2026-10-25）：选择器可省——省略时打到**当前焦点元素**。命令面板 / 搜索框
   // 这类输入没有稳定选择器，先 click 点开、再 `type <文本>` 是顺手的驱动形态。
@@ -1529,7 +1547,7 @@ async function cmdType(args, selector, text, mode = 'text') {
         const keyDef = charKeyEvent(ch);
         // `text` 只挂在 `char` 帧上：CDP 的 keyDown **带 text 时会自己插一次字**，再发 char
         // 就是双写（实测 .tree-filter 里 "c1" 变 "cc11"）。keydown 的派发不依赖 text。
-        const { text: charText, ...keyOnly } = keyDef;
+        const { text: charText, ...keyOnly } = cdpKeyPayload(keyDef);
         await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', modifiers: 0, ...keyOnly });
         await cdp.send('Input.dispatchKeyEvent', { type: 'char', modifiers: 0, text: charText, ...keyOnly });
         await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 0, ...keyOnly });
@@ -1593,11 +1611,18 @@ async function cmdKey(args, key, mod = '') {
       f12: { key: 'F12', code: 'F12', keyCode: 123 },
     }[key.toLowerCase()] ?? { key: key.length === 1 ? key : key, code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), ...(key.length === 1 ? { text: key } : {}) };
     const modifiers = (mods.includes('ctrl') ? 2 : 0) | (mods.includes('shift') ? 8 : 0) | (mods.includes('alt') ? 1 : 0);
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', modifiers, ...keyDef });
+    // 载荷归一：VK 搬进 CDP 真字段（`keyCode` 不是参数，见 `cdpKeyPayload` 注释）
+    const payload = cdpKeyPayload(keyDef);
+    // **keyDown 一律不带 text**：CDP 的 keyDown 只要收到 text 就会自己插一次字，再发 char
+    // 就是双写（实测 ctrl+s 把 's' 写进正文成 "keepss"、.tree-filter 里 "c1" 变 "cc11"）。
+    // 文本插入的唯一来源是下面那帧 `char`；页面侧的 `event.key` 不受影响。
+    const { text: _dropText, ...keyOnlyPayload } = payload;
+    const down = keyOnlyPayload;
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', modifiers, ...down });
     // char（文本插入）只给**裸键**：带修饰键的组合（ctrl+p 之类）在真实浏览器里不产文本，
     // 实测坑：char 里带着 'p' 会把字面字母插进刚打开的命令面板输入框（inputVal 变 "p问题"）。
-    if (keyDef.text && modifiers === 0) await cdp.send('Input.dispatchKeyEvent', { type: 'char', modifiers, ...keyDef });
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers, ...keyDef });
+    if (payload.text && modifiers === 0) await cdp.send('Input.dispatchKeyEvent', { type: 'char', modifiers, ...payload });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers, ...down });
     console.log(`[ok] 已发送键 ${mods.length ? mods.join('+') + '+' : ''}${key}`);
   });
 }

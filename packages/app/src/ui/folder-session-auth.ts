@@ -12,7 +12,7 @@
 
 import type { Kernel } from '@kojo/kernel';
 import { invoke } from '../bridge/invoke';
-import { grantFolderWrite } from './folder-write-auth';
+import { grantFolderWrite, type FolderWriteGrant } from './folder-write-auth';
 
 export interface FolderSessionAuthDeps {
   readonly kernel: Kernel;
@@ -23,10 +23,38 @@ export interface FolderSessionAuthDeps {
   readonly notify: (notice: { readonly kind: 'info' | 'error'; readonly message: string }) => void;
 }
 
-/** 走一次「允许编辑此文件夹」；成功时摇一声可写性门铃（编辑器 readOnly 与标签色轨吃它） */
+/** 本文件是「普通文件夹授权」的唯一漏斗：同一根在途时，第二趟直接并回第一趟。 */
+const IN_FLIGHT = new Map<string, Promise<FolderWriteGrant>>();
+
+/** 只用于认同一个根：去掉尾部分隔符（大小写不折——拼错大小写是另一个落点，让用户再看一眼） */
+function inFlightKey(dir: string): string {
+  return dir.replace(/[\\/]+$/, '');
+}
+
+/**
+ * 走一次「允许编辑此文件夹」；成功时摇一声可写性门铃（编辑器 readOnly 与标签色轨吃它）。
+ *
+ * **在途闸**（2026-12-10 真壳实拍）：连点状态栏徽章、或徽章与「去授权」通知同拍按下，
+ * 会各走一趟 `grantFolderWrite` ⇒ 两枚一模一样的原生确认框叠着弹（Windows 上要连按两次「是」）。
+ * 授权是单向副作用动作：同一个根在途时第二趟并回第一趟，不排队、不重弹、不补通知。
+ *
+ * 闸只罩住「弹框 → 登记 → 装写根」这一段（`grantFolderWrite` 全程）：
+ * 门铃在闸外，谁看见 `granted` 谁摇——门铃本身幂等（只是让编辑器重算一次可编辑态）。
+ */
 export async function authorizeFolderSession(deps: FolderSessionAuthDeps): Promise<void> {
+  const key = inFlightKey(deps.dir);
+  const result = await oncePerDir(key, () => runGrant(deps));
+  // 活动文件没变、可写性变了：不摇这声门铃，作者会处在"存得下、打不了字"的怪态
+  if (result === 'granted') {
+    const mod = await import('./editor-editability');
+    mod.notifyEditabilityChange();
+  }
+}
+
+/** 把宿主与内核凑成一次 `grantFolderWrite`（判定与四条出路全在 `folder-write-auth.ts`） */
+function runGrant(deps: FolderSessionAuthDeps): Promise<FolderWriteGrant> {
   const { kernel } = deps;
-  const result = await grantFolderWrite({
+  return grantFolderWrite({
     dir: deps.dir,
     facts: async () => ({
       dir: deps.dir,
@@ -48,9 +76,18 @@ export async function authorizeFolderSession(deps: FolderSessionAuthDeps): Promi
     setWritable: deps.setWritable,
     notify: deps.notify,
   });
-  // 活动文件没变、可写性变了：不摇这声门铃，作者会处在"存得下、打不了字"的怪态
-  if (result === 'granted') {
-    const mod = await import('./editor-editability');
-    mod.notifyEditabilityChange();
-  }
+}
+
+/** 同一 key 在途时复用同一趟；`finally` 里撤闸（失败也撤，下一趟还能再试） */
+function oncePerDir(
+  key: string,
+  run: () => Promise<FolderWriteGrant>,
+): Promise<FolderWriteGrant> {
+  const running = IN_FLIGHT.get(key);
+  if (running !== undefined) return running;
+  const p = run().finally(() => {
+    IN_FLIGHT.delete(key);
+  });
+  IN_FLIGHT.set(key, p);
+  return p;
 }
