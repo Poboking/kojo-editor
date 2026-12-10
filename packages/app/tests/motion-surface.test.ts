@@ -106,7 +106,9 @@ describe('VIS-31 树组展开折叠：grid-template-rows 0fr→1fr，不碰 heig
 describe('VIS-31 标签切换：活动指示条走 scaleX，不走 width/height', () => {
   it('指示条仍是 box-shadow 那一族，位移只吃 transform: scaleX()', () => {
     const f = flat(tabsBarCss);
-    expect(f).toMatch(/\.editor-tabs-bar \.editor-tab::after \{[^}]*box-shadow: inset 0 2px 0 var\(--accent\);/);
+    // 色真源是语义 token（AESTHETICS-1 批次 7：裸 `--accent` → `--tab-indicator`，值相等零像素变化）。
+    // 判据跟语义层走：谁把它改回裸色名，主题就改不动这条指示条——这里先红。
+    expect(f).toMatch(/\.editor-tabs-bar \.editor-tab::after \{[^}]*box-shadow: inset 0 2px 0 var\(--tab-indicator\);/);
     expect(f).toMatch(/\.editor-tabs-bar \.editor-tab::after \{[^}]*transform: scaleX\(0\);/);
     expect(f).toMatch(/\.editor-tabs-bar \.editor-tab\.active::after \{ transform: scaleX\(1\); \}/);
   });
