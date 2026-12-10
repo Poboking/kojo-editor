@@ -53,8 +53,10 @@
   left: 0;
   right: 0;
   height: 2px;
-  /* 指示条本体仍是 box-shadow 那一族（与 `.editor-tab.active` 的 inset 顶线同色同形） */
-  box-shadow: inset 0 2px 0 var(--accent);
+  /* 指示条本体仍是 box-shadow 那一族（与 `.editor-tab.active` 的 inset 顶线同色同形）。
+     批次 7 收口：这里曾裸引 `--accent`，而静止层（`.editor-tab.active`）走的是语义层
+     `--tab-indicator` —— 主题一改标签指示色，滑动层与静止层就分叉。两处必须同源。 */
+  box-shadow: inset 0 2px 0 var(--tab-indicator);
   /* 收着的时候是零宽，不是透明——scaleX(0) 不进布局、不吃命中 */
   transform: scaleX(0);
   transform-origin: left center;

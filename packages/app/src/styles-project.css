@@ -931,7 +931,10 @@ textarea {
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  /* 左右内距进语义层（批次 7）：10 / 6 取自 VSCode 实测口径——左缘留出 3px 色轨与
+     固定针的呼吸，右缘只留 6px 贴住 28px 关闭列（关闭钮自己的 24px 命中区里还带内衬）。
+     改前是 space-3 / space-2（12 / 8）：两处各收 2px，一行排得下更多标签、文字不贴边。 */
+  padding: 0 var(--tab-pad-end) 0 var(--tab-pad-start);
   /* 度量与三态全部走 L1 语义层（批次 0 立的 30 条此前一条都没被消费 ⇒ 主题改不动标签）。
      值与原裸值逐字相等（--tab-h=36 / --tab-fg-inactive=--fg-dim / --tab-divider=--border-subtle），
      所以这一批零像素变化，只是把"主题能改标签"这条路接通。 */
@@ -985,6 +988,15 @@ textarea {
   display: inline-flex;
   align-items: center;
 }
+/* 未保存标签的**顶 2px 脏线**（L2 卡⑤；VSCode `tab.inactiveModifiedBorder` 同语义）。
+   与那枚 9px 脏点分工：点贴文字，管"这一枚是什么"；顶线管"整条标签栏扫一眼有几处没存"。
+   - **只画非活动**：活动标签的顶线回答的是"哪一枚在前面"，拿脏色去染会把两件事叠糊；
+   - 悬停与拖拽落点各有自己的 box-shadow 槽位（`:hover` 的轻浮起 / `.drop-*` 的落点指示），
+     三态互斥，这里一并排掉——脏线是**静止态**的信号；
+   - 判据吃 DOM（`:has(> .tab-dirty)`）而不是宿主再算一个类：脏点在不在 DOM 里就是唯一事实。 */
+.editor-tab:has(> .tab-dirty):not(.active):not(:hover):not(.drop-before):not(.drop-after) {
+  box-shadow: inset 0 2px 0 var(--tab-indicator-dirty);
+}
 /* 固定标签（C2）：左缘竖标（VSCode 同款语义）+ 关闭钮不渲染（防误关，见 TabBar） */
 .editor-tab .tab-pin {
   flex: none;
@@ -1000,6 +1012,20 @@ textarea {
 }
 .editor-tab.pinned .tab-label {
   color: var(--fg);
+}
+/* 固定区右缘分隔线（L2 卡⑥；VSCode `tab.lastPinnedBorder` 同语义）：钉住区与普通标签区
+   之间一道 1px，让"钉住"读成**一段区域**而不是每枚标签自己的事。
+   - 只画在**最后一枚固定标签**上：DOM 已是"固定区在前"的排序不变量（`tabs-ops` 维持），
+     渲染层不二次排序，`:has(+ .editor-tab:not(.pinned))` 问的就是那句不变量；
+   - 全部标签都钉住 ⇒ 没有区界，自然不画；
+   - 只改既有 `border-right` 的**颜色**，不新增盒子 ⇒ 零布局位移（标签宽 / 关闭列 /
+     指示线 / 溢出判据一律不动）。
+   **有意不做 sticky**：VSCode 的钉住语义是"排最前 + 不吃批量关闭"，固定区若 sticky，
+   20 枚钉住标签会按内容宽把可滚动区压成一条缝——那是冻结列的交互，不是标签。
+   **色强取 45% 混透明**：区界线是"分界"不是"指示"，裸 accent 会跟活动标签的顶线抢注意力
+   （VSCode 的 `tab.lastPinnedBorder` 默认也只有 editorGroup.border 的强度）。 */
+.editor-tab.pinned:has(+ .editor-tab:not(.pinned)) {
+  border-right-color: color-mix(in srgb, var(--tab-pin-zone) 45%, transparent);
 }
 /* 预览标签（1020 编辑器体感批）：斜体 + 略暗 =「只是瞄一眼」，与 VS Code 同词同形。
    写在 pinned 之后：转正后 preview 归 null，两态不会同框，顺序只为可读性。 */

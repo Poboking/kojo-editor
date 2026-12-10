@@ -216,6 +216,8 @@
   --tab-pin-zone: var(--accent);
   --tab-close-hit: 28px;
   --tab-close-icon: 14px;
+  --tab-pad-start: 10px;
+  --tab-pad-end: 6px;
   --density-row: 36px;
   --density-pad-x: 12px;
   --density-pad-y: 8px;

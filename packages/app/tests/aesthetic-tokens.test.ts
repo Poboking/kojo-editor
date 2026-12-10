@@ -59,6 +59,8 @@ const REQUIRED_VARS: readonly string[] = [
   '--tab-indicator', '--tab-indicator-dirty',
   '--tab-divider', '--tab-pin-zone',
   '--tab-close-hit', '--tab-close-icon',
+  // 标签内距 2（批次 7 · L2 几何细分：左右不对称留白，主题可整套改标签密度）
+  '--tab-pad-start', '--tab-pad-end',
   // 密度 3
   '--density-row', '--density-pad-x', '--density-pad-y',
   // 层级 7
@@ -83,14 +85,14 @@ function definedIn(body: string, name: string): boolean {
 }
 
 describe('① L1 语义变量 · tokens.css 主源 + 五主题同名覆写', () => {
-  it('tokens.css 定义全部 30 条（含既有 --z-overlay/menu/toast 三档）', () => {
+  it('tokens.css 定义全部 32 条（含既有 --z-overlay/menu/toast 三档）', () => {
     const body = read('tokens.css');
     const missing = REQUIRED_VARS.filter((v) => !definedIn(body, v));
     expect(missing, `tokens.css 缺语义变量：${missing.join(', ')}`).toEqual([]);
   });
 
   for (const theme of THEME_FILES) {
-    it(`${theme} 同名覆写全部 30 条（缺一条即静默继承深色，点名文件+变量）`, () => {
+    it(`${theme} 同名覆写全部 32 条（缺一条即静默继承深色，点名文件+变量）`, () => {
       const body = read(theme);
       const missing = REQUIRED_VARS.filter((v) => !definedIn(body, v));
       expect(missing, `${theme} 缺覆写：${missing.join(', ')}`).toEqual([]);
@@ -116,6 +118,8 @@ describe('① L1 语义变量 · tokens.css 主源 + 五主题同名覆写', () 
     '--tab-pin-zone',
     '--tab-close-hit',
     '--tab-close-icon',
+    '--tab-pad-start',
+    '--tab-pad-end',
     '--shadow-sm',
     '--dur-hover',
     '--dur-indicator',
@@ -125,6 +129,54 @@ describe('① L1 语义变量 · tokens.css 主源 + 五主题同名覆写', () 
     const css = CSS_CORPUS.map((f) => stripComments(f.body)).join('\n');
     const dead = CONSUMED_NOW.filter((v) => !css.includes(`var(${v})`));
     expect(dead, `定义了却没人读：${dead.join(', ')}`).toEqual([]);
+  });
+});
+
+/* ====================== ⑥ L2 标签几何（批次 7 收口） ======================
+ *
+ * 批次 5 把度量接进了语义层，但三件事当时按"一像素级、需级联终态对拍"暂缓，本批补齐：
+ * ① 标签左右内距（10 / 6，VSCode 实测口径）；② 未保存标签的顶 2px 脏线；
+ * ③ 固定区右缘分隔线。三条都用**DOM 语义**判定（`:has`），宿主不再多算一个类——
+ * 脏点在不在、后面还有没有非固定标签，就是唯一事实。这一节把"写成测试"继续下去：
+ * 谁把裸值塞回来、谁把脏线画到活动标签上、谁让滑动层与静止层分叉，都会在这里红。
+ */
+describe('⑥ L2 标签几何（批次 7）', () => {
+  const STRIPPED = (rel: string): string => stripComments(read(rel));
+  /** 取某条规则从选择器到右花括号的原文（选择器里不含 `}`，够用） */
+  const ruleOf = (css: string, needle: string): string => {
+    const at = css.indexOf(needle);
+    if (at < 0) return '';
+    const start = css.lastIndexOf('}', at) + 1;
+    const end = css.indexOf('}', at);
+    return end < 0 ? '' : css.slice(start, end + 1);
+  };
+
+  it('标签内距吃语义层两枚 token（大切片里不再留 space 档裸值）', () => {
+    const block = ruleOf(STRIPPED('styles-project.css'), '.editor-tab {').replace(/\s+/g, ' ');
+    expect(block, '.editor-tab 主块没读到').toContain('padding: 0 var(--tab-pad-end) 0 var(--tab-pad-start);');
+    expect(block, '右内距还在吃 --space-2（说明内距没接线）').not.toContain('padding: 0 var(--space-2)');
+  });
+
+  it('顶 2px 脏线：只画非活动标签、只吃语义色、与悬停/落点三态互斥', () => {
+    const rule = ruleOf(STRIPPED('styles-project.css'), ':has(> .tab-dirty)').replace(/\s+/g, ' ');
+    expect(rule, '脏线规则缺席').toContain('inset 0 2px 0 var(--tab-indicator-dirty);');
+    for (const gate of [':not(.active)', ':not(:hover)', ':not(.drop-before)', ':not(.drop-after)']) {
+      expect(rule, `脏线缺${gate}（会把活动态/悬停/落点叠糊）`).toContain(gate);
+    }
+  });
+
+  it('固定区右缘分隔线只画在最后一枚固定标签上，且不新增盒模型', () => {
+    const rule = ruleOf(STRIPPED('styles-project.css'), ':has(+ .editor-tab:not(.pinned))').replace(/\s+/g, ' ');
+    expect(rule, '固定区分隔线缺席').toContain('border-right-color: color-mix(in srgb, var(--tab-pin-zone) 45%, transparent);');
+    expect(rule, '分隔线不许改 border 宽度（会推动标签宽）').not.toMatch(/border-right\s*:/);
+    expect(rule, '分隔线不许引入 sticky（会把可滚动区压成缝）').not.toContain('sticky');
+  });
+
+  it('滑动层与静止层同源：指示条动画吃 --tab-indicator，不再裸引 --accent', () => {
+    const tabsBar = STRIPPED('tabs-bar.css');
+    const after = ruleOf(tabsBar, '.editor-tab::after').replace(/\s+/g, ' ');
+    expect(after, '指示条动画层的 box-shadow 缺席').toContain('inset 0 2px 0 var(--tab-indicator);');
+    expect(after, '滑动层还在裸引 --accent ⇒ 主题改色会与静止层分叉').not.toContain('var(--accent)');
   });
 });
 
