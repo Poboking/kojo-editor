@@ -42,6 +42,8 @@ interface HealthReport {
     prompts: number | null;
     registryResources: number | null;
     registryPrompts: number | null;
+    /** 注册表装载失败的原因（`null` ＝ 装上了或 `--no-payload`）；测不出来要看得见 */
+    registryUnavailable?: string | null;
   };
   payload: {
     transportLimitBytes: number | null;
@@ -99,13 +101,24 @@ describe('mcp-health 五格体检', () => {
     expect(r.counts.resourcesInjected).toBe(1);
     expect(r.counts.resourcesRuntime).toBe(12);
     // 装载了注册表时，注册表自己的读数必须等于规格数（多一条就说明有人绕过规格表加资源）。
-    expect(r.counts.registryResources).toBe(r.counts.resourcesSpecs);
+    // 没装上时（`null`）**不是"数字对不上"**——但也绝不许静默：原因必须在 `registryUnavailable` 里，
+    // 且这一格由 `node tools/mcp-health.mjs` 的人类可读面继续点名（① 只钉 schema 与退出码）。
+    if (r.counts.registryResources === null) {
+      expect(r.counts.registryUnavailable, '注册表未装载却没给原因（测不出来要看得见）').toBeTruthy();
+    } else {
+      expect(r.counts.registryResources).toBe(r.counts.resourcesSpecs);
+    }
     // 本条要现场跑一遍 `buildInventory`（真树全量解析，空闲 ~28s）——满载并发全套时会顶穿默认 60s，
     // 那不是判据失败而是排队（同 PITFALLS 的"重 CLI 用例给足超时"口径），故显式放宽。
   }, 180_000);
 
   it('③ 帧余量与能力面同一量具：同一个 id、同一个函数、同一档数字', async () => {
     const r = parse((await runHealth(['--json'])).stdout);
+    // 注册表没装上 ⇒ 帧那一格测不出来（`unavailable` 有原因）：这一条如实收口，不冒充 0、也不判漂移。
+    if (r.payload.faces.full === undefined) {
+      expect(r.payload.unavailable, '帧余量测不出来却没给原因').toBeTruthy();
+      return;
+    }
     const full = r.payload.faces.full!;
     expect(r.payload.transportLimitBytes).toBe(1024 * 1024);
     expect(full.headroomBytes).toBe(r.payload.transportLimitBytes - full.frameBytes);

@@ -23,7 +23,8 @@
  *
  * `--json` schema（schemaVersion 1）：
  *   { schemaVersion, generatedBy, counts{tools{total,read,edit,privileged},resourcesSpecs,
- *     resourcesRuntime,prompts}, payload{transportLimitBytes,faces{},unavailable},
+ *     resourcesRuntime,prompts,registryResources,registryPrompts,registryUnavailable},
+ *     payload{transportLimitBytes,faces{},unavailable},
  *     gaps{totalGaps,wiredGaps,deferredGaps,byReason}, orphanWires{coverage[],writeLegs[]},
  *     readme{cells[{field,readme,actual,ok}],drift[]}, ok }
  *
@@ -152,7 +153,14 @@ async function payloadCell(root) {
   try {
     loaded = await loadRegistry({ repoRoot: root });
   } catch (err) {
-    return { cell: { transportLimitBytes: null, faces: {}, unavailable: err?.message ?? String(err) }, tools: null, mod: null };
+    // 注册表装载失败（满载并发下实测会被 `--experimental-strip-types` 的子进程调度顶掉）：
+    // 这两格**如实给 null**，原因写在 `cell.unavailable` 里由调用方出声——不给出 undefined
+    // （缺字段与"测不出来"在消费方是两件事，前者会被读成"没这一格"）。
+    return {
+      cell: { transportLimitBytes: null, faces: {}, unavailable: err?.message ?? String(err) },
+      registryResources: null,
+      registryPrompts: null,
+    };
   }
   const { mod } = loaded;
   try {
@@ -210,9 +218,11 @@ async function buildHealth(root, { withPayload }) {
     resourcesInjected: staticCounts.resourcesInjected,
     resourcesRuntime: staticCounts.resourcesRuntime,
     prompts: staticCounts.prompts,
-    // 注册表实测（零 deps ⇒ 只含规格清单）；`--no-payload` 时为 null。
+    // 注册表实测（零 deps ⇒ 只含规格清单）；`--no-payload` 或装载失败时为 null，
+    // 后者带 `registryUnavailable` 的原因——**测不出来要看得见**，不许退化成 undefined。
     registryResources: payload.registryResources,
     registryPrompts: payload.registryPrompts,
+    registryUnavailable: payload.cell.unavailable,
   };
 
   const gaps = {
