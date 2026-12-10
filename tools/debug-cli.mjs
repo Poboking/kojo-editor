@@ -95,6 +95,8 @@ import {
   pickQuickOpenRow,
   portOpen,
   quickOpenTermFor,
+  resolveKeyDef,
+  cdpKeyPayload,
   resolveHostHeap,
   sessionDir,
   sessionKey,
@@ -1476,23 +1478,8 @@ function charKeyEvent(ch) {
   return { key: ch, keyCode: ch.charCodeAt(0), text: ch };
 }
 
-/**
- * CDP 键载荷归一（2026-12-10 组长批，真壳 EDW 取证撞出来的）。
- *
- * **事实**：`Input.dispatchKeyEvent` 的参数表里**没有** `keyCode` 这个键——传了会被静默丢弃，
- * 页面里 `event.keyCode` 恒 0（本批实测：`{key:"s",code:"KeyS",keyCode:0,ctrl:true,trusted:true}`）。
- * 而 Monaco 的 keybinding 服务按 `keyCode` 派发命令，于是「ctrl+s / ctrl+z / F12」这些
- * **编辑器内命令**经调试通道从来没生效过；顶栏那类应用级快捷键（ctrl+p / ctrl+shift+p）
- * 走的是 `window.keydown` + `event.key`，所以一直是好的——这个不对称把假绿养了很久。
- *
- * 既有按键表里的 `keyCode` 数值本来就是 Windows VK（13/27/112–123/65–90/48–57），
- * 本函数只把它搬到 CDP 的真字段上：`windowsVirtualKeyCode` + `nativeVirtualKeyCode`。
- */
-function cdpKeyPayload(def) {
-  const { keyCode, ...rest } = def;
-  const vk = typeof keyCode === 'number' ? keyCode : 0;
-  return vk > 0 ? { ...rest, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk } : rest;
-}
+// `cdpKeyPayload` / `resolveKeyDef` 都住在 `debug-lib.mjs`（本批搬过去好让
+// `tools/tests/debug-input-primitives.test.ts` 逐枚钉住键名解析）；这里只 import 使用。
 
 async function cmdType(args, selector, text, mode = 'text') {
   // 反哺修（2026-10-25）：选择器可省——省略时打到**当前焦点元素**。命令面板 / 搜索框
@@ -1584,35 +1571,18 @@ async function cmdType(args, selector, text, mode = 'text') {
 async function cmdKey(args, key, mod = '') {
   if (!key) die('key 需要 <键名>（enter/escape/tab/arrowdown/…）', 2);
   const mods = mod.split('+').filter(Boolean);
+  // 键名解析放在拿会话之前：不认识的名字当场红，不必先起一套调试宿才知道敲错了。
+  // 键名表住 `debug-lib.mjs`（判据在同目录 `debug-input-primitives.test.ts`）。
+  let def;
+  try {
+    def = resolveKeyDef(key);
+  } catch (err) {
+    die(err?.message ?? String(err), 2);
+  }
   await withCdp(async (s, cdp) => {
-    const keyDef = {
-      enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
-      escape: { key: 'Escape', code: 'Escape', keyCode: 27 },
-      tab: { key: 'Tab', code: 'Tab', keyCode: 9, text: '\t' },
-      backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 },
-      delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
-      arrowup: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
-      arrowdown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 },
-      arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
-      arrowright: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
-      // 功能键：缺表时落到 `key.toUpperCase().charCodeAt(0)`（F12 → 70）——Monaco 的 F12
-      // 绑定认 123，旧口径下「按 F12」是假按键（2026-10-30 实机验转定义时踩到）。
-      f1: { key: 'F1', code: 'F1', keyCode: 112 },
-      f2: { key: 'F2', code: 'F2', keyCode: 113 },
-      f3: { key: 'F3', code: 'F3', keyCode: 114 },
-      f4: { key: 'F4', code: 'F4', keyCode: 115 },
-      f5: { key: 'F5', code: 'F5', keyCode: 116 },
-      f6: { key: 'F6', code: 'F6', keyCode: 117 },
-      f7: { key: 'F7', code: 'F7', keyCode: 118 },
-      f8: { key: 'F8', code: 'F8', keyCode: 119 },
-      f9: { key: 'F9', code: 'F9', keyCode: 120 },
-      f10: { key: 'F10', code: 'F10', keyCode: 121 },
-      f11: { key: 'F11', code: 'F11', keyCode: 122 },
-      f12: { key: 'F12', code: 'F12', keyCode: 123 },
-    }[key.toLowerCase()] ?? { key: key.length === 1 ? key : key, code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), ...(key.length === 1 ? { text: key } : {}) };
     const modifiers = (mods.includes('ctrl') ? 2 : 0) | (mods.includes('shift') ? 8 : 0) | (mods.includes('alt') ? 1 : 0);
     // 载荷归一：VK 搬进 CDP 真字段（`keyCode` 不是参数，见 `cdpKeyPayload` 注释）
-    const payload = cdpKeyPayload(keyDef);
+    const payload = cdpKeyPayload(def);
     // **keyDown 一律不带 text**：CDP 的 keyDown 只要收到 text 就会自己插一次字，再发 char
     // 就是双写（实测 ctrl+s 把 's' 写进正文成 "keepss"、.tree-filter 里 "c1" 变 "cc11"）。
     // 文本插入的唯一来源是下面那帧 `char`；页面侧的 `event.key` 不受影响。

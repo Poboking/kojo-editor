@@ -714,3 +714,76 @@ export async function openFileViaSearchSurface(surface, frag, { rounds = 10, int
   }
   return { opened: false, term, rows: seen, reason: 'no-hit' };
 }
+
+/* ---------------- 键名表（2026-12-10 组长批：从 debug-cli 搬进来，好被判据钉住） ----------------
+ *
+ * 为什么不在 CLI 里就地写表：`key <键名>` 的**键名解析**是这条工具链最容易静默出错的一格——
+ * 表里缺一个名字时，旧实现会现编一个 `{key:'space', code:'Keyspace', keyCode:83}` 出来
+ * （83 = 'S'），页面收到的是"按了 S"，调用方与判据都以为按了空格。搬到 lib 后由
+ * `tools/tests/debug-input-primitives.test.ts` 逐枚对拍，多字符名字不认识就**当场抛**。
+ */
+
+/** 已知键名 → CDP 载荷（`keyCode` 是 Windows VK，由 `cdpKeyPayload` 搬进 CDP 真字段） */
+export const KEY_DEFS = {
+  enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
+  escape: { key: 'Escape', code: 'Escape', keyCode: 27 },
+  tab: { key: 'Tab', code: 'Tab', keyCode: 9, text: '\t' },
+  backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 },
+  delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
+  space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
+  home: { key: 'Home', code: 'Home', keyCode: 36 },
+  end: { key: 'End', code: 'End', keyCode: 35 },
+  pageup: { key: 'PageUp', code: 'PageUp', keyCode: 33 },
+  pagedown: { key: 'PageDown', code: 'PageDown', keyCode: 34 },
+  insert: { key: 'Insert', code: 'Insert', keyCode: 45 },
+  contextmenu: { key: 'ContextMenu', code: 'ContextMenu', keyCode: 93 },
+  arrowup: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
+  arrowdown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 },
+  arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
+  arrowright: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+  // 功能键必须显式在表里：Monaco 的 F12 绑定认 VK 123，旧口径下 `keyCode: 'F'.charCodeAt(0)`
+  // 让「按 F12 转定义」成了假按键（2026-10-30 实机验到）。
+  f1: { key: 'F1', code: 'F1', keyCode: 112 },
+  f2: { key: 'F2', code: 'F2', keyCode: 113 },
+  f3: { key: 'F3', code: 'F3', keyCode: 114 },
+  f4: { key: 'F4', code: 'F4', keyCode: 115 },
+  f5: { key: 'F5', code: 'F5', keyCode: 116 },
+  f6: { key: 'F6', code: 'F6', keyCode: 117 },
+  f7: { key: 'F7', code: 'F7', keyCode: 118 },
+  f8: { key: 'F8', code: 'F8', keyCode: 119 },
+  f9: { key: 'F9', code: 'F9', keyCode: 120 },
+  f10: { key: 'F10', code: 'F10', keyCode: 121 },
+  f11: { key: 'F11', code: 'F11', keyCode: 122 },
+  f12: { key: 'F12', code: 'F12', keyCode: 123 },
+};
+
+/**
+ * 键名 → 载荷。**单字符**（`a` / `1` / `/`）走字面键；**多字符但不在表里**一律抛错
+ * （不再编一个 `KeyHOME` / VK 83 出来——静默假按键比红贵得多）。
+ */
+export function resolveKeyDef(name) {
+  const raw = String(name ?? '');
+  if (raw === '') throw new Error('key 需要一个键名');
+  const named = KEY_DEFS[raw.toLowerCase()];
+  if (named !== undefined) return named;
+  if (raw.length === 1) {
+    return { key: raw, code: `Key${raw.toUpperCase()}`, keyCode: raw.toUpperCase().charCodeAt(0), text: raw };
+  }
+  throw new Error(`key 不认识这个键名：${raw}（可用：${Object.keys(KEY_DEFS).join(' / ')}；单字符直接传）`);
+}
+
+/**
+ * CDP 键载荷归一（2026-12-10 组长批，真壳 EDW 取证撞出来的）。
+ *
+ * **事实**：`Input.dispatchKeyEvent` 的参数表里**没有** `keyCode` 这个键——传了会被静默丢弃，
+ * 页面里 `event.keyCode` 恒 0。而 Monaco 的 keybinding 服务按 `keyCode` 派发命令，于是
+ * 「ctrl+s / ctrl+z / F12」这些**编辑器内命令**经调试通道从来没生效过；顶栏那类应用级快捷键
+ * 走 `window.keydown` + `event.key`，所以一直是好的——这个不对称把假绿养了很久。
+ */
+export function cdpKeyPayload(def) {
+  const { keyCode, ...rest } = def;
+  const vk = typeof keyCode === 'number' ? keyCode : 0;
+  return vk > 0 ? { ...rest, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk } : rest;
+}
+
+/* ---------------- 键名表结束 ---------------- */

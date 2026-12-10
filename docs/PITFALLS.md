@@ -707,6 +707,12 @@
 
 `Input.dispatchKeyEvent` 的参数表里只有 `windowsVirtualKeyCode` / `nativeVirtualKeyCode`，**传 `keyCode` 会被静默丢弃**，页面里 `event.keyCode` 恒 0。Monaco 的 keybinding 服务按 `keyCode` 派发命令，于是 **ctrl+s / ctrl+z / F12 这些编辑器内命令经调试通道从来没生效过**，而顶栏那类应用级快捷键走 `window.keydown` + `event.key`，一直是好的——这个不对称把假绿养了很久（探针实测 `{key:"s",code:"KeyS",keyCode:0,ctrl:true,trusted:true}`）。两条口径：① 判据要看 `event.keyCode` 时，先确认载荷真的落进去了（`tools/debug-cli.mjs` 的 `cdpKeyPayload()` 已修）；② CDP 的 `keyDown` **只要带 `text` 就会自己插一次字**，再发 `char` 帧就是双写（实测 ctrl+s 把 `'s'` 写进正文成 `keepss`、`.tree-filter` 里 `c1` 变 `cc11`）——文本插入只留 `char` 一帧。
 
+同一族还有**键名表缺一项**：旧 `key` 子命令对表外的多字符名字会现编
+`{key:'space', code:'Keyspace', keyCode:'S'.charCodeAt(0)}`（VK 83 ⇒ 页面收到的是「按了 S」），
+于是 `key space` / `key home` 常年是假按键而没人发现（本批真壳验 §5.2 键位时实拍：按 space
+激活的是九号标签而不是十号）。键名解析已搬进 `tools/debug-lib.mjs` 的 `resolveKeyDef`
+并逐枚钉判据：表外多字符名字**当场抛**，把可用键名列出来。
+
 ## 把 Windows 路径拼进 CSS 属性选择器：`querySelector` 直接不命中（2026-12-10 组长销账批）
 
 `[data-tab-path="D:\DSH\a.ERB"]` 里的 `\D` 是**非法 CSS 转义**：浏览器侧抛 `SyntaxError`（放 rAF 里就被静默吞掉），happy-dom 侧不抛、只是**不命中**（探针实测 `{threw:false,found:false}`）。症状极具欺骗性——方向键确实换了激活标签，只是**焦点留在原地**。口径：按业务路径找 DOM，**不要拼属性选择器**，逐枚比 `dataset`（或 `CSS.escape`）；单测里也要用带反斜杠的路径当主用例，不然这个坑在 happy-dom 下永远是绿的。

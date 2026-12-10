@@ -11,7 +11,7 @@
  *    调用方拿不到原文就没法从日志反推是哪一处选择器坏了。
  */
 import { describe, expect, it } from 'vitest';
-import { cdpDoubleClick, cdpDrag, cdpHover, cdpWheel, mousePath } from '../debug-lib.mjs';
+import { cdpDoubleClick, cdpDrag, cdpHover, cdpKeyPayload, cdpWheel, mousePath, resolveKeyDef } from '../debug-lib.mjs';
 
 type Call = [string, Record<string, any>];
 
@@ -169,5 +169,47 @@ describe('cdpHover / cdpWheel · 落点与载荷', () => {
     ]);
     const wheel = cdp.calls[1][1];
     expect(wheel).toMatchObject({ type: 'mouseWheel', deltaX: 5, deltaY: 120 });
+  });
+});
+/* ---------------- 键名解析（2026-12-10 组长批：`key space` 曾静默变成 `key s`） ---------------- */
+
+describe('resolveKeyDef / cdpKeyPayload：键名不许被现编', () => {
+  it('空格 / Home / End 是表里的具名键：`key` 与 VK 都对（旧表缺这三枚 ⇒ 空格变 S、Home 变 H）', () => {
+    for (const [name, key, vk] of [
+      ['space', ' ', 32],
+      ['home', 'Home', 36],
+      ['end', 'End', 35],
+      ['contextmenu', 'ContextMenu', 93],
+    ] as const) {
+      const def = resolveKeyDef(name);
+      expect(def.key, `${name} 的 event.key`).toBe(key);
+      expect(cdpKeyPayload(def).windowsVirtualKeyCode, `${name} 的 VK`).toBe(vk);
+    }
+  });
+
+  it('大小写不敏感（真壳里人写的 key F10 shift / key f10 是同一个键）', () => {
+    expect(resolveKeyDef('F10')).toEqual(resolveKeyDef('f10'));
+    expect(resolveKeyDef('ArrowRight').key).toBe('ArrowRight');
+  });
+
+  it('单字符走字面键（字母 / 数字 / 符号），带 text 才产文本插入', () => {
+    for (const ch of ['a', '1', '/']) {
+      const def = resolveKeyDef(ch);
+      expect(def.key).toBe(ch);
+      expect(def.text).toBe(ch);
+    }
+  });
+
+  it('多字符但不在表里 ⇒ **当场抛**（不许再编 KeyHOME / VK 83 这种假按键）', () => {
+    expect(() => resolveKeyDef('hom')).toThrow(/不认识这个键名/);
+    expect(() => resolveKeyDef('f13')).toThrow(/不认识这个键名/);
+    // 抛错信息要把可用键名列出来（现场能自救），并且线索里必须有 space/home/end
+    expect(() => resolveKeyDef('nope')).toThrow(/space/);
+  });
+
+  it('`keyCode` 只做输入、不留在 CDP 载荷里（那不是 `dispatchKeyEvent` 的参数）', () => {
+    const payload = cdpKeyPayload(resolveKeyDef('space'));
+    expect(payload).not.toHaveProperty('keyCode');
+    expect(payload).toMatchObject({ key: ' ', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 });
   });
 });
