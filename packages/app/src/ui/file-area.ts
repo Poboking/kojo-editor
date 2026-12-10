@@ -81,6 +81,15 @@ export interface WritablePillFacts {
    * `null` = 没有活动文件 ⇒ 退回项目级口径。
    */
   readonly fileWritable: boolean | null;
+  /**
+   * 这次会话有没有游戏现场（`commandCtx.project !== null`）。
+   *
+   * 2026-12-10 组长批：胶囊的说明原来只有一套词，说的是「口上区（游戏目录）里的原生文件…
+   * 等于改别人装好的游戏内容」——**普通文件夹会话**里那两句是假话（文件既不在游戏目录、
+   * 也不是谁装好的内容），和 EDW 批修掉的只读弹窗文案同一个病。这一格只影响**措辞**，
+   * 不影响任何可写性判定；缺省按 `true`（老调用点与老的 game-erb 语义不变）。
+   */
+  readonly gameContext?: boolean;
 }
 
 /**
@@ -112,6 +121,12 @@ export const WRITABLE_HINTS = {
   /** 轴一 · 游戏目录里的原生文件：默认只读 + 出路（胶囊那颗也是这一句） */
   gameErb:
     '口上区（游戏目录）里的原生文件：默认只读——直接改它等于改别人装好的游戏内容。开始输入时编辑器会询问你是否破例；点击这里可重新批准写权限。',
+  /**
+   * 轴一 · **普通文件夹会话**里的原生 ERB：同一件事，但一个游戏名词都不许出现
+   * （文件不在游戏目录、也不是"别人装好的游戏内容"——假前提是同批 EDW 文案的病根）。
+   */
+  fileErbReadOnly:
+    '这个文件所在的文件夹还没获准写入，默认只读。开始输入时编辑器会询问你是否为这一份破例；点击这里可以批准这个文件夹的写入。',
   /** 口上区文件已获写权限：保存这一轴已经通了，剩下的只是"这一份要不要破例编辑"（轴二） */
   gameErbWritable:
     '这个文件所在的目录已获写权限，可以保存。游戏目录里的原生文件仍受编辑保护，开始输入时编辑器会询问你是否为这一份破例。',
@@ -136,6 +151,9 @@ export function writablePillTitle(area: FileWritableArea, facts: WritablePillFac
   if (facts.fileWritable) {
     return area === 'game-erb' ? WRITABLE_HINTS.gameErbWritable : WRITABLE_HINTS.projectWritable;
   }
-  if (area === 'game-erb' && !facts.projectWritable) return WRITABLE_HINTS.gameErb;
+  if (area === 'game-erb' && !facts.projectWritable) {
+    // 没有游戏现场的会话（普通文件夹）不许说"游戏目录 / 别人装好的内容"：那是假前提。
+    return facts.gameContext === false ? WRITABLE_HINTS.fileErbReadOnly : WRITABLE_HINTS.gameErb;
+  }
   return facts.projectWritable ? WRITABLE_HINTS.fileOutOfScope : WRITABLE_HINTS.projectReadOnly;
 }

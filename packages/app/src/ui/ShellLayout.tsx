@@ -3671,7 +3671,13 @@ export function ShellLayout(props: Props): ReactElement {
     return kernel.io.isWritable(activeFile);
     // EDW-P0-AUTH：授权成功只翻 `writable` 这格 state，活动文件与 kernel 都没变
   }, [kernel, activeFile, writable]);
-  const writableFacts = { projectWritable: writable, fileWritable };
+  // 普通文件夹会话（无游戏现场）与游戏项目会话的胶囊说明措辞不同：前者不许出现
+  // 「游戏目录 / 口上区」这类前提（见 `WRITABLE_HINTS.fileErbReadOnly`）。
+  const writableFacts = {
+    projectWritable: writable,
+    fileWritable,
+    gameContext: commandCtx.project !== null,
+  };
   const writablePill = writablePillTone(writableArea, writableFacts);
   // 文案住在 `file-area.ts`（KW16 标签色轨批）：标签的悬停说明问的是同一件事，
   // 句子必须在两处只有一份——这里只负责把它挂到 `title` 上，屏上那三个字一个字没动。

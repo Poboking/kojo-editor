@@ -188,6 +188,26 @@ describe('writablePillTitle · 悬停说明与胶囊同一份事实', () => {
     expect(outOfScope).not.toBe(WRITABLE_HINTS.gameErb);
   });
 
+  it('普通文件夹会话（无游戏现场）：同一档只读，但不许出现游戏名词（2026-12-10 组长批）', () => {
+    const plain = writablePillTitle('game-erb', {
+      projectWritable: false,
+      fileWritable: false,
+      gameContext: false,
+    });
+    expect(plain).toBe(WRITABLE_HINTS.fileErbReadOnly);
+    for (const word of ['游戏', '口上区', '装好的游戏内容']) {
+      expect(plain, `普通文件夹会话的胶囊说明不许说「${word}」`).not.toContain(word);
+    }
+    // 同一环境下已批准的那一档也照旧（它本来就不带游戏名词）
+    expect(
+      writablePillTitle('game-erb', { projectWritable: true, fileWritable: true, gameContext: false }),
+    ).toBe(WRITABLE_HINTS.gameErbWritable);
+    // 缺省（老调用点 / 游戏项目会话）仍是原来的那一句
+    expect(writablePillTitle('game-erb', { projectWritable: false, fileWritable: false })).toBe(
+      WRITABLE_HINTS.gameErb,
+    );
+  });
+
   it('区域外的文件与口上区同一条口径（覆盖不到就说覆盖不到）', () => {
     expect(writablePillTitle('other', { projectWritable: true, fileWritable: false })).toBe(
       WRITABLE_HINTS.fileOutOfScope,
