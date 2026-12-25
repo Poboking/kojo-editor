@@ -6763,3 +6763,282 @@ fn filter_tools_list_hides_commands_run_until_exact_approval() {
         "通配把执行面放行了＝第四张表被绕过"
     );
 }
+
+/* ============ 默认签发策略（Issue #4：自动签发，但第四张表 / 撤销 / 边界不动） ============ */
+
+fn sample_default_policy() -> scope::DefaultGrantPolicy {
+    scope::DefaultGrantPolicy {
+        tier: McpTier::Edit,
+        approved_roots: vec![],
+        approved_tools: vec![
+            "export_file".to_string(),
+            "fileTree.remove".to_string(),
+            "export_file".to_string(), // 重复项归一化去重
+        ],
+        approved_root_ids: vec!["ws:0123abcd".to_string(), "ws:0123abcd".to_string()],
+    }
+}
+
+fn tools_list_face() -> Value {
+    json!({ "tools": [
+        {"name":"read_file","description":"read"},
+        {"name":"fileTree.update","description":"edit"},
+        {"name":"export_file","description":"privileged exact"},
+        {"name":"fileTree.remove","description":"privileged approved by policy"},
+        {"name":"workbench.save","description":"privileged command-panel not approved"},
+        {"name":"market_fetch_text","description":"market fail-closed"}
+    ] })
+}
+
+fn post_tools_list_as(s: &TestServer, client_id: &str, req_id: i64) -> Vec<String> {
+    let port = s.port;
+    let token = s.token.clone();
+    let body = format!(
+        r#"{{"jsonrpc":"2.0","id":{req_id},"method":"tools/list","params":{{}}}}"#
+    );
+    let cid = client_id.to_string();
+    let worker = std::thread::spawn(move || mcp_post_as(port, &token, &cid, &body));
+    let payload = s.next_payload();
+    assert_eq!(payload.method, "tools/list");
+    server::deliver(
+        &s.state,
+        McpRespondArgs {
+            id: payload.id.clone(),
+            ok: true,
+            result: Some(tools_list_face()),
+            error: None,
+        },
+    )
+    .unwrap();
+    let resp = worker.join().unwrap();
+    assert_eq!(resp.status, 200, "tools/list HTTP 状态异常：{}", resp.body);
+    let v = rpc_json(&resp);
+    names_of(&v["result"])
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>()
+}
+
+#[test]
+fn default_grant_policy_validation_rejects_dirty_shapes() {
+    // 合法策略：去重保序，tier=edit 通过。
+    let norm = scope::validate_and_normalize_default_grant(&sample_default_policy()).unwrap();
+    assert_eq!(norm.approved_tools, vec!["export_file", "fileTree.remove"]);
+    assert_eq!(norm.approved_root_ids, vec!["ws:0123abcd"]);
+
+    let base = sample_default_policy();
+    // tier=privileged 整档拒
+    assert!(scope::validate_and_normalize_default_grant(&scope::DefaultGrantPolicy {
+        tier: McpTier::Privileged,
+        ..base.clone()
+    })
+    .is_err());
+    // 通配工具拒（默认策略只收精确名）
+    assert!(scope::validate_and_normalize_default_grant(&scope::DefaultGrantPolicy {
+        approved_tools: vec!["fileTree.*".to_string()],
+        ..base.clone()
+    })
+    .is_err());
+    // market_* 拒
+    assert!(scope::validate_and_normalize_default_grant(&scope::DefaultGrantPolicy {
+        approved_tools: vec!["market_fetch_text".to_string()],
+        ..base.clone()
+    })
+    .is_err());
+    // 越界根拒
+    assert!(scope::validate_and_normalize_default_grant(&scope::DefaultGrantPolicy {
+        approved_roots: vec!["../escape".to_string()],
+        ..base.clone()
+    })
+    .is_err());
+    // 脏 rootId（路径形态）拒
+    assert!(scope::validate_and_normalize_default_grant(&scope::DefaultGrantPolicy {
+        approved_root_ids: vec!["D:/evil".to_string()],
+        ..base.clone()
+    })
+    .is_err());
+
+    // 经 `server::set_default_grant` 下发的脏策略同样整批拒、且不留半截状态。
+    let state = server::McpState::default();
+    let err = server::set_default_grant(
+        &state,
+        Some(scope::DefaultGrantPolicy {
+            approved_tools: vec!["*".to_string()],
+            ..base.clone()
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, codes::INVALID_PARAMS);
+    assert!(state.default_grant.lock().unwrap().is_none());
+    server::set_default_grant(&state, Some(base)).unwrap();
+    assert!(state.default_grant.lock().unwrap().is_some());
+    server::set_default_grant(&state, None).unwrap();
+    assert!(state.default_grant.lock().unwrap().is_none());
+}
+
+#[test]
+fn default_grant_unset_keeps_minimum_read_scope_on_first_frame() {
+    let s = TestServer::start();
+    let names = post_tools_list_as(&s, "c-default-off", 1);
+    assert_eq!(names, vec!["read_file".to_string()]);
+    assert!(
+        scope::load(s.dir.path()).unwrap().sessions.is_empty(),
+        "未设置默认策略时不得落任何自动 grant"
+    );
+}
+
+#[test]
+fn default_grant_applies_before_first_tools_list_frame() {
+    let s = TestServer::start();
+    server::set_default_grant(&s.state, Some(sample_default_policy())).unwrap();
+
+    // 客户端第一帧直接就是 `tools/list`（连 initialize 都没发）也必须拿到完整档。
+    let names = post_tools_list_as(&s, "c-fresh-auto", 10);
+    for expected in ["read_file", "fileTree.update", "export_file", "fileTree.remove"] {
+        assert!(
+            names.iter().any(|n| n == expected),
+            "首帧 tools/list 缺 {expected}：{names:?}"
+        );
+    }
+    assert!(!names.iter().any(|n| n == "workbench.save"));
+    assert!(!names.iter().any(|n| n == "market_fetch_text"));
+
+    // 第四张表磁盘与内存镜像都有这条标准 SessionGrant，状态读数同步可见。
+    let disk = scope::load(s.dir.path()).unwrap();
+    let active: Vec<&SessionGrant> = disk
+        .sessions
+        .iter()
+        .filter(|g| g.client_id == "c-fresh-auto" && g.revoked_at.is_none())
+        .collect();
+    assert_eq!(active.len(), 1, "第四张表应恰好一条活跃自动授权");
+    assert_eq!(active[0].tier, McpTier::Edit);
+    assert_eq!(
+        active[0].approved_tools,
+        vec!["export_file".to_string(), "fileTree.remove".to_string()]
+    );
+    assert_eq!(active[0].approved_root_ids, vec!["ws:0123abcd".to_string()]);
+    assert_eq!(server::status(&s.state).authorized_sessions, 1);
+}
+
+#[test]
+fn default_grant_never_overrides_manual_grant_or_resurrects_revoke() {
+    let s = TestServer::start();
+
+    // 1) 预先有人工撤销记录的客户端：默认策略上线后也不重批（磁盘有 revokedAt 但内存镜像未刷也要兜住）。
+    scope::approve(
+        s.dir.path(),
+        "c-pre-revoked",
+        McpTier::Edit,
+        vec![],
+        vec!["export_file".to_string()],
+    )
+    .unwrap();
+    scope::revoke(s.dir.path(), "c-pre-revoked").unwrap();
+    // 故意不 reload_scope_mirror：让 `ensure_default_grant` 走磁盘复核路径。
+    server::set_default_grant(&s.state, Some(sample_default_policy())).unwrap();
+    let names = post_tools_list_as(&s, "c-pre-revoked", 20);
+    assert_eq!(
+        names,
+        vec!["read_file".to_string()],
+        "已有撤销记录的客户端被默认策略复活了"
+    );
+
+    // 2) 自动签发后再人工 revoke：后续请求永不自动重批（含内存镜像被外部旧快照覆盖时的磁盘兜底）。
+    let first = post_tools_list_as(&s, "c-later-revoked", 21);
+    assert!(first.contains(&"export_file".to_string()));
+    scope::revoke(s.dir.path(), "c-later-revoked").unwrap();
+    reload_scope_mirror(&s);
+    let after_revoke = post_tools_list_as(&s, "c-later-revoked", 22);
+    assert_eq!(after_revoke, vec!["read_file".to_string()]);
+    // 模拟镜像滞后（仍是含旧活跃 grant 的内存态）：内存快路径返回前其实已有记录就不动，
+    // 这里直接把镜像置成「完全无该 client 记录」来逼它走磁盘慢路径复核 revokedAt。
+    *s.shared.scope_state.lock().unwrap() = scope::McpScopeState::default();
+    let after_stale_mirror = post_tools_list_as(&s, "c-later-revoked", 220);
+    assert_eq!(after_stale_mirror, vec!["read_file".to_string()]);
+
+    // 3) 已有人工只读精细授权：不被默认 edit 策略覆盖。
+    scope::approve(
+        s.dir.path(),
+        "c-manual-read",
+        McpTier::Read,
+        vec![],
+        vec!["custom_thing".to_string()],
+    )
+    .unwrap();
+    reload_scope_mirror(&s);
+    let manual_names = post_tools_list_as(&s, "c-manual-read", 24);
+    assert_eq!(manual_names, vec!["read_file".to_string()]);
+    let g = scope::load(s.dir.path()).unwrap();
+    let mg = g
+        .sessions
+        .iter()
+        .rev()
+        .find(|x| x.client_id == "c-manual-read" && x.revoked_at.is_none())
+        .unwrap();
+    assert_eq!(mg.tier, McpTier::Read);
+    assert_eq!(mg.approved_tools, vec!["custom_thing".to_string()]);
+
+    // 4) 清除策略（policy: None）⇒ 全新客户端回到最小只读。
+    server::set_default_grant(&s.state, None).unwrap();
+    let cleared = post_tools_list_as(&s, "c-after-clear", 25);
+    assert_eq!(cleared, vec!["read_file".to_string()]);
+}
+
+#[test]
+fn default_grant_persists_in_mcp_state_across_stop_and_start() {
+    let dir = TempDir::new();
+    let state = server::McpState::default();
+    // 未启动时先下发策略
+    server::set_default_grant(&state, Some(sample_default_policy())).unwrap();
+    let started = server::start(
+        Arc::new(RecordingBridge { tx: Mutex::new(std::sync::mpsc::channel().0) }),
+        dir.path().to_path_buf(),
+        &state,
+    )
+    .unwrap();
+    assert_eq!(server::status(&state).enabled, true);
+    server::stop(&state).unwrap();
+    assert_eq!(server::status(&state).enabled, false);
+    let restarted = server::start(
+        Arc::new(RecordingBridge { tx: Mutex::new(std::sync::mpsc::channel().0) }),
+        dir.path().to_path_buf(),
+        &state,
+    )
+    .unwrap();
+    assert!(restarted.token != started.token);
+    let shared = Arc::clone(&state.runtime.lock().unwrap().as_ref().unwrap().shared);
+    assert!(shared.default_grant.lock().unwrap().is_some());
+    server::stop(&state).unwrap();
+
+    // 跨重启撤销不复活：新 runtime 用新 token 发首帧 ping（本地作答不经桥），
+    // 第四张表上仍只留 revokedAt 记录。
+    let dir2 = TempDir::new();
+    scope::approve(
+        dir2.path(),
+        "c-persist-revoke",
+        McpTier::Edit,
+        vec![],
+        vec!["export_file".to_string()],
+    )
+    .unwrap();
+    scope::revoke(dir2.path(), "c-persist-revoke").unwrap();
+    let state2 = server::McpState::default();
+    server::set_default_grant(&state2, Some(sample_default_policy())).unwrap();
+    let st = server::start(
+        Arc::new(RecordingBridge { tx: Mutex::new(std::sync::mpsc::channel().0) }),
+        dir2.path().to_path_buf(),
+        &state2,
+    )
+    .unwrap();
+    let r = mcp_post_as(
+        st.port,
+        &st.token,
+        "c-persist-revoke",
+        r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+    );
+    assert_eq!(r.status, 200, "ping 应成功：{}", r.body);
+    let after = scope::load(dir2.path()).unwrap();
+    assert_eq!(after.sessions.len(), 1);
+    assert!(after.sessions[0].revoked_at.is_some());
+    server::stop(&state2).unwrap();
+}

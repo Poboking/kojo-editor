@@ -438,6 +438,27 @@ export function cancelMcpRequest(id: string): boolean {
   return true;
 }
 
+/**
+ * 面板「可用工具 / 资源 / 提示」读数的只读真源查询（additive，2026-11-07 原型落地）。
+ * 复用同一 `ensureFreshRegistry()`（与 `tools/list` / `resources/list` / `prompts/list` 同一
+ * 注册表、同一 scope 过滤口径，绝不另起第二份实例或手写常量数字）；装配失败抛给调用方，
+ * 由面板显式落 `—`，不编造读数。
+ */
+export interface McpCapabilitySummary {
+  readonly tools: number;
+  readonly resources: number;
+  readonly prompts: number;
+}
+
+export async function queryMcpCapabilitySummary(scope: McpSessionScope): Promise<McpCapabilitySummary> {
+  const registry = await ensureFreshRegistry();
+  return {
+    tools: registry.listTools(scope).length,
+    resources: registry.listResources().length,
+    prompts: registry.listPrompts().length,
+  };
+}
+
 /** 关闭流：abort 全部在途请求，返回被取消的条数。 */
 export function cancelAllMcpRequests(): number {
   const n = inFlight.size;

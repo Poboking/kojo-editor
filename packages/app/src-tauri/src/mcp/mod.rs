@@ -107,6 +107,16 @@ pub fn mcp_scope_query(app: AppHandle) -> Result<scope::McpScopeState, String> {
     server::scope_query(&app).map_err(cmd_err)
 }
 
+/// additive（Issue #4）：下发 / 清除新客户端的默认签发策略（仅宿主 WebView 可调；
+/// MCP 客户端在 `POST /mcp` 协议面没有任何入口够到它）。策略只驻内存，生效时仍落第四张表。
+#[tauri::command]
+pub fn mcp_default_grant_set(
+    state: tauri::State<'_, McpState>,
+    policy: Option<scope::DefaultGrantPolicy>,
+) -> Result<(), String> {
+    server::set_default_grant(state.inner(), policy).map_err(cmd_err)
+}
+
 #[tauri::command]
 pub fn mcp_audit_query(
     app: AppHandle,

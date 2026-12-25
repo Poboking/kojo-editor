@@ -395,6 +395,8 @@ pub struct McpShared {
     pub latency: Mutex<Ledger>,
     /// 有界内存接入台账（最新在前，按 clientId 去重）；随运行时存活，stop / 重启清空。
     pub connections: Mutex<VecDeque<ClientConnect>>,
+    /// 默认签发策略（additive，Issue #4）：`None` 时不自动签发，行为与旧版逐字一致。
+    pub default_grant: Mutex<Option<scope::DefaultGrantPolicy>>,
 }
 
 pub struct McpRuntime {
@@ -408,12 +410,15 @@ pub struct McpRuntime {
 /// Tauri `manage` 的宿主状态。
 pub struct McpState {
     pub runtime: Mutex<Option<McpRuntime>>,
+    /// 跨 stop / start 保留的默认签发策略（进程退出即失效，由 WebView 持久化偏好恢复）。
+    pub default_grant: Mutex<Option<scope::DefaultGrantPolicy>>,
 }
 
 impl Default for McpState {
     fn default() -> Self {
         Self {
             runtime: Mutex::new(None),
+            default_grant: Mutex::new(None),
         }
     }
 }
@@ -526,6 +531,11 @@ pub fn start_with(
     let endpoint = format!("http://127.0.0.1:{port}/mcp");
     let budget_max = limits.max_inflight_calls;
     let latency_window = limits.latency_window;
+    let default_grant = state
+        .default_grant
+        .lock()
+        .map_err(|_| lock_err())?
+        .clone();
     let shared = Arc::new(McpShared {
         bridge,
         token: Mutex::new(String::new()),
@@ -540,6 +550,7 @@ pub fn start_with(
         budget: Arc::new(CallBudget::new(budget_max)),
         latency: Mutex::new(Ledger::with_window(latency_window)),
         connections: Mutex::new(VecDeque::with_capacity(CONNECTION_LEDGER_CAP)),
+        default_grant: Mutex::new(default_grant),
     });
     // 首次签发 = 一次 token 轮换：新 token 生效、第四张表从盘上重载、发现文件写
     // {port,token,endpoint}。轮换后旧 token / 旧会话 / 未落盘的旧授权一律失效。
@@ -692,6 +703,77 @@ pub fn note_client_connect(
         ledger.pop_back();
     }
     Some(entry)
+}
+
+/// 设置 / 清除默认签发策略（宿主 WebView 命令 `mcp_default_grant_set` 专用）。
+/// `None` 立即停止后续自动签发（不影响第四张表已有记录）；`Some` 先过形状闸再写入，
+/// 服务在跑时同步刷新 `McpShared` 内的活动策略。
+pub fn set_default_grant(
+    state: &McpState,
+    policy: Option<scope::DefaultGrantPolicy>,
+) -> Result<(), McpError> {
+    let normalized = match policy {
+        Some(p) => Some(scope::validate_and_normalize_default_grant(&p)?),
+        None => None,
+    };
+    {
+        let mut slot = state.default_grant.lock().map_err(|_| lock_err())?;
+        *slot = normalized.clone();
+    }
+    let guard = state.runtime.lock().map_err(|_| lock_err())?;
+    if let Some(rt) = guard.as_ref() {
+        let mut slot = rt.shared.default_grant.lock().map_err(|_| lock_err())?;
+        *slot = normalized;
+    }
+    Ok(())
+}
+
+/// 请求路径上的同步默认签发（只在第四张表对该 `clientId` **既无活跃授权、也无任何历史 /
+/// 撤销记录**时落一条标准 grant）。人工 `mcp_revoke` 留下的 `revokedAt` 记录与人工改档记录
+/// 都算「已有记录」，永不被默认策略覆盖或复活（跨服务重启亦成立，因每次慢路径都复核磁盘）。
+pub fn ensure_default_grant(shared: &Arc<McpShared>, client_id: &str) -> Result<(), McpError> {
+    // 快路径 1：未配置策略 ⇒ 零文件 IO、零写盘，直接返回。
+    {
+        let policy = shared.default_grant.lock().map_err(|_| lock_err())?;
+        if policy.is_none() {
+            return Ok(());
+        }
+    }
+    let has_record = |s: &scope::McpScopeState| s.sessions.iter().any(|g| g.client_id == client_id);
+    // 快路径 2：内存镜像已有该 client 任意记录 ⇒ 直接返回（绝大多数后续请求走这里）。
+    {
+        let mirror = shared.scope_state.lock().map_err(|_| lock_err())?;
+        if has_record(&mirror) {
+            return Ok(());
+        }
+    }
+    // 慢路径：全程持 `default_grant` 锁，串行化同一 client 并发首连，防重复签发。
+    let policy_guard = shared.default_grant.lock().map_err(|_| lock_err())?;
+    let Some(policy) = policy_guard.as_ref() else {
+        return Ok(());
+    };
+    {
+        let mirror = shared.scope_state.lock().map_err(|_| lock_err())?;
+        if has_record(&mirror) {
+            return Ok(());
+        }
+    }
+    let disk_state = scope::load(&shared.app_data_dir)?;
+    if has_record(&disk_state) {
+        // 磁盘上有（例如另一运行时刚写过）：刷新镜像保持一致，但不新签。
+        *shared.scope_state.lock().map_err(|_| lock_err())? = disk_state;
+        return Ok(());
+    }
+    let next = scope::approve_with_root_ids(
+        &shared.app_data_dir,
+        client_id,
+        policy.tier,
+        policy.approved_roots.clone(),
+        policy.approved_tools.clone(),
+        policy.approved_root_ids.clone(),
+    )?;
+    *shared.scope_state.lock().map_err(|_| lock_err())? = next;
+    Ok(())
 }
 
 /// `mcp_respond`：按内部 request id 从路由表取出等待者并回填；id 未知显式报错。
@@ -1243,6 +1325,10 @@ fn process_head(
         .first()
         .ok_or_else(|| McpError::new(codes::INVALID_REQUEST, "空请求"))?;
     let (client_id, session_id) = client_identity(head, first);
+    // 默认签发必须在 `note_client_connect` 与 `run_envelopes` **之前**同步完成：
+    // 否则首帧 `tools/list` 会按只读空批准集算 scope，造成「第一次列工具缺一半」竞态。
+    // 落表失败显式报错（铁律 4 不静默降级成只读冒充正常）。
+    ensure_default_grant(shared, &client_id)?;
     // 接入信号：鉴权已过 ⇒ 这一次触达（含本地作答的 `initialize` / `ping`）成为正面证据。
     // 只在**新 clientId 首次出现**时推 UI 事件；台账本身是唯一真源，emit 失败出声但
     // 不把请求放大成故障（前端查询 / 轮询仍拿得到读数）。

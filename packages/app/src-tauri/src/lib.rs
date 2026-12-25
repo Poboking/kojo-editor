@@ -5419,6 +5419,7 @@ pub fn run() {
             mcp::mcp_connections_query,
             mcp::mcp_harness_query,
             mcp::mcp_harness_configure,
+            mcp::mcp_default_grant_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

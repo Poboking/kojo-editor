@@ -262,6 +262,48 @@ describe('⑦ 四枚写腿一致（create / update / remove / rename）', () => 
   });
 });
 
+describe('⑩ 默认完整档（approvedRootIds 非空 + approvedRoots 空表）', () => {
+  it.each(WRITE_LEGS)('%s 已批准 rootId + 空 approvedRoots ⇒ 整颗常驻根可写', async (name, args) => {
+    const { sup, writes } = makeSup({ exists: true });
+    await sup(name, { ...args, rootId: WS_ID }, scope({ approvedRootIds: [WS_ID], approvedRoots: [] }));
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.every((p) => p.startsWith('D:/author-workspace/'))).toBe(true);
+    expect(writes.some((p) => p.startsWith('D:/proj/'))).toBe(false);
+  });
+
+  it('approvedRoots 非空时仍作子前缀收窄（空表语义不回溢）', async () => {
+    const { sup, writes } = makeSup({ exists: true });
+    await expect(
+      sup(
+        'fileTree.create',
+        { ...createArgs(WS_ID), relPath: 'ERB/Lines/x.erb' },
+        scope({ approvedRootIds: [WS_ID], approvedRoots: ['docs'] }),
+      ),
+    ).rejects.toBeDefined();
+    expect(writes).toEqual([]);
+  });
+
+  it('不传 rootId（项目根基准）时 approvedRoots 空表仍拒写', async () => {
+    const { sup, writes } = makeSup({ exists: true });
+    await expect(
+      sup('fileTree.create', createArgs(), scope({ approvedRootIds: [WS_ID], approvedRoots: [] })),
+    ).rejects.toBeDefined();
+    expect(writes).toEqual([]);
+  });
+
+  it('内核写允许域（游戏目录只读等）仍第二闸收口 ⇒ WRITE_DISABLED', async () => {
+    const { sup, writes } = makeSup({ exists: true, writeFails: true });
+    await expect(
+      sup(
+        'fileTree.create',
+        { ...createArgs(WS_ID), relPath: 'ERB/Lines/x.erb' },
+        scope({ approvedRootIds: [WS_ID], approvedRoots: [] }),
+      ),
+    ).rejects.toMatchObject({ code: 'WRITE_DISABLED' });
+    expect(writes).toEqual([]);
+  });
+});
+
 describe('⑧ 只读发现面：io.workspaceRoots 逐项给出 rootIds', () => {
   it('rootIds 与 roots 逐项对齐且等于同一真源算出的稳定标识', async () => {
     const { sup } = makeSup({ workspaceRoots: [WS_ROOT, OTHER_ROOT] });

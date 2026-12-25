@@ -1874,10 +1874,23 @@ export function createRunSupplemental(deps: McpIoDeps): (
     return { kernel: ctx.kernel, rootDir: abs, rootId: rawId };
   }
 
-  /** 单个目标：路径闸（与 Rust 同尺）+ 域内解析（fail-closed）+ 写闸一（第四张表）⇒ 绝对路径。 */
-  function resolveWriteTarget(rootDir: string, relPath: string, approvedRoots: readonly string[]): string {
+  /**
+   * 单个目标：路径闸（与 Rust 同尺）+ 域内解析（fail-closed）+ 写闸一（第四张表）⇒ 绝对路径。
+   * `rootId !== null` 时，调用方已先经 `resolveWriteRoot` 确认该 `rootId` 精确列在第四张表
+   * `approvedRootIds` 且反查自 `workspace_roots`：此时 `approvedRoots` 为空表示「整颗已批准
+   * 常驻根」（Issue #4 默认工作区档），非空则照旧作根内子前缀收窄。不传 `rootId`（项目根基准）
+   * 时 `approvedRoots` 语义一字不变（空表＝拒写）；内核 `isWritable` 写闸二与 Rust 写域闸恒不变。
+   */
+  function resolveWriteTarget(
+    rootDir: string,
+    relPath: string,
+    approvedRoots: readonly string[],
+    rootId: string | null = null,
+  ): string {
     const abs = resolveWithinRoot(rootDir, relPath);
-    assertMcpWriteDomain(approvedRoots, relPath); // 写闸一：第四张表（独立授权，不继承三张表）
+    if (rootId === null || approvedRoots.length > 0) {
+      assertMcpWriteDomain(approvedRoots, relPath); // 写闸一：第四张表（独立授权，不继承三张表）
+    }
     return abs;
   }
 
@@ -1894,7 +1907,7 @@ export function createRunSupplemental(deps: McpIoDeps): (
   }> {
     const { kernel, rootDir, rootId } = await resolveWriteRoot(args, scope);
     const relPath = asString(args['relPath']);
-    const abs = resolveWriteTarget(rootDir, relPath, scope.approvedRoots);
+    const abs = resolveWriteTarget(rootDir, relPath, scope.approvedRoots, rootId);
     return { kernel, rootDir, relPath, abs, rootId };
   }
 
@@ -2129,7 +2142,7 @@ export function createRunSupplemental(deps: McpIoDeps): (
         const index = nextIndex++;
         const it = items[index]!;
         try {
-          const abs = resolveWriteTarget(rootDir, it.path, scope.approvedRoots);
+          const abs = resolveWriteTarget(rootDir, it.path, scope.approvedRoots, rootId);
           absByRel.set(it.path, abs);
           let present: boolean;
           try {
@@ -2370,7 +2383,7 @@ export function createRunSupplemental(deps: McpIoDeps): (
         'fileTree.patchLines 未接线：内核实例未提供 writeText / exists / backup 写原语（不静默）',
       );
     }
-    const abs = resolveWriteTarget(rootDir, relPath, scope.approvedRoots); // 路径闸 + 写闸一（第四张表）
+    const abs = resolveWriteTarget(rootDir, relPath, scope.approvedRoots, rootId); // 路径闸 + 写闸一（第四张表）
     let present: boolean;
     try {
       present = await io.exists.call(io, abs);
@@ -2605,8 +2618,8 @@ export function createRunSupplemental(deps: McpIoDeps): (
     const { kernel, rootDir, rootId } = await resolveWriteRoot(input, scope);
     const fromRel = asString(input['from']);
     const toRel = asString(input['to']);
-    const fromAbs = resolveWriteTarget(rootDir, fromRel, scope.approvedRoots);
-    const toAbs = resolveWriteTarget(rootDir, toRel, scope.approvedRoots);
+    const fromAbs = resolveWriteTarget(rootDir, fromRel, scope.approvedRoots, rootId);
+    const toAbs = resolveWriteTarget(rootDir, toRel, scope.approvedRoots, rootId);
     const io = kernel.io;
     if (typeof io.rename !== 'function') {
       throw new McpFailure('NOT_WIRED', 'fileTree.rename 未接线：内核实例未提供 rename 写原语（不静默）');

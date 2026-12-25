@@ -262,6 +262,72 @@ pub fn approve_with_root_ids(
     Ok(state)
 }
 
+/* ---------------- 默认签发策略（2026-12-26 AI 接入原型落地，Issue #4） ---------------- */
+
+/// WebView 经 `mcp_default_grant_set` 下发的默认签发策略（只驻留内存，重启后由 WebView
+/// 按持久化偏好重推；**不新增第五张授权表**——真正生效时仍落标准 `SessionGrant` 进第四张表）。
+///
+/// 形状收紧（fail loud，不静默丢弃脏项）：
+/// - `tier` 只收 `read` / `edit`（拒 `privileged` 整档放开）；
+/// - `approvedTools` 只收**精确工具名**（拒 `*` 通配与 `market_*`），上限 512 枚；
+/// - `approvedRoots` 过 `validate_relative_path`，上限 64 条；
+/// - `approvedRootIds` 只收 `ws:` + 8 位小写 hex，去重保序。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultGrantPolicy {
+    pub tier: McpTier,
+    #[serde(default)]
+    pub approved_roots: Vec<String>,
+    #[serde(default)]
+    pub approved_tools: Vec<String>,
+    #[serde(default)]
+    pub approved_root_ids: Vec<String>,
+}
+
+pub fn validate_and_normalize_default_grant(
+    policy: &DefaultGrantPolicy,
+) -> Result<DefaultGrantPolicy, McpError> {
+    if policy.tier == McpTier::Privileged {
+        return Err(McpError::new(
+            codes::INVALID_PARAMS,
+            "默认签发策略的 tier 只收 read / edit（不收 privileged 整档）",
+        ));
+    }
+    if policy.approved_roots.len() > 64 || policy.approved_tools.len() > 512 {
+        return Err(McpError::new(
+            codes::INVALID_PARAMS,
+            "默认签发策略的清单超长（approvedRoots ≤ 64，approvedTools ≤ 512）",
+        ));
+    }
+    let mut roots: Vec<String> = Vec::new();
+    for root in &policy.approved_roots {
+        validate_relative_path(root)?;
+        if !roots.contains(root) {
+            roots.push(root.clone());
+        }
+    }
+    let mut tools: Vec<String> = Vec::new();
+    for tool in &policy.approved_tools {
+        validate_tool_pattern(tool)?;
+        if tool.contains('*') || is_market_tool(tool) {
+            return Err(McpError::new(
+                codes::INVALID_PARAMS,
+                format!("默认签发策略只收精确工具名，拒收通配或 market_*：{tool}"),
+            ));
+        }
+        if !tools.contains(tool) {
+            tools.push(tool.clone());
+        }
+    }
+    let root_ids = normalize_root_ids(policy.approved_root_ids.clone())?;
+    Ok(DefaultGrantPolicy {
+        tier: policy.tier,
+        approved_roots: roots,
+        approved_tools: tools,
+        approved_root_ids: root_ids,
+    })
+}
+
 /// 旧五参入口：零 `approvedRootIds` ⇒ 现有行为一字不变（既有调用点不动）。
 #[allow(dead_code)] // 兼容入口：生产调用点已全迁 `approve_with_root_ids`，仅 `#[cfg(test)]` 判据仍走旧形
 pub fn approve(
