@@ -659,7 +659,7 @@ export function SettingsAi({
         if (!cancelled && mounted.current) setLocalRoots(workspaceRootPaths(raw));
       },
       () => {
-        // 枚举失败保持空表：路径行如实显示「未枚举到常驻可写根」，不编造默认路径。
+        // 枚举失败保持空表：路径行如实显示「未添加自选可写工作区」，不编造默认路径。
       },
     );
     return () => {
@@ -1056,7 +1056,7 @@ export function SettingsAi({
                 title={rootPaths.length > 0 ? rootPaths.join('\n') : undefined}
               >
                 {rootPaths.length === 0
-                  ? '未枚举到常驻可写根'
+                  ? '未添加自选可写工作区'
                   : rootPaths.length === 1
                     ? rootPaths[0]
                     : `${rootPaths[0]}（共 ${rootPaths.length} 个常驻根）`}

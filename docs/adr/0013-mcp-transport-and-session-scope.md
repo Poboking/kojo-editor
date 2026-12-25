@@ -146,6 +146,46 @@
 
 ---
 
+## 增补：默认能力档与默认签发（2026-11-07 拍板产品默认值，Issue #4 落地）
+
+用户拍板推翻的是**产品默认的「逐项人工审批才可用」体验**（Godot AI 式默认给足能力面，权限 prompt
+交给 Agent 客户端自身），**不是**数据边界与四张授权表的隔离。冻结契约 v1、`build_scope` 最小只读兜底
+与端点双闸代码一字未改。
+
+- **默认签发策略（Tauri 命令 `mcp_default_grant_set`，仅宿主 WebView 可调）**：
+  `DefaultGrantPolicy { tier: 'read' | 'edit', approvedRoots, approvedTools, approvedRootIds }`
+  （拒 `privileged` 档整体批；`approvedTools` ≤512 枚且只收非通配、非 `market_` 的精确工具名；
+  `approvedRoots` ≤64 条过相对路径闸；`approvedRootIds` 过 `ws:`+8 位小写 hex 形状闸）。
+  `policy: null` 停止自动签发。策略只驻留 `McpState` / `McpShared` 内存（同进程跨 `mcp_stop`/`mcp_start`
+  保留），**不落第五张表**，进程重启由 WebView 持久化偏好恢复重推。
+- **首帧同步签发**：`server.rs::process_head` 在 `note_client_connect` 与 `run_envelopes` **之前**
+  调 `ensure_default_grant`，复用既有 `approve_with_root_ids` 原子写入第四张表标准 `SessionGrant`
+  并刷新内存镜像 ⇒ 客户端第一帧直接发 `tools/list` 也拿到该档 scope。签发失败返回 HTTP 400 结构化错误，
+  不静默降级只读冒充成功。
+- **三档产品模式**（localStorage `kojo.mcp.tierMode`，缺省 `full`）：
+  - `full`（默认）：`tier='edit'` + 30 枚具名特权精确清单（`commands.run`、`fileTree.remove`、
+    `fileTree.rename` 与 27 枚 `launcher_*`，与 `APPROVABLE_PRIVILEGED_TOOLS` 同源）+ 当前
+    `workspace_roots` 算出的 `approvedRootIds`（`approvedRoots: []`）。**不含** `export_file`、
+    `open_url_external`、`market_*`，也**不把命令面板投影的 `candidateTools` 塞进 `approvedTools`**
+    （`commands.run` 内部仍走 `decideCommandRunGate` 效果分类与命令自报档位台账）。
+  - `read`：`tier='read'` 且三清单全空；面板切档会同步改未撤销活跃会话（`mcp_approve`），撤销过的不碰。
+  - `custom`：下发 `policy: null` 停止自动签发，自动展开两层折叠供逐项审批，**不清空已有授权**。
+- **人工优先（永不覆盖、永不复活）**：第四张表（含磁盘复核）里某 `clientId` 已有**任何**记录（活跃或带
+  `revokedAt`）⇒ 不再自动签发。人工撤销跨进程重启同样不复活；人工精细改档不被策略覆盖。
+- **写闸一 `rootId` 整根语义**：已验证 `rootId ∈ scope.approvedRootIds` 且反查 `workspace_roots`
+  成功时，`approvedRoots: []` 表示整颗获批常驻根可写（不再因空表恒拒）；`approvedRoots` 非空仍作
+  子前缀收窄；不传 `rootId`（项目根基准）时空 `approvedRoots` 照旧拒写。写闸二内核写允许域、游戏目录
+  只读、`export_file` 对话框通道、启动器第三张表 `approvals.json` 全部原样。
+- **持久化自启（`kojo.mcp.autoStart`，缺省 `'0'` 不偷开端口）**：用户在面板显式开启成功后写 `'1'`，
+  显式关闭写 `'0'`（`rotate` 不换自启偏好）。`bootstrap.ts` 懒边调 `restoreMcpAutoStartIfEnabled`：
+  仅 `'1'` 时先 `syncPersistedDefaultGrantPolicy` 再 `mcp_start`，失败 `console.warn` 出声、面板如实显示状态。
+- **面板读数与搜索跳转**：主面板「更多设置」一层是真实 `KitSelect` 档位与 `workspace_roots` 路径 + 「更改…」
+  （透传 `onChooseWorkspaceLocation` 目录对话框 seam）；已接入状态条两格统计改为「可用工具」「资源 / 提示」，
+  由 `queryMcpCapabilitySummary(scope)` 复用 `host-bridge` 同一注册表按当前会话 scope 实时过滤，读不到显 `—`。
+  设置搜索 `land()` 命中 `[hidden]` 祖先时派发 `kojo:settings-unfold` 事件展开对应折叠层再落定滚动。
+
+---
+
 ## 后续演进（**只描述，不实现**）
 
 本节钉 P5 的方向；**Tasks over MCP 已单独拍板并落地**（2026-11-06 `784cc077`，见下条现状），其余三项仍是**只描述、不实现**，开工前需单独拍板。
