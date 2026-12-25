@@ -1080,8 +1080,8 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
 
 - 能力面：命令 **61** / Rust 命令 **91** / 语义读数 **23** / 槽贡献 **103**（命令类 4）；
   tools **86**（read **41** / edit **15** / privileged **30**）；resources **12**（规格清单 11 + 生产注入的 `fs-freshness`）；prompts **3**；
-- 缺口：`totalGaps=163` / `wiredGaps=69` / **`deferredGaps=94`**，逐条带原因，
-  按六类归因（合计 94，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
+- 缺口：`totalGaps=164` / `wiredGaps=69` / **`deferredGaps=95`**，逐条带原因，
+  按六类归因（合计 95，逐条清单跑 `node tools/mcp-inventory.mjs --print` 看 `deferred` 数组；
   「刻意不登记」两条例外由 `INTENTIONALLY_UNREGISTERED` 表显式点名，机器读数与本节结论同口径）：
 
 | 原因类 | 条数 |
@@ -1089,7 +1089,7 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
 | 纯 UI / 注册槽贡献：无独立数据面可暴露；领域知识只经 `mcp.prompt` 槽注入 | 37 |
 | 危险工具（privileged）：默认不进 tools/list，须宿主经第四张表逐会话批准 | 20 |
 | 写 / 授权 / 原生 UI 交互：面向人的操作或需宿主接线，首期不默认暴露（含桌面壳独占的附加根授权 / clone / git 面板 / CLI 冷启动六条，以及 2026-12-11 两段式写域 describe） | 22 |
-| MCP 会话控制 / 审计内建命令：由宿主线协议与第四张表管理，不作为模型工具 | 12 |
+| MCP 会话控制 / 审计内建命令：由宿主线协议与第四张表管理，不作为模型工具 | 13 |
 | 编辑器写 / 光标副作用：首期不面向只读模型面（`format` 仍是异步 provider 通道） | 1 |
 | 刻意不登记（已判性，WP-5）：`updater_relaunch`＝重启动作（进程生命周期属面向人的操作）· `actions`＝注入面不可达（无稳定读数面/落地观察件） | 2 |
 
@@ -1115,6 +1115,9 @@ notification 转发后不回帧、不挂住 stdio（S02/S05）；batch 数组行
   **2026-12-03 再次对账**：`mcp_harness_query` / `mcp_harness_configure`（宿主侧一键接入桥）按「会话控制 /
   审计内建」口径不登记为模型工具 ⇒ 该桶 10→12；连同此前 AESTHETICS 批次带来的 UI / 注册槽增量，
   机器真值为 `totalGaps 192` / `deferredGaps 124`，本节已同步。
+  **2026-12-26 对账（Issue #4 默认档位批）**：新增宿主命令 `mcp_default_grant_set`（设置默认能力档策略，
+  会话控制内建、不作模型工具）⇒「MCP 会话控制 / 审计内建命令」桶 12→13、`totalGaps 163→164` /
+  `deferredGaps 94→95`；tools 面 86 枚（read 41 / edit 15 / privileged 30）与写腿 45/45 一字未动。
 - **刻意不登记**（铁律「真源不存在 = 不登记」，留在缺口里）：第四波 11 条 `cheap-read`
   逐条判性只登记 6 条，余 3 条 = `read_file_bytes_raw`（二进制帧 + path 即任意绝对目标路径）、
   `updater_relaunch`（重启动作）、`debug.actions`（注入面不可达）——`debug.type` 已于 B3 批由具名工具
