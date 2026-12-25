@@ -675,8 +675,13 @@ describe('精简版主面板（UI 美化落地）', () => {
     expect(hz.find('.settings-ai-connect-sec')).not.toBeNull();
     // 主面板组件内唯一 live region（状态条）；advanced 里既有的空态组件自带播报，
     // 不属于本面板，按「全页唯一」的既有口径只认 settings-ai section 内这一枚。
+    // 2026-12-26 打磨批：advanced 物理上搬进二层折叠体（仍在本 section 内），
+    // 所以排除 `.settings-mcp-advanced` 子树再数——主面板本体仍只有状态条这一枚。
     expect(hz.find('.settings-ai-status[role="status"]')).not.toBeNull();
-    expect(hz.findAll('.settings-ai [role="status"]')).toHaveLength(1);
+    const mainStatuses = hz
+      .findAll('.settings-ai [role="status"]')
+      .filter((el) => el.closest('.settings-mcp-advanced') === null);
+    expect(mainStatuses).toHaveLength(1);
   });
 
   it('② 点「更多设置」开一层、再点二级入口 → 详细面板可见可用', async () => {

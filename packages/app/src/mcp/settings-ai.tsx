@@ -19,7 +19,7 @@
  * 首次签发必铸新 token（端口也可能变），旧 token 立即失效。轮换会使已连接客户端失效，
  * 界面显式提示，不静默换掉。
  */
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { invoke } from '../bridge/invoke';
 import {
   APPROVABLE_PRIVILEGED_TOOLS,
@@ -173,16 +173,69 @@ export interface SettingsAiProps {
   readonly onChooseWorkspaceRoot?: () => Promise<string | null>;
   /** 可用工具 / 资源 / 提示读数覆盖 seam（纯数据驱动单测）；缺省在已接入时经 `host-bridge` 真查。 */
   readonly capabilitySummary?: McpCapabilitySummary | null;
+  /**
+   * 档位选项上的工具数 seam（`完整（推荐）· 86 个工具` / `只读 · 41 个工具`）。
+   * 缺省时在展开一层折叠后经 `host-bridge` 同一注册表真查（读不到则标签省略数字，不编造）。
+   */
+  readonly tierToolCounts?: { readonly full: number; readonly read: number } | null;
+  /** 编排层注入的二级详细面板（逐工具审批 / 调用审计），渲染在二层折叠体内保持一张卡。 */
+  readonly advanced?: ReactNode;
 }
 
 /** 设置搜索跳转命中折叠内行时派发的事件名（`SettingsPanel.land` 派发，本面板展开对应层）。 */
 export const SETTINGS_UNFOLD_EVENT = 'kojo:settings-unfold';
 
-const TIER_MODE_OPTIONS: readonly KitSelectOption[] = [
-  { value: 'full', label: '完整（推荐）', title: '编辑工具 + 30 枚具名特权精确清单 + 常驻工作区可写' },
-  { value: 'read', label: '只读', title: '只读工具开放；任何编辑 / 特权工具由端点拒绝' },
-  { value: 'custom', label: '自定义 · 见下方高级项', title: '停止自动签发，逐项选择工具面（不改动已有授权）' },
+/** 一层折叠内「详细面板速览」网格：8 项逐一对应二层里真实存在的面板（不写不存在的功能）。 */
+const SUB_DETAIL_SUMMARY: readonly (readonly [string, string])[] = [
+  ['逐工具精确批准', '精确列名，fail-closed'],
+  ['常驻可写根', '多根与 rootId'],
+  ['凭据与端点', '轮换 / 发现文件'],
+  ['会话台账', '连接态 / 逐行撤销'],
+  ['调用审计', '五列 / 结果过滤'],
+  ['读数与轮询', '三档读数 / 刷新'],
+  ['写前确认', '挂起写请求给出 diff'],
+  ['接入三步', '复制配置 / 等待握手'],
 ];
+
+/** 档位下拉选项：工具数只来自注册表真查（counts=null 时省略数字，不写死常量）。 */
+function tierModeOptions(
+  counts: { readonly full: number; readonly read: number } | null,
+): readonly KitSelectOption[] {
+  return [
+    {
+      value: 'full',
+      label: counts === null ? '完整（推荐）' : `完整（推荐）· ${counts.full} 个工具`,
+      title: '编辑工具 + 30 枚具名特权精确清单 + 常驻工作区可写',
+    },
+    {
+      value: 'read',
+      label: counts === null ? '只读' : `只读 · ${counts.read} 个工具`,
+      title: '只读工具开放；任何编辑 / 特权工具由端点拒绝',
+    },
+    {
+      value: 'custom',
+      label: '自定义 · 见下方高级项',
+      title: '停止自动签发，逐项选择工具面（不改动已有授权）',
+    },
+  ];
+}
+
+/** 按档位预览 scope（与默认签发策略同一真源），供档位工具数 / 能力读数查询。 */
+function previewScope(
+  mode: AiAccessTierMode,
+  rootPaths: readonly string[],
+  clientId: string,
+): McpSessionScope {
+  const policy = buildDefaultGrantPolicy({ mode, workspaceRoots: rootPaths });
+  return {
+    sessionId: 'ui-capability-preview',
+    clientId,
+    tier: policy?.tier ?? 'read',
+    approvedRoots: [],
+    approvedTools: [...(policy?.approvedTools ?? [])],
+    approvedRootIds: [],
+  };
+}
 
 interface McpStartResult {
   readonly port: number;
@@ -368,6 +421,8 @@ export function SettingsAi({
   onWorkspaceRootsChange,
   onChooseWorkspaceRoot,
   capabilitySummary: capabilitySummaryProp,
+  tierToolCounts: tierToolCountsProp,
+  advanced,
 }: SettingsAiProps) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [status, setStatus] = useState<McpStatus | null>(null);
@@ -406,6 +461,9 @@ export function SettingsAi({
   const [policyNote, setPolicyNote] = useState<string>('');
   const [localRoots, setLocalRoots] = useState<readonly string[]>([]);
   const [summaryState, setSummaryState] = useState<McpCapabilitySummary | null>(null);
+  const [tierCounts, setTierCounts] = useState<{ full: number; read: number } | null>(
+    tierToolCountsProp ?? null,
+  );
   const foldStateRef = useRef({ moreOpen, subOpen });
   foldStateRef.current = { moreOpen, subOpen };
   const togglesRef = useRef({ toggleMore, toggleSub });
@@ -668,6 +726,37 @@ export function SettingsAi({
   }, [run, workspaceRoots]);
 
   const rootPaths = workspaceRoots !== undefined ? workspaceRoots : localRoots;
+  const rootPathsKey = rootPaths.join('\n');
+
+  // 档位工具数（原型：`完整（推荐）· 86 个工具`）：展开一层折叠后才查，走与 live 读数同一份
+  // 注册表（`host-bridge` 的 `queryMcpCapabilitySummary`，不另起常量数字）；读不到就省略数字。
+  useEffect(() => {
+    if (tierToolCountsProp !== undefined) {
+      setTierCounts(tierToolCountsProp);
+      return;
+    }
+    if (!moreOpen) return;
+    let cancelled = false;
+    void import('./host-bridge')
+      .then(async (m) => {
+        const [full, read] = await Promise.all([
+          m.queryMcpCapabilitySummary(previewScope('full', rootPaths, 'ui-tier-preview-full')),
+          m.queryMcpCapabilitySummary(previewScope('read', rootPaths, 'ui-tier-preview-read')),
+        ]);
+        return { full: full.tools, read: read.tools };
+      })
+      .then((c) => {
+        if (!cancelled && mounted.current) setTierCounts(c);
+      })
+      .catch(() => {
+        if (!cancelled && mounted.current) setTierCounts(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // rootPaths 由 rootPathsKey 稳定代表。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moreOpen, tierToolCountsProp, rootPathsKey]);
 
   /** 切档：先推策略落 Rust，再同步当前活跃会话（撤销过的不碰），custom 只停自动签发并展开二层。 */
   const changeTierMode = useCallback(
@@ -839,15 +928,7 @@ export function SettingsAi({
         approvedRootIds: [...(grant.approvedRootIds ?? [])],
       };
     }
-    const policy = buildDefaultGrantPolicy({ mode: tierMode, workspaceRoots: rootPaths });
-    return {
-      sessionId: 'ui-capability-summary',
-      clientId: 'ui-capability-summary',
-      tier: policy?.tier ?? 'edit',
-      approvedRoots: [],
-      approvedTools: [...(policy?.approvedTools ?? [])],
-      approvedRootIds: [],
-    };
+    return previewScope(tierMode, rootPaths, 'ui-capability-summary');
   })();
   const summaryKey = JSON.stringify([
     summaryScope.tier,
@@ -916,7 +997,17 @@ export function SettingsAi({
         </div>
         <div className="settings-ai-lamp-wrap">
           <div className={`settings-ai-lamp settings-ai-lamp--${lampState}`} aria-hidden="true" />
-          <div className={`settings-ai-lamp-txt settings-ai-lamp-txt--${lampState}`}>{lampText}</div>
+          <div className={`settings-ai-lamp-txt settings-ai-lamp-txt--${lampState}`}>
+            {lampState === 'live' ? (
+              <>
+                <strong>已接入</strong>{lampText.slice('已接入'.length)}
+              </>
+            ) : lampState === 'wait' ? (
+              <strong>{lampText}</strong>
+            ) : (
+              lampText
+            )}
+          </div>
         </div>
       </div>
 
@@ -1054,7 +1145,7 @@ export function SettingsAi({
               <KitSelect
                 value={tierMode}
                 onChange={(v) => void changeTierMode(v)}
-                options={TIER_MODE_OPTIONS}
+                options={tierModeOptions(tierCounts)}
                 ariaLabel="能力档位"
                 disabled={tierBusy}
               />
@@ -1129,6 +1220,16 @@ export function SettingsAi({
             逐工具审批 · 会话与撤销 · 凭据与端点 · 调用审计
           </button>
           <div className="settings-ai-sub-body" hidden={!moreOpen || !subOpen}>
+      {/* 原型 8 项速览网格：每一项都对应二层里真实存在的面板（不写不存在的功能） */}
+      <div className="settings-ai-sub-grid" aria-label="详细设置速览">
+        {SUB_DETAIL_SUMMARY.map(([title, desc]) => (
+          <div key={title} className="settings-ai-sub-item">
+            <b>{title}</b> · {desc}
+          </div>
+        ))}
+      </div>
+
+      <section className="settings-ai-detail-sec" aria-label="运行读数">
       {/* 页内分段导航（UI-19）：3101px 长卷收成三段可点；样式类见 settings-ai.css `mcp-subnav` */}
       <nav className="mcp-subnav" aria-label="AI 接入页内分段">
         {MCP_SUBNAV_SECTIONS.map((item) => (
@@ -1146,7 +1247,7 @@ export function SettingsAi({
         <div className="settings-ai-head-copy">
           <h2>AI 接入（MCP Server）</h2>
           <p className="settings-ai-hint">
-            把检索、诊断、编辑与运行能力接进你的 Agent。开一次，之后不用再管。
+            运行读数、接入确认、凭据与端点、会话与撤销，以及逐工具审批与调用审计。
           </p>
         </div>
         {/* 徽标只留短态（UI-27）：完整状态句在下方状态条 */}
@@ -1202,6 +1303,9 @@ export function SettingsAi({
 
       {/* 接入确认卡（UI-12）两态互斥：已接入 → 回执 + 发现文件 + 操作；未接入 → 三步向导。
           两行回执/提示不带 role="status"（UI-35）：全页唯一 live region 是上方状态条 */}
+      </section>
+
+      <section className="settings-ai-detail-sec" aria-label="接入确认">
       <section className="settings-ai-onboard" aria-label="MCP 接入确认">
         <div className="settings-ai-onboard-head">
           <h3>接入确认</h3>
@@ -1269,9 +1373,11 @@ export function SettingsAi({
           路径只用于定位；token 永远不进客户端配置、日志或 stdout。
         </p>
       </section>
+      </section>
 
       {/* token 行：空态一句话（UI-22），机制细节收进 title；端点与 token 解耦（UI-06）；
           本行是设置搜索「访问凭据（Token）」的行锚点（UI-36） */}
+      <section className="settings-ai-detail-sec" aria-label="凭据与端点">
       <div className="settings-ai-row settings-ai-token" data-settings-key="ai.token">
         <span
           className="settings-ai-token-label"
@@ -1329,10 +1435,12 @@ export function SettingsAi({
           </span>
         )}
       </div>
+      </section>
 
       {/* 已授权会话（UI-14）：撤销做进行内（onRevoke 可选，缺省不渲染按钮）；
           连接态仍由接入台账判定，最近握手时间用相对时间（UI-21），clientId 拆名、hash 进 title；
           本块是设置搜索「已授权会话」的行锚点（UI-36） */}
+      <section className="settings-ai-detail-sec" aria-label="会话与撤销">
       <div className="settings-ai-clients" data-settings-key="ai.clients">
         <h3>
           已授权会话（
@@ -1381,9 +1489,13 @@ export function SettingsAi({
           <p>当前没有已授权会话。客户端首次握手后仍需在此逐项批准工具。</p>
         )}
       </div>
+      </section>
+
+      {advanced}
           </div>
           <div className="settings-ai-src">
-            客户端名与连接数来自宿主回传：<code>mcp_connections_query</code> 握手台账与本机客户端发现；可用工具 / 资源 / 提示来自当前会话 scope 的注册表实时过滤。界面不写死任何客户端名字面量。
+            客户端名与连接数来自宿主回传：<code>mcp_connections_query</code> 握手台账与本机客户端发现；可用工具 / 资源 / 提示来自当前会话 scope 的注册表实时过滤。界面不写死任何客户端名字面量。<br />
+            主面板首屏保留三块；细节一律折叠，展开才占空间。
           </div>
         </div>
       </div>
@@ -1968,6 +2080,53 @@ export function AiAccessSection({
     { candidateTools },
   );
 
+  // 二级折叠的 advanced 面板：与 SettingsAi 的 sub-body 同一门控（一层 + 二层都展开才可见）。
+  // 作为 `advanced` 注入 SettingsAi 的二层折叠体内，展开后与摘要 / 读数 / 凭据同属一张卡；
+  // 默认态只是 hidden，现有功能一个都没删、展开后照常操作。
+  const advanced = (
+    <div className="settings-mcp-advanced" hidden={!moreOpen || !subOpen}>
+      {/* UI-35：提示行不是 live region（全页唯一 role="status" 在状态条），
+          动态出现的警告用 aria-live="polite" 保持可感知但不抢播报 */}
+      {connectionNote !== '' && (
+        <p className="settings-mcp-note settings-mcp-note--warn" aria-live="polite">
+          {connectionNote}
+        </p>
+      )}
+
+      {/* 页内导航与搜索的「授权」段锚（UI-19 / UI-36）：授权 / 审计两段的 DOM 住在
+          并发车道的组件里，锚挂在本编排层；零高空锚不占语义，滚动与搜索跳转都认它 */}
+      <div id="mcp-sec-approval" data-settings-key="ai.approval" aria-hidden="true" />
+
+      {/* 写前 diff：当前没有挂起的写请求，故 before/after 如实为空（不编造文件内容）。
+          approvedTools：授权台账里本会话已批准的工具，批准 / 撤销后随刷新在面板翻转（不静默）。 */}
+      <ApprovalUi
+        clientId={clientId}
+        pending={pending}
+        roots={roots}
+        before=""
+        after=""
+        approvedTools={approvedTools}
+        candidateRootIds={rootCandidates}
+        approvedRootIds={approvedRootIds}
+        {...(rootEnumerationNote !== undefined ? { rootEnumerationNote } : {})}
+        onApprove={(batch) => void onApprove(batch)}
+      />
+
+      {/* UI-14：撤销入口已并入上方「已授权会话」行内，独立撤销卡删除——
+          页面只出现一次 clientId 列表 */}
+
+      {/* 页内导航与搜索的「审计」段锚（UI-19 / UI-36） */}
+      <div id="mcp-sec-audit" data-settings-key="ai.audit" aria-hidden="true" />
+      <AuditPanel entries={audit} />
+
+      {note !== '' && (
+        <p className="settings-mcp-note" aria-live="polite">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <div className="settings-mcp">
       <SettingsAi
@@ -1994,53 +2153,10 @@ export function AiAccessSection({
           setRootCandidates(workspaceRootIdCandidates(roots));
         }}
         onChooseWorkspaceRoot={onChooseWorkspaceRoot}
+        advanced={advanced}
         {...(onCopy !== undefined ? { onCopy } : {})}
         {...(onReveal !== undefined ? { onReveal } : {})}
       />
-      {/* 二级折叠的 advanced 面板：与 SettingsAi 的 sub-body 同一门控（一层 + 二层都展开
-          才可见）。DOM 仍是 `.settings-mcp` 的直接子 section 语义（CSS 已并列选择器），
-          默认态只是隐藏，现有功能一个都没删、展开后照常操作。 */}
-      <div className="settings-mcp-advanced" hidden={!moreOpen || !subOpen}>
-        {/* UI-35：提示行不是 live region（全页唯一 role="status" 在状态条），
-            动态出现的警告用 aria-live="polite" 保持可感知但不抢播报 */}
-        {connectionNote !== '' && (
-          <p className="settings-mcp-note settings-mcp-note--warn" aria-live="polite">
-            {connectionNote}
-          </p>
-        )}
-
-        {/* 页内导航与搜索的「授权」段锚（UI-19 / UI-36）：授权 / 审计两段的 DOM 住在
-            并发车道的组件里，锚挂在本编排层；零高空锚不占语义，滚动与搜索跳转都认它 */}
-        <div id="mcp-sec-approval" data-settings-key="ai.approval" aria-hidden="true" />
-
-        {/* 写前 diff：当前没有挂起的写请求，故 before/after 如实为空（不编造文件内容）。
-            approvedTools：授权台账里本会话已批准的工具，批准 / 撤销后随刷新在面板翻转（不静默）。 */}
-        <ApprovalUi
-          clientId={clientId}
-          pending={pending}
-          roots={roots}
-          before=""
-          after=""
-          approvedTools={approvedTools}
-          candidateRootIds={rootCandidates}
-          approvedRootIds={approvedRootIds}
-          {...(rootEnumerationNote !== undefined ? { rootEnumerationNote } : {})}
-          onApprove={(batch) => void onApprove(batch)}
-        />
-
-        {/* UI-14：撤销入口已并入上方「已授权会话」行内，独立撤销卡删除——
-            页面只出现一次 clientId 列表 */}
-
-        {/* 页内导航与搜索的「审计」段锚（UI-19 / UI-36） */}
-        <div id="mcp-sec-audit" data-settings-key="ai.audit" aria-hidden="true" />
-        <AuditPanel entries={audit} />
-
-        {note !== '' && (
-          <p className="settings-mcp-note" aria-live="polite">
-            {note}
-          </p>
-        )}
-      </div>
     </div>
   );
 }

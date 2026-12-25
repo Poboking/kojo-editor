@@ -352,6 +352,107 @@ describe('M2 搜索跳转自动展开折叠层', () => {
   });
 });
 
+describe('M4 主面板视觉打磨（2026-12-26）：档位工具数 / 速览网格 / 二层分区', () => {
+  it('档位选项带注册表工具数；seam 缺席（null）时省略数字不编造', async () => {
+    const rt = makeRt();
+    const m = await mountView(
+      h(SettingsAi, {
+        runner: rt.runner,
+        pollMs: 0,
+        initialTierMode: 'full',
+        tierToolCounts: { full: 86, read: 41 },
+      }),
+    );
+    await m.click(m.find('.settings-ai-more-toggle'));
+    const labelsOf = (root: Element): string[] =>
+      [...root.querySelectorAll('select.kit-select-input option')].map((o) => (o.textContent ?? '').trim());
+    expect(labelsOf(m.el)).toEqual([
+      '完整（推荐）· 86 个工具',
+      '只读 · 41 个工具',
+      '自定义 · 见下方高级项',
+    ]);
+
+    const m2 = await mountView(
+      h(SettingsAi, {
+        runner: rt.runner,
+        pollMs: 0,
+        initialTierMode: 'full',
+        tierToolCounts: null,
+      }),
+    );
+    await m2.click(m2.find('.settings-ai-more-toggle'));
+    expect(labelsOf(m2.el)).toEqual(['完整（推荐）', '只读', '自定义 · 见下方高级项']);
+  });
+
+  it('二层速览 8 项 + 详细区分区：advanced 面板物理上收在二层折叠体内', async () => {
+    const rt = makeRt({ enabled: true });
+    const m = await mountView(
+      h(SettingsAi, {
+        runner: rt.runner,
+        pollMs: 0,
+        tierToolCounts: null,
+        advanced: h('div', { className: 'probe-advanced' }, 'advanced-probe'),
+      }),
+    );
+    await m.click(m.find('.settings-ai-more-toggle'));
+    await m.click(m.find('.settings-ai-sub-toggle'));
+    const items = [...m.find('.settings-ai-sub-grid').querySelectorAll('.settings-ai-sub-item')].map(
+      (e) => e.textContent ?? '',
+    );
+    expect(items).toHaveLength(8);
+    for (const key of [
+      '逐工具精确批准', '常驻可写根', '凭据与端点', '会话台账',
+      '调用审计', '读数与轮询', '写前确认', '接入三步',
+    ]) {
+      expect(items.some((t) => t.includes(key)), `速览缺「${key}」`).toBe(true);
+    }
+    for (const label of ['运行读数', '接入确认', '凭据与端点', '会话与撤销']) {
+      const sec = m.el.querySelector(`section.settings-ai-detail-sec[aria-label="${label}"]`);
+      expect(sec, `缺分区 ${label}`).not.toBeNull();
+      expect(sec!.closest('.settings-ai-sub-body')).not.toBeNull();
+    }
+    const probe = m.find('.probe-advanced');
+    expect(probe.closest('.settings-ai-sub-body')).not.toBeNull();
+    expect(probe.closest('.settings-ai')).not.toBeNull();
+  });
+
+  it('hero / live 卡结构对齐原型：eyebrow + 标题 + 副句；live 左绿标题 + 副行，右两枚读数 + 重新配置同行', async () => {
+    const rt = makeRt({ enabled: true });
+    const m = await mountView(
+      h(SettingsAi, {
+        runner: rt.runner,
+        pollMs: 0,
+        tierToolCounts: null,
+        connections: [{ clientId: 'agent-x@abcd1234', ts: new Date().toISOString(), method: 'initialize' }],
+        capabilitySummary: { tools: 87, resources: 4, prompts: 3 },
+      }),
+    );
+    expect(m.find('.settings-ai-hero .settings-ai-eyebrow').textContent).toBeTruthy();
+    expect(m.find('.settings-ai-hero .settings-ai-hero-title').textContent).toContain('让 Agent 用上这台编辑器');
+    expect(m.find('.settings-ai-hero .settings-ai-hero-sub').textContent).toContain('开一次');
+    expect(m.find('.settings-ai-lamp-txt').textContent).toContain('已接入');
+    expect(m.find('.settings-ai-lamp-txt strong').textContent).toBe('已接入');
+    const live = m.find('.settings-ai-live');
+    expect(live.querySelector('.settings-ai-live-big em')?.textContent).toContain('已连上');
+    expect(live.querySelector('.settings-ai-live-sub')?.textContent).toContain('自动重连已开启');
+    expect(live.querySelectorAll('.settings-ai-live-stat')).toHaveLength(2);
+    const btn = [...live.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('重新配置'));
+    expect(btn, 'live 卡缺「重新配置」').toBeTruthy();
+    // 统计与按钮同为 live 的直接子元素（横排靠同一 flex 行；窄档才塌单列）
+    expect(live.querySelector('.settings-ai-live-stats')?.parentElement).toBe(live);
+    expect(btn!.parentElement).toBe(live);
+  });
+
+  it('容器断点按内容区校准：阈值 < 默认内容区 ~688px，默认宽度不触发窄档竖排', () => {
+    const css = readFileSync(join(process.cwd(), 'packages/app/src/mcp/settings-ai.css'), 'utf8');
+    const hit = css.match(/@container\s*\(width\s*<\s*(\d+)px\)/);
+    expect(hit, '缺容器断点').not.toBeNull();
+    expect(Number(hit![1])).toBeLessThan(688);
+    expect(css).toMatch(/\.settings-ai-sub-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2/);
+    expect(css).toContain('.settings-ai-sub-body > .settings-ai-detail-sec');
+  });
+});
+
 describe('M3 持久化自启与偏好', () => {
   it('面板开关：start 先推策略再 mcp_start 并写 autoStart=1；stop 写 autoStart=0', async () => {
     const rt = makeRt({ enabled: false });

@@ -25,21 +25,30 @@
 }
 
 /* advanced 折叠容器里的 section 仍是本节布局的「直接子」语义：下面每处 `> section`
-   规则都并列一份 `> .settings-mcp-advanced > section`，包一层 div 不改原有排版。 */
+   规则都并列一份 `.settings-ai-sub-body .settings-mcp-advanced > section`（二层折叠体
+   内的详细面板），包一层 div 不改原有排版。 */
 .settings-ai,
-.settings-mcp > section,
-.settings-mcp > .settings-mcp-advanced > section {
+.settings-mcp > section {
   min-width: 0;
   padding: var(--space-3);
 }
 
-.settings-mcp > section ~ section,
-.settings-mcp > .settings-mcp-advanced > section ~ section {
+.settings-ai-sub-body .settings-mcp-advanced > section {
+  min-width: 0;
+  padding: 0;
+}
+
+.settings-mcp > section ~ section {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-ai-sub-body .settings-mcp-advanced > section ~ section {
+  padding-top: var(--space-4);
   border-top: 1px solid var(--border-subtle);
 }
 
 .settings-mcp > p,
-.settings-mcp > .settings-mcp-advanced > p {
+.settings-ai-sub-body .settings-mcp-advanced > p {
   margin: 0;
 }
 
@@ -595,14 +604,14 @@
 /* ------------------------------ 审批 / 撤销 / 审计卡 ------------------------------ */
 
 .settings-mcp > section > h3:first-child,
-.settings-mcp > .settings-mcp-advanced > section > h3:first-child,
+.settings-ai-sub-body .settings-mcp-advanced > section > h3:first-child,
 .settings-mcp-audit-head h3 {
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .settings-mcp > section pre[data-testid='mcp-diff'],
-.settings-mcp > .settings-mcp-advanced > section pre[data-testid='mcp-diff'] {
+.settings-ai-sub-body .settings-mcp-advanced > section pre[data-testid='mcp-diff'] {
   max-height: 180px;
   overflow: auto;
   margin: 0 0 var(--space-3);
@@ -759,7 +768,7 @@
    该类的自有声明从此真正生效。常驻可写根的清单嵌在自己的子 section 里、
    不接直子规则，单独点名（两条规则各有命中对象，无死规则）。 */
 .settings-mcp > section > ul,
-.settings-mcp > .settings-mcp-advanced > section > ul,
+.settings-ai-sub-body .settings-mcp-advanced > section > ul,
 .settings-mcp .mcp-approve-roots ul {
   display: grid;
   gap: var(--space-1);
@@ -769,7 +778,7 @@
 }
 
 .settings-mcp > section > ul > li,
-.settings-mcp > .settings-mcp-advanced > section > ul > li,
+.settings-ai-sub-body .settings-mcp-advanced > section > ul > li,
 .settings-mcp .mcp-approve-roots ul > li {
   display: flex;
   flex-wrap: wrap;
@@ -1117,9 +1126,11 @@
   cursor: not-allowed;
 }
 
-/* UI-32：窄档按容器（= 本节宿主）宽度判，阈值 720px ≈ 视口 760px 时的宿主宽
-   （94vw × 760 ≈ 714）。窗口再窄，塌单列与页头纵排跟着**内容宽度**走。 */
-@container (width < 720px) {
+/* UI-32：窄档按容器（= 本节宿主）宽度判。`.settings-mcp` 是 container，量的是
+   **内容区**（设置宿主 920 - 导航 184 - 边距 ≈ 688px），不是窗口：阈值必须低于
+   688，默认宽度才走横排（hero 灯在右、live 卡统计与按钮同行），与原型一致。
+   620px 留出安全余量：只有真正把窗口收窄到内容区 < 620 时才塌单列。 */
+@container (width < 620px) {
   /* 主面板窄档：hero 灯从右侧竖排挪到标题下方横排；接入条 / 成功条塌成单列。 */
   .settings-ai .settings-ai-hero {
     flex-direction: column;
@@ -1135,6 +1146,7 @@
   .settings-ai-live-stats { margin-left: 0; }
   .settings-ai-frow { flex-wrap: wrap; }
   .settings-ai-frow-k { width: 100%; }
+  .settings-ai-sub-grid { grid-template-columns: minmax(0, 1fr); }
 
   .settings-ai-metrics {
     grid-template-columns: minmax(0, 1fr);
@@ -1280,7 +1292,8 @@
   white-space: nowrap;
 }
 
-.settings-ai-lamp-txt--live { color: var(--green); font-weight: 600; }
+.settings-ai-lamp-txt--live { color: var(--fg-dim); }
+.settings-ai-lamp-txt--live strong { color: var(--green); font-weight: 600; }
 .settings-ai-lamp-txt--wait { color: var(--amber); font-weight: 600; }
 
 /* ------------------------------ 启用开关行 ------------------------------ */
@@ -1572,9 +1585,41 @@
 .settings-ai-sub-toggle:hover { color: var(--fg); }
 
 .settings-ai-sub-body {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--border-subtle);
   background: var(--surface-sunken);
+}
+
+/* 二层速览网格（原型 .sub-grid：两列纯文本，不做卡片套卡片） */
+.settings-ai-sub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-5);
+}
+
+.settings-ai-sub-item {
+  min-width: 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-1);
+  line-height: 1.6;
+}
+
+.settings-ai-sub-item b { color: var(--fg); font-weight: 600; }
+
+/* 二层详细面板分区：网格之下，每区一条 hairline 隔开，旧面板样式原样沿用 */
+.settings-ai-detail-sec {
+  min-width: 0;
+}
+
+.settings-ai-sub-body > .settings-ai-detail-sec,
+.settings-ai-sub-body > .settings-mcp-advanced {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-ai-sub-body .settings-mcp-advanced {
+  min-width: 0;
 }
 
 .settings-ai-btn:disabled { opacity: 0.5; cursor: default; }
