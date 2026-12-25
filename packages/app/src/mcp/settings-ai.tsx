@@ -678,6 +678,11 @@ export function SettingsAi({
       setTierBusy(true);
       setPolicyNote('');
       try {
+        // 活跃会话必须取第四张表的**权威读数**（`mcp_scope_query`）：React prop 里的 `scope`
+        // 可能已过期（外部 mcp_revoke / 另一面板实例撤销不会推刷新），拿旧 prop 同步会把已撤销
+        // 会话重新 mcp_approve 回去，破坏「人工撤销永不复活」。查询失败即中止，不退回旧 prop。
+        const fresh = await queryMcpScope(run);
+        const active = (fresh.sessions ?? []).filter((s) => !s.revokedAt);
         const policy = buildDefaultGrantPolicy({ mode: next, workspaceRoots: rootPaths });
         await pushDefaultGrantPolicy(run, policy);
         writeMcpTierMode(next);
@@ -691,7 +696,6 @@ export function SettingsAi({
           setPolicyNote('已切到自定义档：自动签发已停止，现有会话授权未改动。请在下方逐项选择工具面。');
           return;
         }
-        const active = (scope?.sessions ?? []).filter((s) => !s.revokedAt);
         for (const s of active) {
           await approveMcpSession(run, {
             clientId: s.clientId,
@@ -715,7 +719,7 @@ export function SettingsAi({
         if (mounted.current) setTierBusy(false);
       }
     },
-    [tierMode, tierBusy, rootPaths, run, scope, onScopeRefresh],
+    [tierMode, tierBusy, rootPaths, run, onScopeRefresh],
   );
 
   /** 更改可写工作区：走宿主系统目录对话框 seam（取消返回 null 不动授权），选后重枚举并同步完整档。 */
@@ -735,11 +739,19 @@ export function SettingsAi({
       const roots = workspaceRootPaths(raw);
       setLocalRoots(roots);
       onWorkspaceRootsChange?.(roots);
+      let scopeWarn = '';
       if (tierMode === 'full') {
+        // 同切档：活跃会话取第四张表权威读数，绝不拿可能过期的 prop 重批已撤销会话。
+        let active: readonly McpSessionGrant[] = [];
+        try {
+          const fresh = await queryMcpScope(run);
+          active = (fresh.sessions ?? []).filter((s) => !s.revokedAt);
+        } catch (err) {
+          scopeWarn = `；读取当前会话表失败（${errText(err)}），未同步已有会话`;
+        }
         const policy = buildDefaultGrantPolicy({ mode: 'full', workspaceRoots: roots });
         if (policy === null) throw new Error('完整档策略构造异常为空');
         await pushDefaultGrantPolicy(run, policy);
-        const active = (scope?.sessions ?? []).filter((s) => !s.revokedAt);
         for (const s of active) {
           await approveMcpSession(run, {
             clientId: s.clientId,
@@ -753,16 +765,16 @@ export function SettingsAi({
         if (!mounted.current) return;
       }
       setPolicyNote(
-        roots.length > 0
-          ? `常驻可写根已更新（当前 ${roots.length} 个）；写盘仍由编辑器内核写允许域把关。`
-          : '目录已登记，但 workspace_roots 未返回根路径；未据此编造可写根。',
+        (roots.length > 0
+          ? `常驻可写根已更新（当前 ${roots.length} 个）；写盘仍由编辑器内核写允许域把关`
+          : '目录已登记，但 workspace_roots 未返回根路径；未据此编造可写根') + scopeWarn + '。',
       );
     } catch (err) {
       if (mounted.current) setPolicyNote(`更改可写工作区失败：${errText(err)}`);
     } finally {
       if (mounted.current) setRootBusy(false);
     }
-  }, [onChooseWorkspaceRoot, rootBusy, run, tierMode, scope, onWorkspaceRootsChange, onScopeRefresh]);
+  }, [onChooseWorkspaceRoot, rootBusy, run, tierMode, onWorkspaceRootsChange, onScopeRefresh]);
 
   const enabled = status?.enabled ?? false;
   const discoveryPath = status?.discoveryPath ?? '';

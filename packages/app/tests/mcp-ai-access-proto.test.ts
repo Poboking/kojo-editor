@@ -190,6 +190,48 @@ describe('M2 能力档位与工作区（原型一层折叠内真交互）', () =
     expect(localStorage.getItem('kojo.mcp.tierMode')).toBe('read');
   });
 
+  it('切档同步活跃会话以 mcp_scope_query 权威读数为准：prop 过期的已撤销会话绝不被重批', async () => {
+    // 真实壳复现过的回归：外部 mcp_revoke 撤销后组件 prop 未刷新，切档时曾把已撤销会话 approve 回去。
+    const staleScope: McpScopeState = {
+      version: 1,
+      sessions: [
+        { clientId: 'revoked-probe', tier: 'edit', approvedRoots: [], approvedTools: [], createdAt: 't' },
+        { clientId: 'live-one', tier: 'edit', approvedRoots: [], approvedTools: [], createdAt: 't' },
+      ],
+    };
+    const freshScope: McpScopeState = {
+      version: 1,
+      sessions: [
+        { clientId: 'revoked-probe', tier: 'edit', approvedRoots: [], approvedTools: [], createdAt: 't', revokedAt: 't2' },
+        { clientId: 'live-one', tier: 'edit', approvedRoots: [], approvedTools: [], createdAt: 't' },
+      ],
+    };
+    const rt = makeRt({ scope: freshScope });
+    const m = await mountView(h(SettingsAi, { runner: rt.runner, pollMs: 0, initialTierMode: 'full', scope: staleScope }));
+    await m.click(m.find('.settings-ai-more-toggle'));
+    await selectOption(m, 'read');
+    expect(rt.calls.some((c) => c.cmd === 'mcp_scope_query')).toBe(true);
+    const approvedIds = rt.calls
+      .filter((c) => c.cmd === 'mcp_approve')
+      .map((c) => (c.args as { args: { clientId: string } }).args.clientId);
+    expect(approvedIds).toEqual(['live-one']);
+  });
+
+  it('mcp_scope_query 失败时切档中止并显式报错：不推策略、不重批任何会话', async () => {
+    const rt = makeRt();
+    const runner: McpCommandRunner = async (cmd, args) => {
+      if (cmd === 'mcp_scope_query') throw new Error('scope read failed');
+      return rt.runner(cmd, args);
+    };
+    const m = await mountView(h(SettingsAi, { runner, pollMs: 0, initialTierMode: 'full' }));
+    await m.click(m.find('.settings-ai-more-toggle'));
+    await selectOption(m, 'read');
+    expect(m.find('.settings-ai-policy-note').textContent).toContain('切换能力档位失败');
+    expect(rt.calls.some((c) => c.cmd === 'mcp_default_grant_set')).toBe(false);
+    expect(rt.calls.some((c) => c.cmd === 'mcp_approve')).toBe(false);
+    expect(localStorage.getItem('kojo.mcp.tierMode')).toBeNull();
+  });
+
   it('切自定义档：policy=null 停自动签发、零 mcp_approve、自动展开二层且承诺条换强调色', async () => {
     const scope: McpScopeState = {
       version: 1,
