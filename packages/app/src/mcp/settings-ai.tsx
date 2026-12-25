@@ -32,7 +32,19 @@ import { AuditPanel, type AuditEntryView } from './audit-panel';
 import { Switch } from '../ui/Switch';
 import { Icon } from '../ui/icons';
 import { useNotify, type Notify } from '../ui/NotificationCenter';
+import { KitSelect, type KitSelectOption } from '../ui-kit/kit-select';
 import { rootIdOf } from './workspace-root-id';
+import {
+  buildDefaultGrantPolicy,
+  pushDefaultGrantPolicy,
+  readMcpTierMode,
+  syncPersistedDefaultGrantPolicy,
+  workspaceRootPaths,
+  writeMcpAutoStart,
+  writeMcpTierMode,
+  type AiAccessTierMode,
+} from './default-grant';
+import type { McpCapabilitySummary, McpSessionScope } from './host-bridge';
 // 专用视觉切片走**懒边**：`AiAccessSection` 由 SettingsPanel 动态 import，本 CSS 不进
 // main.tsx 的静态链（ps10 开机图把 .css 当叶子，亦不计入文件/字节余量）。
 import './settings-ai.css';
@@ -148,7 +160,29 @@ export interface SettingsAiProps {
   readonly subOpen?: boolean;
   readonly onToggleMore?: () => void;
   readonly onToggleSub?: () => void;
+  /** 能力档位初始值 seam（缺省读 localStorage 持久化偏好 `kojo.mcp.tierMode`，默认 `full`）。 */
+  readonly initialTierMode?: AiAccessTierMode;
+  /** 第四张表当前状态（由 `AiAccessSection` 注入）：切档 / 换工作区时同步活跃会话并算真实可用工具面。 */
+  readonly scope?: McpScopeState | null;
+  /** 切档 / 换工作区改了活跃会话后通知编排层重拉 `mcp_scope_query`。 */
+  readonly onScopeRefresh?: () => Promise<void>;
+  /** 常驻可写根原始绝对路径列表（`workspace_roots` 回包）；未注入时本组件自查一次。 */
+  readonly workspaceRoots?: readonly string[];
+  readonly onWorkspaceRootsChange?: (roots: readonly string[]) => void;
+  /** 「更改…」目录选择 seam：由设置页透传 `io.chooseWorkspaceRoot`（对话框与登记同命令）。 */
+  readonly onChooseWorkspaceRoot?: () => Promise<string | null>;
+  /** 可用工具 / 资源 / 提示读数覆盖 seam（纯数据驱动单测）；缺省在已接入时经 `host-bridge` 真查。 */
+  readonly capabilitySummary?: McpCapabilitySummary | null;
 }
+
+/** 设置搜索跳转命中折叠内行时派发的事件名（`SettingsPanel.land` 派发，本面板展开对应层）。 */
+export const SETTINGS_UNFOLD_EVENT = 'kojo:settings-unfold';
+
+const TIER_MODE_OPTIONS: readonly KitSelectOption[] = [
+  { value: 'full', label: '完整（推荐）', title: '编辑工具 + 30 枚具名特权精确清单 + 常驻工作区可写' },
+  { value: 'read', label: '只读', title: '只读工具开放；任何编辑 / 特权工具由端点拒绝' },
+  { value: 'custom', label: '自定义 · 见下方高级项', title: '停止自动签发，逐项选择工具面（不改动已有授权）' },
+];
 
 interface McpStartResult {
   readonly port: number;
@@ -327,6 +361,13 @@ export function SettingsAi({
   subOpen: subOpenProp,
   onToggleMore,
   onToggleSub,
+  initialTierMode,
+  scope = null,
+  onScopeRefresh,
+  workspaceRoots,
+  onWorkspaceRootsChange,
+  onChooseWorkspaceRoot,
+  capabilitySummary: capabilitySummaryProp,
 }: SettingsAiProps) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [status, setStatus] = useState<McpStatus | null>(null);
@@ -356,6 +397,36 @@ export function SettingsAi({
   const subOpen = subOpenProp ?? localSub;
   const toggleMore = onToggleMore ?? (() => setLocalMore((v) => !v));
   const toggleSub = onToggleSub ?? (() => setLocalSub((v) => !v));
+  // 能力档位 / 工作区 / 读数状态（Issue #4 M2）
+  const [tierMode, setTierMode] = useState<AiAccessTierMode>(
+    () => initialTierMode ?? readMcpTierMode(),
+  );
+  const [tierBusy, setTierBusy] = useState(false);
+  const [rootBusy, setRootBusy] = useState(false);
+  const [policyNote, setPolicyNote] = useState<string>('');
+  const [localRoots, setLocalRoots] = useState<readonly string[]>([]);
+  const [summaryState, setSummaryState] = useState<McpCapabilitySummary | null>(null);
+  const foldStateRef = useRef({ moreOpen, subOpen });
+  foldStateRef.current = { moreOpen, subOpen };
+  const togglesRef = useRef({ toggleMore, toggleSub });
+  togglesRef.current = { toggleMore, toggleSub };
+
+  // 设置搜索落点自动展开：命中一层内 `ai.tier` / `ai.workspace` 展开一层；命中二层锚
+  // （token / clients / approval / audit）同时展开两层。只开不关，绝不在跳转后替用户收起。
+  useEffect(() => {
+    const onUnfold = (ev: Event): void => {
+      const key = (ev as CustomEvent<{ key?: string }>).detail?.key ?? '';
+      const needSub =
+        key === 'ai.token' || key === 'ai.clients' || key === 'ai.approval' || key === 'ai.audit';
+      if (key !== 'ai.tier' && key !== 'ai.workspace' && !needSub) return;
+      const cur = foldStateRef.current;
+      const tg = togglesRef.current;
+      if (!cur.moreOpen) tg.toggleMore();
+      if (needSub && !cur.subOpen) tg.toggleSub();
+    };
+    window.addEventListener(SETTINGS_UNFOLD_EVENT, onUnfold);
+    return () => window.removeEventListener(SETTINGS_UNFOLD_EVENT, onUnfold);
+  }, []);
   const mounted = useRef(true);
   const receiptTimerRef = useRef<number | undefined>(undefined);
   const copyTimerRef = useRef<number | undefined>(undefined);
@@ -479,12 +550,16 @@ export function SettingsAi({
       setLastUpdated(Date.now());
       // UI-10：状态条只说「状态句 + 环境信息 / 下一步」，不再把三张读数卡的数字复读一遍
       // （端口是卡片里没有的事实；读数本身由下方一主两辅独占）。
+      const liveHint =
+        tierMode === 'full'
+          ? '客户端已连入；默认工具面已按完整档签发。'
+          : tierMode === 'read'
+            ? '客户端已连入；当前为只读档，编辑与特权工具不开放。'
+            : '客户端已连入；自定义授权按下方批准清单生效。';
       setDetail(
         s.enabled
           ? `端口 ${s.port ?? '—'} · ${
-              (s.connections ?? 0) > 0
-                ? '客户端已连入；危险工具仍需逐项批准。'
-                : '复制客户端配置后等待首次握手。'
+              (s.connections ?? 0) > 0 ? liveHint : '复制客户端配置后等待首次握手。'
             }`
           : 'MCP 服务未启动。开启后编辑器会写入发现文件，供转发器定位端点。',
       );
@@ -496,7 +571,7 @@ export function SettingsAi({
       setDetail(`读取 mcp_status 失败：${errText(err)}`);
       onStatusRef.current?.(null);
     }
-  }, [classify, run]);
+  }, [classify, run, tierMode]);
 
   useEffect(() => {
     void refresh();
@@ -519,8 +594,12 @@ export function SettingsAi({
   const start = useCallback(async (): Promise<void> => {
     setPhase('busy');
     try {
+      // M3：先推持久化档位策略再启动，客户端首帧 `tools/list` 即拿到该档 scope；
+      // 启动成功后才记 `autoStart=true`（启动失败不偷写自启偏好）。
+      await syncPersistedDefaultGrantPolicy(run);
       const r = (await run('mcp_start', { enabled: true })) as McpStartResult;
       if (!mounted.current) return;
+      writeMcpAutoStart(true);
       setToken(r.token);
       setShowToken(false);
       await refresh();
@@ -535,6 +614,7 @@ export function SettingsAi({
     try {
       await run('mcp_stop');
       if (!mounted.current) return;
+      writeMcpAutoStart(false); // 只有用户显式关闭才停止下次自启（rotate 不写这里）
       setToken(null);
       setShowToken(false);
       await refresh();
@@ -569,6 +649,120 @@ export function SettingsAi({
       fail('轮换 token', err);
     }
   }, [refresh, fail, run, showReceipt]);
+
+  // 未注入 `workspaceRoots` 时（独立挂载）自查一次常驻根；注入后随编排层读数走。
+  useEffect(() => {
+    if (workspaceRoots !== undefined) return;
+    let cancelled = false;
+    run('workspace_roots').then(
+      (raw) => {
+        if (!cancelled && mounted.current) setLocalRoots(workspaceRootPaths(raw));
+      },
+      () => {
+        // 枚举失败保持空表：路径行如实显示「未枚举到常驻可写根」，不编造默认路径。
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [run, workspaceRoots]);
+
+  const rootPaths = workspaceRoots !== undefined ? workspaceRoots : localRoots;
+
+  /** 切档：先推策略落 Rust，再同步当前活跃会话（撤销过的不碰），custom 只停自动签发并展开二层。 */
+  const changeTierMode = useCallback(
+    async (nextRaw: string): Promise<void> => {
+      const next: AiAccessTierMode =
+        nextRaw === 'read' || nextRaw === 'custom' ? nextRaw : 'full';
+      if (next === tierMode || tierBusy || !mounted.current) return;
+      setTierBusy(true);
+      setPolicyNote('');
+      try {
+        const policy = buildDefaultGrantPolicy({ mode: next, workspaceRoots: rootPaths });
+        await pushDefaultGrantPolicy(run, policy);
+        writeMcpTierMode(next);
+        if (!mounted.current) return;
+        setTierMode(next);
+        if (next === 'custom' || policy === null) {
+          const cur = foldStateRef.current;
+          const tg = togglesRef.current;
+          if (!cur.moreOpen) tg.toggleMore();
+          if (!cur.subOpen) tg.toggleSub();
+          setPolicyNote('已切到自定义档：自动签发已停止，现有会话授权未改动。请在下方逐项选择工具面。');
+          return;
+        }
+        const active = (scope?.sessions ?? []).filter((s) => !s.revokedAt);
+        for (const s of active) {
+          await approveMcpSession(run, {
+            clientId: s.clientId,
+            tier: policy.tier,
+            approvedRoots: [...policy.approvedRoots],
+            approvedTools: [...policy.approvedTools],
+            approvedRootIds: [...policy.approvedRootIds],
+          });
+        }
+        if (active.length > 0 && onScopeRefresh !== undefined) await onScopeRefresh();
+        if (!mounted.current) return;
+        const label = next === 'full' ? '完整档' : '只读档';
+        setPolicyNote(
+          active.length > 0
+            ? `已切到${label}：${active.length} 个活跃会话已同步更新，新连入客户端自动按此档签发。`
+            : `已切到${label}：新连入客户端自动按此档签发。`,
+        );
+      } catch (err) {
+        if (mounted.current) setPolicyNote(`切换能力档位失败：${errText(err)}`);
+      } finally {
+        if (mounted.current) setTierBusy(false);
+      }
+    },
+    [tierMode, tierBusy, rootPaths, run, scope, onScopeRefresh],
+  );
+
+  /** 更改可写工作区：走宿主系统目录对话框 seam（取消返回 null 不动授权），选后重枚举并同步完整档。 */
+  const chooseWorkspaceRoot = useCallback(async (): Promise<void> => {
+    if (onChooseWorkspaceRoot === undefined || rootBusy || !mounted.current) return;
+    setRootBusy(true);
+    setPolicyNote('');
+    try {
+      const picked = await onChooseWorkspaceRoot();
+      if (!mounted.current) return;
+      if (picked === null) {
+        setPolicyNote('已取消选择目录，可写工作区保持不变。');
+        return;
+      }
+      const raw = await run('workspace_roots');
+      if (!mounted.current) return;
+      const roots = workspaceRootPaths(raw);
+      setLocalRoots(roots);
+      onWorkspaceRootsChange?.(roots);
+      if (tierMode === 'full') {
+        const policy = buildDefaultGrantPolicy({ mode: 'full', workspaceRoots: roots });
+        if (policy === null) throw new Error('完整档策略构造异常为空');
+        await pushDefaultGrantPolicy(run, policy);
+        const active = (scope?.sessions ?? []).filter((s) => !s.revokedAt);
+        for (const s of active) {
+          await approveMcpSession(run, {
+            clientId: s.clientId,
+            tier: policy.tier,
+            approvedRoots: [...policy.approvedRoots],
+            approvedTools: [...policy.approvedTools],
+            approvedRootIds: [...policy.approvedRootIds],
+          });
+        }
+        if (active.length > 0 && onScopeRefresh !== undefined) await onScopeRefresh();
+        if (!mounted.current) return;
+      }
+      setPolicyNote(
+        roots.length > 0
+          ? `常驻可写根已更新（当前 ${roots.length} 个）；写盘仍由编辑器内核写允许域把关。`
+          : '目录已登记，但 workspace_roots 未返回根路径；未据此编造可写根。',
+      );
+    } catch (err) {
+      if (mounted.current) setPolicyNote(`更改可写工作区失败：${errText(err)}`);
+    } finally {
+      if (mounted.current) setRootBusy(false);
+    }
+  }, [onChooseWorkspaceRoot, rootBusy, run, tierMode, scope, onWorkspaceRootsChange, onScopeRefresh]);
 
   const enabled = status?.enabled ?? false;
   const discoveryPath = status?.discoveryPath ?? '';
@@ -613,6 +807,68 @@ export function SettingsAi({
       ? `${connectedNames[0]} 已连上`
       : `${connectedNames.length} 个客户端已连上`;
   const latestTs = connections[0]?.ts;
+  const capSummary = capabilitySummaryProp !== undefined ? capabilitySummaryProp : summaryState;
+
+  // 「可用工具 / 资源 / 提示」真源口径：优先按最近连入客户端在第四张表的实际 grant 构建 scope
+  // （与客户端 `tools/list` 同源），尚无会话记录时按当前档位预览默认策略；只在已接入态查询。
+  const summaryScope: McpSessionScope = (() => {
+    const firstGrant = connections.length > 0
+      ? (scope?.sessions ?? []).find((s) => s.clientId === connections[0]!.clientId && !s.revokedAt)
+      : undefined;
+    const fallbackGrant = (scope?.sessions ?? []).find((s) => !s.revokedAt);
+    const grant = firstGrant ?? (tierMode === 'custom' ? fallbackGrant : undefined);
+    if (grant !== undefined) {
+      return {
+        sessionId: 'ui-capability-summary',
+        clientId: grant.clientId,
+        tier: grant.tier,
+        approvedRoots: [...(grant.approvedRoots ?? [])],
+        approvedTools: [...(grant.approvedTools ?? [])],
+        approvedRootIds: [...(grant.approvedRootIds ?? [])],
+      };
+    }
+    const policy = buildDefaultGrantPolicy({ mode: tierMode, workspaceRoots: rootPaths });
+    return {
+      sessionId: 'ui-capability-summary',
+      clientId: 'ui-capability-summary',
+      tier: policy?.tier ?? 'edit',
+      approvedRoots: [],
+      approvedTools: [...(policy?.approvedTools ?? [])],
+      approvedRootIds: [],
+    };
+  })();
+  const summaryKey = JSON.stringify([
+    summaryScope.tier,
+    summaryScope.approvedTools,
+    summaryScope.approvedRootIds,
+    summaryScope.clientId,
+  ]);
+
+  useEffect(() => {
+    if (!live || capabilitySummaryProp !== undefined) {
+      setSummaryState(null);
+      return;
+    }
+    let cancelled = false;
+    void import('./host-bridge')
+      .then((m) => m.queryMcpCapabilitySummary(summaryScope))
+      .then((s) => {
+        if (cancelled || !mounted.current) return;
+        setSummaryState((prev) =>
+          prev !== null && prev.tools === s.tools && prev.resources === s.resources && prev.prompts === s.prompts
+            ? prev
+            : s,
+        );
+      })
+      .catch(() => {
+        if (!cancelled && mounted.current) setSummaryState(null); // 读不到显「—」，不伪造数字
+      });
+    return () => {
+      cancelled = true;
+    };
+    // summaryScope 由 summaryKey 稳定代表；lastUpdated 让手动/自动刷新同步重读注册表。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, capabilitySummaryProp, summaryKey, lastUpdated]);
 
   /** 读数卡（UI-11）：一主两辅——「已握手客户端」是唯一大数（hero），另外两枚收成右侧
       紧凑 chip。DOM 顺序保持「并发 → 授权 → 握手」不变（读屏顺序与既有判据都钉它），
@@ -692,11 +948,11 @@ export function SettingsAi({
               </div>
             </div>
             <div className="settings-ai-live-stats">
-              <div className="settings-ai-live-stat">
-                <b>{connectedNames.length}</b><span>已连客户端</span>
+              <div className="settings-ai-live-stat" title="当前会话实际可调用的工具数（注册表按档位与精确批准清单过滤）">
+                <b>{capSummary === null ? '—' : capSummary.tools}</b><span>可用工具</span>
               </div>
-              <div className="settings-ai-live-stat">
-                <b>{harnesses === undefined ? '—' : detected.length}</b><span>本机客户端</span>
+              <div className="settings-ai-live-stat" title="注册表提供的资源数 / 提示数">
+                <b>{capSummary === null ? '—' : `${capSummary.resources} / ${capSummary.prompts}`}</b><span>资源 / 提示</span>
               </div>
             </div>
             <button
@@ -779,24 +1035,76 @@ export function SettingsAi({
           <span className="settings-ai-more-hint">能力面 · 工作区 · 高级</span>
         </div>
         <div className="settings-ai-more-body" hidden={!moreOpen}>
-          {/* 第一层：能力面概览（静态信息，不放假交互、不编造读数） */}
-          <div className="settings-ai-frow">
+          {/* 第一层：能力档位与工作区（真实可操作，读写都落真实命令 / 目录对话框 seam） */}
+          <div className="settings-ai-frow" data-settings-key="ai.tier">
             <div className="settings-ai-frow-k">能力档位</div>
-            <div className="settings-ai-frow-v">完整档 · 检索、诊断、编辑与运行</div>
+            <div className="settings-ai-frow-v">
+              <KitSelect
+                value={tierMode}
+                onChange={(v) => void changeTierMode(v)}
+                options={TIER_MODE_OPTIONS}
+                ariaLabel="能力档位"
+                disabled={tierBusy}
+              />
+            </div>
           </div>
-          <div className="settings-ai-frow">
+          <div className="settings-ai-frow" data-settings-key="ai.workspace">
             <div className="settings-ai-frow-k">可写工作区</div>
-            <div className="settings-ai-frow-v">写操作只落在当前工作区，由编辑器自身约束</div>
+            <div className="settings-ai-frow-v settings-ai-workspace-v">
+              <code
+                className="settings-ai-workspace-path"
+                title={rootPaths.length > 0 ? rootPaths.join('\n') : undefined}
+              >
+                {rootPaths.length === 0
+                  ? '未枚举到常驻可写根'
+                  : rootPaths.length === 1
+                    ? rootPaths[0]
+                    : `${rootPaths[0]}（共 ${rootPaths.length} 个常驻根）`}
+              </code>
+            </div>
+            <button
+              type="button"
+              className="settings-ai-btn settings-ai-btn--mini"
+              disabled={onChooseWorkspaceRoot === undefined || rootBusy}
+              title={
+                onChooseWorkspaceRoot === undefined
+                  ? '当前宿主未提供目录选择通道'
+                  : '用系统目录对话框选择常驻可写根（对话框与登记同一命令）'
+              }
+              onClick={() => void chooseWorkspaceRoot()}
+            >
+              {rootBusy ? '处理中…' : '更改…'}
+            </button>
           </div>
           <div className="settings-ai-chips">
             <span className="settings-ai-chips-lead">默认能力</span>
-            {['读项目与语义检索', '改文档与快速修复', '文件树与任务', '无头工作台'].map((c) => (
+            {(tierMode === 'read'
+              ? ['读项目与语义检索', '诊断与问题定位', '符号与引用查询']
+              : ['读项目与语义检索', '改文档与快速修复', '文件树与任务', '无头工作台']
+            ).map((c) => (
               <span key={c} className="settings-ai-chip">{c}</span>
             ))}
           </div>
-          <div className="settings-ai-promise">
-            游戏目录始终只读、写操作留在工作区，<strong>由编辑器自身保证</strong>。这是边界，不需要你逐项放行。
+          <div
+            className={`settings-ai-promise${
+              tierMode === 'read'
+                ? ' settings-ai-promise--read'
+                : tierMode === 'custom'
+                  ? ' settings-ai-promise--custom'
+                  : ''
+            }`}
+          >
+            {tierMode === 'read' ? (
+              <>当前为<strong>只读档</strong>：能读、能检索、能诊断，不改动文件。<span>随时可切回完整档。</span></>
+            ) : tierMode === 'custom' ? (
+              <>自定义档请在下方逐项选择工具面。<span>系统仍按精确列名签发，不会隐式放宽。</span></>
+            ) : (
+              <>游戏目录始终只读、写操作留在工作区，<strong>由编辑器内核保证</strong>。<span>这是边界，不是需要你审批的开关。</span></>
+            )}
           </div>
+          {policyNote !== '' && (
+            <p className="settings-ai-policy-note" aria-live="polite">{policyNote}</p>
+          )}
 
           {/* 二级折叠：现有全部详细面板只是默认藏起来，一个都没删 */}
           <button
@@ -1062,6 +1370,9 @@ export function SettingsAi({
         )}
       </div>
           </div>
+          <div className="settings-ai-src">
+            客户端名与连接数来自宿主回传：<code>mcp_connections_query</code> 握手台账与本机客户端发现；可用工具 / 资源 / 提示来自当前会话 scope 的注册表实时过滤。界面不写死任何客户端名字面量。
+          </div>
         </div>
       </div>
     </section>
@@ -1106,6 +1417,8 @@ export const MCP_SETTINGS_COMMANDS = {
   harnessQuery: 'mcp_harness_query',
   /** additive：一键写入各客户端配置（原子替换 + 逐项回执）。 */
   harnessConfigure: 'mcp_harness_configure',
+  /** additive（Issue #4 M1）：下发默认签发策略（`null` 停止自动签发，不动已有会话授权）。 */
+  defaultGrantSet: 'mcp_default_grant_set',
 } as const;
 
 /** Rust `mcp/scope.rs::McpScopeState`（serde camelCase 已保证字段名）。 */
@@ -1417,6 +1730,8 @@ export interface AiAccessSectionProps {
    * 不同假数据验证名字 / 计数随数据变化。生产由本组件用 `mcp_harness_query` 拉取。
    */
   readonly harnesses?: readonly HarnessView[];
+  /** 「更改…」目录选择 seam（additive，Issue #4 M2）：由 `SettingsPanel` 透传 `onChooseWorkspaceLocation`。 */
+  readonly onChooseWorkspaceRoot?: () => Promise<string | null>;
 }
 
 /**
@@ -1432,6 +1747,7 @@ export function AiAccessSection({
   onReveal,
   onNotify,
   harnesses: harnessesProp,
+  onChooseWorkspaceRoot,
 }: AiAccessSectionProps): ReactElement {
   // runner 每次渲染可能是新引用 ⇒ 收进 ref，再包一层恒定的 `run`，避免 refresh 的
   // useCallback 依赖抖动导致 useEffect 反复刷新（铁律：不静默地刷爆 IPC）。
@@ -1465,6 +1781,7 @@ export function AiAccessSection({
   // additive（写域多根）：候选常驻根来自只读真源 workspace_roots；枚举失败单独上屏，
   // 不连累 scope / audit 两块既有读数（铁律 4：不静默，也不吞掉其它面板）。
   const [rootCandidates, setRootCandidates] = useState<readonly ApprovalRootCandidate[]>([]);
+  const [workspacePaths, setWorkspacePaths] = useState<readonly string[]>([]);
   const [rootEnumerationNote, setRootEnumerationNote] = useState<string | undefined>(undefined);
   const mounted = useRef(true);
   useEffect(() => {
@@ -1529,6 +1846,7 @@ export function AiAccessSection({
       setScope(s);
       setAudit(entries);
       setRootCandidates(workspaceRootIdCandidates(rootRaw));
+      setWorkspacePaths(workspaceRootPaths(rootRaw));
       setRootEnumerationNote(
         rootErr === ''
           ? undefined
@@ -1656,6 +1974,14 @@ export function AiAccessSection({
         subOpen={subOpen}
         onToggleMore={() => setMoreOpen((v) => !v)}
         onToggleSub={() => setSubOpen((v) => !v)}
+        scope={scope}
+        onScopeRefresh={refresh}
+        workspaceRoots={workspacePaths}
+        onWorkspaceRootsChange={(roots) => {
+          setWorkspacePaths(roots);
+          setRootCandidates(workspaceRootIdCandidates(roots));
+        }}
+        onChooseWorkspaceRoot={onChooseWorkspaceRoot}
         {...(onCopy !== undefined ? { onCopy } : {})}
         {...(onReveal !== undefined ? { onReveal } : {})}
       />

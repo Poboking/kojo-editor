@@ -1336,7 +1336,10 @@ export const SETTINGS_SECTIONS: (props: SettingsPanelProps) => SettingsSection[]
         <Suspense fallback={<p className="settings-hint" role="status">正在装载 AI 接入面板…</p>}>
           {/* 批准面真源＝统一命令注册表：命令面板动作运行时投影成同名工具，
               只有把注册表 ID 传进去，人才能在「AI 接入」里逐项/全选批准全部能力。 */}
-          <AiAccessSectionLazy candidateTools={commands.map((c) => c.id)} />
+          <AiAccessSectionLazy
+            candidateTools={commands.map((c) => c.id)}
+            onChooseWorkspaceRoot={onChooseWorkspaceLocation}
+          />
         </Suspense>
       ),
     });
@@ -2060,6 +2063,14 @@ export function SettingsPanel(props: SettingsPanelProps): ReactElement {
     const land = (): boolean => {
       const el = document.querySelector<HTMLElement>(selector);
       if (el === null) return false; // 该节里没有这一行 / 动态边还没挂上
+      // 目标落在折叠容器里（AI 接入两层默认折叠）：派发显式展开事件交给面板打开对应层，
+      // 本轮先不置 `data-hit`，由既有的 50ms 重试在 DOM 去掉 `hidden` 后再落定滚动与高亮。
+      if (el.closest('[hidden]') !== null) {
+        window.dispatchEvent(
+          new CustomEvent('kojo:settings-unfold', { detail: { key: jump.key } }),
+        );
+        return false;
+      }
       // 老壳与 happy-dom 可能没有 scrollIntoView：跳转不该把整页设置打炸。
       if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
       void el.offsetWidth; // 重排一次，CSS 入场动画才会重放（同一个目标连点两次）

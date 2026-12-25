@@ -354,6 +354,19 @@ export async function bootstrapKernel(): Promise<Kernel> {
   // `createMcpCapabilityRegistry` 只在首条 `mcp://request` 到达时由桥懒装载 ⇒
   // 产品未启用 MCP 时该包零字节进图。
   void import('./mcp/host-bridge').then((m) => m.registerMcpHostBridge());
+  // MCP 持久化自启恢复（Issue #4 M3）：同样走动态 import 不占 ps10 静态开机图；只在用户
+  // 显式开过且未关闭（localStorage `kojo.mcp.autoStart === '1'`）时先推默认策略再 `mcp_start`。
+  void Promise.all([import('./mcp/default-grant'), import('./bridge/invoke')])
+    .then(([dg, bridge]) =>
+      dg.restoreMcpAutoStartIfEnabled((cmd, args) => bridge.invoke(cmd, args)),
+    )
+    .then((restored) => {
+      if (restored) console.info('[mcp] 已按持久化偏好自动恢复 MCP 服务。');
+    })
+    .catch((err) => {
+      // 铁律 4 不静默：自启恢复失败出声告警，面板轮询会如实显示「未启动 / 连接失败」。
+      console.warn('[mcp] 自启恢复失败（请在 AI 接入设置页手动开启或查看原因）：', err);
+    });
   return kernel;
 }
 

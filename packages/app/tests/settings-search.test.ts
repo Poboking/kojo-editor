@@ -120,13 +120,15 @@ describe('索引自身的诚实性', () => {
     }
   });
 
-  it('AI 接入节可搜：token / MCP / 审计 都能落到 ai.* 条目，且五条都有真锚点（UI-36）', () => {
+  it('AI 接入节可搜：token / MCP / 审计 都能落到 ai.* 条目，且七条都有真锚点（UI-36 / Issue #4）', () => {
     expect(searchSettings('token').map((e) => e.id)).toContain('ai.token');
     expect(searchSettings('MCP').map((e) => e.id)).toContain('ai.service');
     expect(searchSettings('审计').map((e) => e.id)).toContain('ai.audit');
+    expect(searchSettings('能力档位').map((e) => e.id)).toContain('ai.tier');
+    expect(searchSettings('可写工作区').map((e) => e.id)).toContain('ai.workspace');
     const ai = SETTINGS_SEARCH_INDEX.filter((e) => e.section === 'ai');
     expect(ai.map((e) => e.id)).toEqual([
-      'ai.service', 'ai.token', 'ai.clients', 'ai.approval', 'ai.audit',
+      'ai.service', 'ai.tier', 'ai.workspace', 'ai.token', 'ai.clients', 'ai.approval', 'ai.audit',
     ]);
     const anchors = declaredAnchors();
     for (const e of ai) expect(anchors, `AI 接入条目 ${e.id} 没有行锚点`).toContain(e.key!);

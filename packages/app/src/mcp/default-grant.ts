@@ -176,3 +176,19 @@ export async function syncPersistedDefaultGrantPolicy(
   }
   await pushDefaultGrantPolicy(run, buildDefaultGrantPolicy({ mode, workspaceRoots: roots }));
 }
+
+/**
+ * 持久化自启恢复（Issue #4 M3，供 `bootstrap.ts` 懒边调用）：
+ * 只有用户显式开启过 MCP 且未显式关闭（`kojo.mcp.autoStart === '1'`）才恢复；
+ * 先下发持久化档位策略再 `mcp_start`，保证开机后连入的首个客户端第一帧即按默认策略签发。
+ * 未开启自启时返回 `false` 且不产生任何 IPC。
+ */
+export async function restoreMcpAutoStartIfEnabled(
+  run: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>,
+  storage?: StorageLike | null,
+): Promise<boolean> {
+  if (!readMcpAutoStart(storage)) return false;
+  await syncPersistedDefaultGrantPolicy(run, storage);
+  await run('mcp_start', { enabled: true });
+  return true;
+}

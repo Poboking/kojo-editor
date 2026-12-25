@@ -217,6 +217,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // 五条都不写 `isModified`：开停状态/凭据/会话/审批/审计都没有 localStorage 真源，
   // 猜一个「已修改」出来比不显示更坏（本仓对「已修改」的唯一判据口径）。
   { id: 'ai.service', section: 'ai', sectionLabel: 'AI 接入', label: '启用 MCP 服务', keywords: ['MCP AI 接入 服务 开关 启动 停止 端口 endpoint'], key: 'ai.service' },
+  { id: 'ai.tier', section: 'ai', sectionLabel: 'AI 接入', label: '能力档位', keywords: ['AI 档位 完整 只读 自定义 tier 权限 工具面'], key: 'ai.tier' },
+  { id: 'ai.workspace', section: 'ai', sectionLabel: 'AI 接入', label: '可写工作区', keywords: ['工作区 可写 rootId 常驻根 目录 更改 写入范围'], key: 'ai.workspace' },
   { id: 'ai.token', section: 'ai', sectionLabel: 'AI 接入', label: '访问凭据（Token）', keywords: ['token 凭据 密钥 轮换 发现文件 端点 复制配置'], key: 'ai.token' },
   { id: 'ai.clients', section: 'ai', sectionLabel: 'AI 接入', label: '已授权会话', keywords: ['clientId 客户端 授权 会话 撤销 握手 档位'], key: 'ai.clients' },
   { id: 'ai.approval', section: 'ai', sectionLabel: 'AI 接入', label: '一次批量审批', keywords: ['批准 工具 特权 写前 diff 可写根 全选 授权记录'], key: 'ai.approval' },
